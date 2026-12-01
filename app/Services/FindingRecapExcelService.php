@@ -40,10 +40,14 @@ class FindingRecapExcelService
     private const STATUS_CLOSED = 'CLOSED';
 
     private const TYPE_LABELS = [
-        'toko'        => 'TOKO',
-        'gudang'      => 'GUDANG',
-        'head_office' => 'HO',
-        'hub'         => 'HUB',
+        'toko'          => 'TOKO',
+        'gudang'        => 'GUDANG',
+        'head_office'   => 'HO',
+        'gudang_salles' => 'GUDANG SALLES',
+        'instansi'      => 'INSTANSI',
+        'afiliasi'      => 'AFILIASI',
+        'lainnya'       => 'LAINNYA',
+        'hub'           => 'HUB',
     ];
 
     // Warna sesuai template

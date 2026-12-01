@@ -57,13 +57,38 @@ class StoreController extends Controller
         return Inertia::render('Coordinator/Stores/Create');
     }
 
+    private const VALID_TYPES = [
+        'toko',
+        'gudang',
+        'head_office',
+        'gudang_salles',
+        'instansi',
+        'afiliasi',
+        'lainnya',
+        'hub',
+    ];
+
+    private function normalizeBusinessEntity(Request $request): void
+    {
+        if (is_array($request->input('business_entity'))) {
+            $items = array_values(array_unique(array_filter(
+                array_map(fn ($v) => trim((string) $v), $request->input('business_entity'))
+            )));
+            $request->merge([
+                'business_entity' => count($items) > 0 ? implode(', ', $items) : null,
+            ]);
+        }
+    }
+
     public function store(Request $request): RedirectResponse
     {
+        $this->normalizeBusinessEntity($request);
+
         $validated = $request->validate([
             'code'            => 'required|string|max:100|unique:stores,code',
             'name'            => 'required|string|max:255',
-            'business_entity' => 'nullable|string|max:100',
-            'type'            => 'required|in:toko,gudang,head_office,hub',
+            'business_entity' => 'nullable|string|max:1000',
+            'type'            => 'required|in:' . implode(',', self::VALID_TYPES),
             'area'            => 'nullable|string|max:100',
             'regional'        => 'nullable|string|max:100',
             'address'         => 'nullable|string',
@@ -94,11 +119,13 @@ class StoreController extends Controller
 
     public function update(Request $request, Store $store): RedirectResponse
     {
+        $this->normalizeBusinessEntity($request);
+
         $validated = $request->validate([
             'code'            => 'required|string|max:100|unique:stores,code,' . $store->id,
             'name'            => 'required|string|max:255',
-            'business_entity' => 'nullable|string|max:100',
-            'type'            => 'required|in:toko,gudang,head_office,hub',
+            'business_entity' => 'nullable|string|max:1000',
+            'type'            => 'required|in:' . implode(',', self::VALID_TYPES),
             'area'            => 'nullable|string|max:100',
             'regional'        => 'nullable|string|max:100',
             'address'         => 'nullable|string',
@@ -157,7 +184,7 @@ class StoreController extends Controller
             $code           = trim($data['code'] ?? $data['kode'] ?? $data['kode_toko'] ?? $data['kode_unit'] ?? '');
             $name           = trim($data['name'] ?? $data['nama'] ?? $data['nama_toko'] ?? $data['nama_unit'] ?? '');
             $businessEntity = trim($data['business_entity'] ?? $data['badan_usaha'] ?? $data['pt'] ?? '');
-            $type           = strtolower(trim($data['type'] ?? $data['tipe'] ?? $data['jenis'] ?? 'toko'));
+            $type           = preg_replace('/[\s\-]+/', '_', strtolower(trim($data['type'] ?? $data['tipe'] ?? $data['jenis'] ?? 'toko')));
             $area           = trim($data['area'] ?? $data['wilayah'] ?? '');
             $regional       = trim($data['regional'] ?? $data['region'] ?? '');
             $address        = trim($data['address'] ?? $data['alamat'] ?? $data['alamat_lengkap'] ?? '');
@@ -165,7 +192,7 @@ class StoreController extends Controller
 
             if (empty($code) || empty($name)) continue;
 
-            if (!in_array($type, ['toko', 'gudang', 'head_office', 'hub'])) {
+            if (!in_array($type, self::VALID_TYPES)) {
                 $type = 'toko';
             }
             if (!in_array($status, ['active', 'inactive'])) {
@@ -301,7 +328,7 @@ class StoreController extends Controller
                 echo '<td class="center">' . htmlspecialchars($store->area ?: '—') . '</td>';
                 echo '<td class="center">' . htmlspecialchars($store->regional ?: '—') . '</td>';
                 echo '<td>' . htmlspecialchars($store->business_entity ?: '—') . '</td>';
-                echo '<td class="center" style="text-transform: uppercase;">' . htmlspecialchars($store->type ?: 'toko') . '</td>';
+                echo '<td class="center" style="text-transform: uppercase;">' . htmlspecialchars(str_replace('_', ' ', $store->type ?: 'toko')) . '</td>';
                 echo '<td class="' . $statusClass . '">' . $statusLabel . '</td>';
                 echo '<td class="center" style="font-weight: 600;">' . $store->audits_count . '</td>';
                 echo '</tr>';

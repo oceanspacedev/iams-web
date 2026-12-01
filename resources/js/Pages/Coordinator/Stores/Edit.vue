@@ -2,7 +2,8 @@
 import { computed } from 'vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
-import { BUSINESS_ENTITIES } from '@/Utils/businessEntities';
+import MultiSelectDropdown from '@/Components/MultiSelectDropdown.vue';
+import { BUSINESS_ENTITIES, STORE_TYPES, parseBusinessEntities, formatStoreType } from '@/Utils/businessEntities';
 
 const props = defineProps({
     store: {
@@ -11,19 +12,27 @@ const props = defineProps({
     },
 });
 
+const initialEntities = parseBusinessEntities(props.store.business_entity);
+
 const businessEntityOptions = computed(() => {
-    const current = props.store.business_entity?.trim();
-    if (current && !BUSINESS_ENTITIES.includes(current)) {
-        return [current, ...BUSINESS_ENTITIES];
+    const extras = initialEntities.filter((item) => !BUSINESS_ENTITIES.includes(item));
+    return extras.length > 0 ? [...extras, ...BUSINESS_ENTITIES] : BUSINESS_ENTITIES;
+});
+
+const currentType = (props.store.type || 'toko').toLowerCase();
+
+const storeTypeOptions = computed(() => {
+    if (currentType && !STORE_TYPES.some((t) => t.value === currentType)) {
+        return [{ value: currentType, label: formatStoreType(currentType) }, ...STORE_TYPES];
     }
-    return BUSINESS_ENTITIES;
+    return STORE_TYPES;
 });
 
 const form = useForm({
     code: props.store.code,
     name: props.store.name,
-    business_entity: props.store.business_entity || '',
-    type: (props.store.type || 'toko').toLowerCase(),
+    business_entity: initialEntities,
+    type: currentType,
     area: props.store.area || '',
     regional: props.store.regional || '',
     address: props.store.address || '',
@@ -79,15 +88,11 @@ const submit = () => {
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="block font-medium text-gray-700 mb-1">Badan Usaha (Finance / PT / CV)</label>
-                        <select
+                        <MultiSelectDropdown
                             v-model="form.business_entity"
-                            class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
-                        >
-                            <option value="">-- Pilih Badan Usaha --</option>
-                            <option v-for="entity in businessEntityOptions" :key="entity" :value="entity">
-                                {{ entity }}
-                            </option>
-                        </select>
+                            :options="businessEntityOptions"
+                            placeholder="-- Pilih Badan Usaha --"
+                        />
                         <div v-if="form.errors.business_entity" class="text-red-600 text-[11px] mt-1">{{ form.errors.business_entity }}</div>
                     </div>
 
@@ -98,11 +103,11 @@ const submit = () => {
                             required
                             class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 font-medium"
                         >
-                            <option value="toko">TOKO (Cabang Retail)</option>
-                            <option value="gudang">GUDANG (Warehouse / DC)</option>
-                            <option value="head_office">HEAD OFFICE (Kantor Pusat / Finance)</option>
-                            <option value="hub">HUB (Distribution Hub)</option>
+                            <option v-for="t in storeTypeOptions" :key="t.value" :value="t.value">
+                                {{ t.label }}
+                            </option>
                         </select>
+                        <div v-if="form.errors.type" class="text-red-600 text-[11px] mt-1">{{ form.errors.type }}</div>
                     </div>
                 </div>
 

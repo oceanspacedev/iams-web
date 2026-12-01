@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import Pagination from '@/Components/Pagination.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
+import { STORE_TYPES, formatStoreType } from '@/Utils/businessEntities';
 
 const props = defineProps({
     stores: {
@@ -43,7 +44,7 @@ const filteredStores = computed(() => {
             (s.regional && s.regional.toLowerCase().includes(query));
 
         const matchesStatus = !statusFilter.value || s.status === statusFilter.value;
-        const matchesType = !typeFilter.value || (s.type || 'TOKO').toUpperCase() === typeFilter.value.toUpperCase();
+        const matchesType = !typeFilter.value || (s.type || 'toko').toLowerCase() === typeFilter.value.toLowerCase();
 
         return matchesSearch && matchesStatus && matchesType;
     });
@@ -160,9 +161,9 @@ const deleteStore = (store) => {
                         class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
                     >
                         <option value="">Semua Tipe Unit</option>
-                        <option value="TOKO">TOKO (Retail)</option>
-                        <option value="GUDANG">GUDANG (DC / Logistik)</option>
-                        <option value="FINANCE">BADAN USAHA (Finance)</option>
+                        <option v-for="t in STORE_TYPES" :key="t.value" :value="t.value">
+                            {{ t.label }}
+                        </option>
                     </select>
                 </div>
 
@@ -215,7 +216,7 @@ const deleteStore = (store) => {
 
                     <div class="flex items-center justify-between text-xs text-gray-600 pt-1.5 border-t border-gray-100">
                         <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                            {{ s.type || 'TOKO' }}
+                            {{ formatStoreType(s.type) }}
                         </span>
                         <span class="text-gray-500 text-xs">
                             {{ s.area || '—' }} <span v-if="s.regional">({{ s.regional }})</span>
@@ -284,7 +285,7 @@ const deleteStore = (store) => {
                             </td>
                             <td class="px-4 py-3 align-middle whitespace-nowrap">
                                 <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                                    {{ s.type || 'TOKO' }}
+                                    {{ formatStoreType(s.type) }}
                                 </span>
                             </td>
                             <td class="px-4 py-3 align-middle whitespace-nowrap text-gray-600">
