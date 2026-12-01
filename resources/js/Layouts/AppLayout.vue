@@ -281,7 +281,7 @@ const logout = () => {
                     <!-- Master Data -->
                     <div class="space-y-1 pt-1">
                         <div v-if="!isCollapsed" class="px-3 pb-1 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
-                            Master Data & CSA
+                            Master Data
                         </div>
                         <div v-else class="border-t border-gray-800 my-2"></div>
 
@@ -302,7 +302,7 @@ const logout = () => {
 
                         <Link
                             :href="route('admin.stores.index')"
-                            :title="isCollapsed ? 'Stores & CSA' : ''"
+                            :title="isCollapsed ? 'Toko & Gudang' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
                             :class="[
                                 route().current('admin.stores.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
@@ -312,7 +312,22 @@ const logout = () => {
                             <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                             </svg>
-                            <span v-if="!isCollapsed" class="truncate">Toko & Gudang (CSA)</span>
+                            <span v-if="!isCollapsed" class="truncate">Toko & Gudang</span>
+                        </Link>
+
+                        <Link
+                            :href="route('admin.store-masters.index')"
+                            :title="isCollapsed ? 'Badan Usaha & Tipe Unit' : ''"
+                            class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                            :class="[
+                                route().current('admin.store-masters.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                                isCollapsed ? 'justify-center px-2' : ''
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                            </svg>
+                            <span v-if="!isCollapsed" class="truncate">Badan Usaha & Tipe</span>
                         </Link>
 
                         <Link
@@ -480,16 +495,16 @@ const logout = () => {
                         </Link>
                     </div>
 
-                    <!-- Master Data CSA -->
+                    <!-- Master Data -->
                     <div class="space-y-1 pt-1">
                         <div v-if="!isCollapsed" class="px-3 pb-1 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
-                            Master Data CSA
+                            Master Data
                         </div>
                         <div v-else class="border-t border-gray-800 my-2"></div>
 
                         <Link
                             :href="route('coordinator.stores.index')"
-                            :title="isCollapsed ? 'Toko & Gudang (CSA)' : ''"
+                            :title="isCollapsed ? 'Toko & Gudang' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
                             :class="[
                                 route().current('coordinator.stores.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
@@ -499,7 +514,22 @@ const logout = () => {
                             <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                             </svg>
-                            <span v-if="!isCollapsed" class="truncate">Toko & Gudang (CSA)</span>
+                            <span v-if="!isCollapsed" class="truncate">Toko & Gudang</span>
+                        </Link>
+
+                        <Link
+                            :href="route('coordinator.store-masters.index')"
+                            :title="isCollapsed ? 'Badan Usaha & Tipe Unit' : ''"
+                            class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                            :class="[
+                                route().current('coordinator.store-masters.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                                isCollapsed ? 'justify-center px-2' : ''
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                            </svg>
+                            <span v-if="!isCollapsed" class="truncate">Badan Usaha & Tipe</span>
                         </Link>
                     </div>
                 </template>
@@ -633,9 +663,10 @@ const logout = () => {
                         <Link :href="route('coordinator.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
                         <Link :href="route('admin.action-plans.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Action Plans</Link>
                         <Link :href="route('admin.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
-                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Master Data & CSA</div>
+                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Master Data</div>
                         <Link :href="route('admin.users.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Users</Link>
-                        <Link :href="route('admin.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Toko & Gudang (CSA)</Link>
+                        <Link :href="route('admin.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Toko & Gudang</Link>
+                        <Link :href="route('admin.store-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Badan Usaha & Tipe</Link>
                         <Link :href="route('admin.audit-categories.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Audit Categories</Link>
                         <Link :href="route('admin.sops.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">SOP / SE</Link>
                         <Link :href="route('admin.notification-rules.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Jadwal Notifikasi</Link>
@@ -651,8 +682,9 @@ const logout = () => {
                         <Link :href="route('coordinator.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
                         <Link :href="route('coordinator.action-plans.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Action Plans</Link>
                         <Link :href="route('coordinator.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
-                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Master Data CSA</div>
-                        <Link :href="route('coordinator.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Toko & Gudang (CSA)</Link>
+                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Master Data</div>
+                        <Link :href="route('coordinator.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Toko & Gudang</Link>
+                        <Link :href="route('coordinator.store-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Badan Usaha & Tipe</Link>
                     </template>
 
                     <!-- Auditor Mobile -->

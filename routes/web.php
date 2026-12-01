@@ -25,6 +25,7 @@ use App\Http\Controllers\Coordinator\FindingController as CoordinatorFindingCont
 use App\Http\Controllers\Coordinator\ReportController as CoordinatorReportController;
 use App\Http\Controllers\Coordinator\StoreController as CoordinatorStoreController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\StoreMasterController;
 use Illuminate\Support\Facades\Route;
 
 // --- Root redirect ---
@@ -72,6 +73,17 @@ Route::middleware(['auth', 'role:admin|chief'])->prefix('admin')->name('admin.')
     Route::get('/stores/{store}/edit', [AdminStoreController::class, 'edit'])->name('stores.edit');
     Route::put('/stores/{store}', [AdminStoreController::class, 'update'])->name('stores.update');
     Route::delete('/stores/{store}', [AdminStoreController::class, 'destroy'])->name('stores.destroy');
+
+    // Master Badan Usaha & Tipe Unit
+    Route::get('/store-masters', [StoreMasterController::class, 'index'])->name('store-masters.index');
+    Route::post('/store-masters/business-entities', [StoreMasterController::class, 'storeBusinessEntity'])->name('store-masters.business-entities.store');
+    Route::put('/store-masters/business-entities/{businessEntity}', [StoreMasterController::class, 'updateBusinessEntity'])->name('store-masters.business-entities.update');
+    Route::patch('/store-masters/business-entities/{businessEntity}/toggle-active', [StoreMasterController::class, 'toggleBusinessEntity'])->name('store-masters.business-entities.toggle-active');
+    Route::delete('/store-masters/business-entities/{businessEntity}', [StoreMasterController::class, 'destroyBusinessEntity'])->name('store-masters.business-entities.destroy');
+    Route::post('/store-masters/store-types', [StoreMasterController::class, 'storeType'])->name('store-masters.store-types.store');
+    Route::put('/store-masters/store-types/{storeType}', [StoreMasterController::class, 'updateType'])->name('store-masters.store-types.update');
+    Route::patch('/store-masters/store-types/{storeType}/toggle-active', [StoreMasterController::class, 'toggleType'])->name('store-masters.store-types.toggle-active');
+    Route::delete('/store-masters/store-types/{storeType}', [StoreMasterController::class, 'destroyType'])->name('store-masters.store-types.destroy');
 
     // Audit Categories
     Route::get('/audit-categories', [AdminAuditCategoryController::class, 'index'])->name('audit-categories.index');
@@ -152,6 +164,17 @@ Route::middleware(['auth', 'role:coordinator|asmen|chief|admin'])->prefix('coord
     Route::get('/stores/{store}/edit', [CoordinatorStoreController::class, 'edit'])->name('stores.edit');
     Route::put('/stores/{store}', [CoordinatorStoreController::class, 'update'])->name('stores.update');
     Route::delete('/stores/{store}', [CoordinatorStoreController::class, 'destroy'])->name('stores.destroy');
+
+    // Master Badan Usaha & Tipe Unit (Koordinator)
+    Route::get('/store-masters', [StoreMasterController::class, 'index'])->name('store-masters.index');
+    Route::post('/store-masters/business-entities', [StoreMasterController::class, 'storeBusinessEntity'])->name('store-masters.business-entities.store');
+    Route::put('/store-masters/business-entities/{businessEntity}', [StoreMasterController::class, 'updateBusinessEntity'])->name('store-masters.business-entities.update');
+    Route::patch('/store-masters/business-entities/{businessEntity}/toggle-active', [StoreMasterController::class, 'toggleBusinessEntity'])->name('store-masters.business-entities.toggle-active');
+    Route::delete('/store-masters/business-entities/{businessEntity}', [StoreMasterController::class, 'destroyBusinessEntity'])->name('store-masters.business-entities.destroy');
+    Route::post('/store-masters/store-types', [StoreMasterController::class, 'storeType'])->name('store-masters.store-types.store');
+    Route::put('/store-masters/store-types/{storeType}', [StoreMasterController::class, 'updateType'])->name('store-masters.store-types.update');
+    Route::patch('/store-masters/store-types/{storeType}/toggle-active', [StoreMasterController::class, 'toggleType'])->name('store-masters.store-types.toggle-active');
+    Route::delete('/store-masters/store-types/{storeType}', [StoreMasterController::class, 'destroyType'])->name('store-masters.store-types.destroy');
 
     // Severity Reviews / Findings
     Route::get('/findings', [CoordinatorFindingController::class, 'index'])->name('findings.index');

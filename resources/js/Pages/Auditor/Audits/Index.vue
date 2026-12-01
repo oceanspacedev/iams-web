@@ -162,11 +162,11 @@ const paginatedAudits = computed(() => {
                 <table class="w-full text-left text-xs border-collapse">
                     <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
-                            <th class="px-4 py-3 whitespace-nowrap w-44">No. Surat Tugas</th>
-                            <th class="px-4 py-3 whitespace-nowrap w-44">Kategori Audit</th>
-                            <th class="px-4 py-3 min-w-[200px]">Toko & Lokasi</th>
-                            <th class="px-4 py-3 whitespace-nowrap w-36">Tanggal Audit</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-28">Temuan</th>
+                            <th class="px-4 py-3 whitespace-nowrap min-w-[240px]">No. Surat Tugas</th>
+                            <th class="px-4 py-3 whitespace-nowrap w-40">Kategori Audit</th>
+                            <th class="px-4 py-3 min-w-[180px]">Toko & Lokasi</th>
+                            <th class="px-4 py-3 whitespace-nowrap w-32">Tanggal Audit</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-center w-24">Temuan</th>
                             <th class="px-4 py-3 whitespace-nowrap text-center w-28">Status</th>
                             <th class="px-4 py-3 whitespace-nowrap text-right w-28">Aksi</th>
                         </tr>
@@ -182,19 +182,19 @@ const paginatedAudits = computed(() => {
                             :key="audit.id"
                             class="hover:bg-slate-50/70 transition-colors"
                         >
-                            <td class="px-4 py-3 align-middle whitespace-nowrap">
+                            <td class="px-4 py-3 align-top">
                                 <Link
                                     :href="route('auditor.audits.show', audit.id)"
-                                    class="tabular-nums font-semibold text-slate-800 hover:text-blue-600 transition-colors"
+                                    class="inline-block whitespace-nowrap tabular-nums font-semibold text-slate-800 hover:text-blue-600 transition-colors"
                                 >
                                     {{ audit.audit_number }}
                                 </Link>
-                                <div v-if="audit.title" class="text-[11px] text-gray-500 truncate max-w-[180px]">{{ audit.title }}</div>
+                                <div v-if="audit.title" class="text-xs text-gray-500 mt-0.5 leading-relaxed">{{ audit.title }}</div>
                             </td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap">
+                            <td class="px-4 py-3 align-top whitespace-nowrap">
                                 <span
-                                    class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide border"
+                                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold tracking-wide border"
                                     :class="{
                                         'bg-emerald-50 text-emerald-800 border-emerald-200': audit.category && audit.category.includes('Retail'),
                                         'bg-amber-50 text-amber-800 border-amber-200': audit.category && audit.category.includes('Finance'),
@@ -206,26 +206,26 @@ const paginatedAudits = computed(() => {
                                 </span>
                             </td>
 
-                            <td class="px-4 py-3 align-middle">
+                            <td class="px-4 py-3 align-top">
                                 <div class="font-medium text-gray-900">{{ audit.store }}</div>
-                                <div class="text-[11px] text-gray-500 tabular-nums">{{ audit.store_area || audit.store_code }}</div>
+                                <div class="text-xs text-gray-500 tabular-nums mt-0.5">{{ audit.store_area || audit.store_code }}</div>
                             </td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-gray-600 tabular-nums text-[11px]">
+                            <td class="px-4 py-3 align-top whitespace-nowrap text-gray-600 tabular-nums text-xs">
                                 {{ audit.audit_date }}
                             </td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-center">
-                                <span class="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                            <td class="px-4 py-3 align-top whitespace-nowrap text-center">
+                                <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
                                     {{ audit.findings_count }} temuan
                                 </span>
                             </td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-center">
+                            <td class="px-4 py-3 align-top whitespace-nowrap text-center">
                                 <StatusBadge :status="audit.status" />
                             </td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-right">
+                            <td class="px-4 py-3 align-top whitespace-nowrap text-right">
                                 <Link
                                     :href="route('auditor.audits.show', audit.id)"
                                     class="text-slate-600 hover:text-slate-900 font-medium hover:underline text-xs"

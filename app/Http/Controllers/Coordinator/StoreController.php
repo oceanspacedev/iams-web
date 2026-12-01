@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Coordinator;
 
 use App\Http\Controllers\Controller;
+use App\Models\BusinessEntity;
 use App\Models\Store;
+use App\Models\StoreType;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -44,8 +46,9 @@ class StoreController extends Controller
         ]);
 
         return Inertia::render('Coordinator/Stores/Index', [
-            'stores' => $stores,
-            'filters' => [
+            'stores'     => $stores,
+            'storeTypes' => StoreType::allOptions(),
+            'filters'    => [
                 'search' => $request->query('search', ''),
                 'type'   => $request->query('type', ''),
             ],
@@ -54,19 +57,11 @@ class StoreController extends Controller
 
     public function create(): Response
     {
-        return Inertia::render('Coordinator/Stores/Create');
+        return Inertia::render('Coordinator/Stores/Create', [
+            'businessEntities' => BusinessEntity::activeNames(),
+            'storeTypes'       => StoreType::activeOptions(),
+        ]);
     }
-
-    private const VALID_TYPES = [
-        'toko',
-        'gudang',
-        'head_office',
-        'gudang_salles',
-        'instansi',
-        'afiliasi',
-        'lainnya',
-        'hub',
-    ];
 
     private function normalizeBusinessEntity(Request $request): void
     {
@@ -83,12 +78,13 @@ class StoreController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $this->normalizeBusinessEntity($request);
+        $validTypes = StoreType::validCodes();
 
         $validated = $request->validate([
             'code'            => 'required|string|max:100|unique:stores,code',
             'name'            => 'required|string|max:255',
             'business_entity' => 'nullable|string|max:1000',
-            'type'            => 'required|in:' . implode(',', self::VALID_TYPES),
+            'type'            => 'required|in:' . implode(',', $validTypes),
             'area'            => 'nullable|string|max:100',
             'regional'        => 'nullable|string|max:100',
             'address'         => 'nullable|string',
@@ -114,18 +110,22 @@ class StoreController extends Controller
                 'address'         => $store->address,
                 'status'          => $store->status,
             ],
+            'businessEntities' => BusinessEntity::activeNames(),
+            'storeTypes'       => StoreType::activeOptions(),
+            'allStoreTypes'    => StoreType::allOptions(),
         ]);
     }
 
     public function update(Request $request, Store $store): RedirectResponse
     {
         $this->normalizeBusinessEntity($request);
+        $validTypes = StoreType::validCodes();
 
         $validated = $request->validate([
             'code'            => 'required|string|max:100|unique:stores,code,' . $store->id,
             'name'            => 'required|string|max:255',
             'business_entity' => 'nullable|string|max:1000',
-            'type'            => 'required|in:' . implode(',', self::VALID_TYPES),
+            'type'            => 'required|in:' . implode(',', $validTypes),
             'area'            => 'nullable|string|max:100',
             'regional'        => 'nullable|string|max:100',
             'address'         => 'nullable|string',
@@ -175,6 +175,7 @@ class StoreController extends Controller
 
         $inserted = 0;
         $updated = 0;
+        $validTypes = StoreType::validCodes();
 
         while (($row = fgetcsv($handle, 1000, ',')) !== false) {
             if (count($row) < 2) continue;
@@ -192,7 +193,7 @@ class StoreController extends Controller
 
             if (empty($code) || empty($name)) continue;
 
-            if (!in_array($type, self::VALID_TYPES)) {
+            if (!in_array($type, $validTypes)) {
                 $type = 'toko';
             }
             if (!in_array($status, ['active', 'inactive'])) {
@@ -222,7 +223,7 @@ class StoreController extends Controller
         fclose($handle);
 
         return redirect()->route('coordinator.stores.index')
-            ->with('success', "Data saved! Import CSA berhasil. {$inserted} data baru ditambahkan, {$updated} data diperbarui.");
+            ->with('success', "Data saved! Import data toko berhasil. {$inserted} data baru ditambahkan, {$updated} data diperbarui.");
     }
 
     /**
@@ -230,7 +231,7 @@ class StoreController extends Controller
      */
     public function downloadTemplate(): StreamedResponse
     {
-        $filename = 'Master_Data_Toko_CSA_' . date('Y-m-d_His') . '.xls';
+        $filename = 'Master_Data_Toko_' . date('Y-m-d_His') . '.xls';
 
         $headers = [
             'Content-Type'        => 'application/vnd.ms-excel; charset=UTF-8',
@@ -250,7 +251,7 @@ class StoreController extends Controller
             echo '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">';
             echo '<head>';
             echo '<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">';
-            echo '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Master Toko CSA</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->';
+            echo '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Master Toko</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->';
             echo '<style>';
             echo 'body { font-family: "Segoe UI", Calibri, Arial, sans-serif; font-size: 10pt; color: #1e293b; background-color: #ffffff; }';
             echo '.header-banner { background-color: #0f172a; color: #ffffff; font-size: 15pt; font-weight: bold; text-align: center; vertical-align: middle; height: 42px; border: 1px solid #0f172a; }';
@@ -278,7 +279,7 @@ class StoreController extends Controller
             echo '<table border="1" cellpadding="0" cellspacing="0">';
 
             // Main Header Banner
-            echo '<tr><td colspan="10" class="header-banner">MASTER DATA UNIT TOKO &amp; CABANG CSA</td></tr>';
+            echo '<tr><td colspan="10" class="header-banner">MASTER DATA UNIT TOKO &amp; GUDANG</td></tr>';
             echo '<tr><td colspan="10" class="sub-banner">Sistem Audit Internal &amp; Retail Compliance • Tanggal Unduh: ' . date('d/m/Y H:i:s') . ' WIB • Generated by Internal Audit System</td></tr>';
             echo '<tr><td colspan="10" style="border:none; height: 10px;"></td></tr>';
 
@@ -301,7 +302,7 @@ class StoreController extends Controller
             echo '<thead>';
             echo '<tr>';
             echo '<th style="width: 45px;">No</th>';
-            echo '<th style="width: 110px;">Kode CSA</th>';
+            echo '<th style="width: 110px;">Kode Unit</th>';
             echo '<th style="width: 240px;">Nama Toko / Unit</th>';
             echo '<th style="width: 420px;">Alamat Lengkap Toko</th>';
             echo '<th style="width: 130px;">Area</th>';
@@ -337,14 +338,14 @@ class StoreController extends Controller
             // Summary Footer
             echo '<tr class="summary-bar">';
             echo '<td colspan="3" style="text-align: right; font-weight: bold; color: #0f172a; padding-right: 12px;">TOTAL KESELURUHAN:</td>';
-            echo '<td colspan="5" style="font-weight: bold; color: #0f172a;">' . $totalStores . ' Unit Toko / Cabang CSA Terdata</td>';
+            echo '<td colspan="5" style="font-weight: bold; color: #0f172a;">' . $totalStores . ' Unit Toko / Gudang Terdata</td>';
             echo '<td class="center badge-active">' . $totalActive . ' Aktif</td>';
             echo '<td class="center" style="font-weight: bold; color: #1d4ed8;">' . $totalAudits . '</td>';
             echo '</tr>';
 
             // Footnote
             echo '<tr><td colspan="10" style="border:none; height: 10px;"></td></tr>';
-            echo '<tr><td colspan="10" class="footnote">* Dokumen ini diunduh langsung dari Sistem Audit Internal Retail. Seluruh data unit dan alamat telah disinkronisasi dengan master data operasional CSA terkini.</td></tr>';
+            echo '<tr><td colspan="10" class="footnote">* Dokumen ini diunduh langsung dari Sistem Audit Internal Retail. Seluruh data unit dan alamat telah disinkronisasi dengan master data operasional terkini.</td></tr>';
 
             echo '</tbody>';
             echo '</table>';

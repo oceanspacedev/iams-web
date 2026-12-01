@@ -557,9 +557,11 @@ class FindingRecapExcelService
             ? collect([$store->type ? strtolower($store->type) : 'toko'])
             : Store::query()->pluck('type')->map(fn ($t) => $t ? strtolower($t) : 'toko')->unique();
 
+        $dynamicLabels = \App\Models\StoreType::labelMap();
+
         foreach ($present as $key) {
             if (!isset($types[$key])) {
-                $types[$key] = self::TYPE_LABELS[$key] ?? strtoupper(str_replace('_', ' ', $key));
+                $types[$key] = $dynamicLabels[$key] ?? self::TYPE_LABELS[$key] ?? strtoupper(str_replace('_', ' ', $key));
             }
         }
 

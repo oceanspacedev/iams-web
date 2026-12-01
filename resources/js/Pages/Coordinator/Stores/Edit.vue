@@ -10,17 +10,38 @@ const props = defineProps({
         type: Object,
         required: true,
     },
+    businessEntities: {
+        type: Array,
+        default: () => [],
+    },
+    storeTypes: {
+        type: Array,
+        default: () => [],
+    },
+    allStoreTypes: {
+        type: Array,
+        default: () => [],
+    },
 });
 
-const initialEntities = parseBusinessEntities(props.store.business_entity);
+const entityOptions = computed(() =>
+    props.businessEntities.length > 0 ? props.businessEntities : BUSINESS_ENTITIES
+);
+
+const activeTypeOptions = computed(() =>
+    props.storeTypes.length > 0 ? props.storeTypes : STORE_TYPES
+);
+
+const initialEntities = parseBusinessEntities(props.store.business_entity, entityOptions.value);
 
 const currentType = (props.store.type || 'toko').toLowerCase();
 
 const storeTypeOptions = computed(() => {
-    if (currentType && !STORE_TYPES.some((t) => t.value === currentType)) {
-        return [{ value: currentType, label: formatStoreType(currentType) }, ...STORE_TYPES];
+    const base = activeTypeOptions.value;
+    if (currentType && !base.some((t) => t.value === currentType)) {
+        return [{ value: currentType, label: formatStoreType(currentType, props.allStoreTypes) }, ...base];
     }
-    return STORE_TYPES;
+    return base;
 });
 
 const form = useForm({
@@ -49,7 +70,7 @@ const submit = () => {
                 <span>/</span>
                 <span class="text-gray-900 font-medium">{{ store.code }}</span>
             </div>
-            <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Edit Toko / CSA</h1>
+            <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Edit Toko / Unit</h1>
             <p class="text-xs text-gray-500 mt-1">Perbarui data unit cabang retail, gudang, atau badan usaha finance</p>
         </div>
 
@@ -85,7 +106,7 @@ const submit = () => {
                         <label class="block font-medium text-gray-700 mb-1">Badan Usaha (Finance / PT / CV)</label>
                         <MultiSelectDropdown
                             v-model="form.business_entity"
-                            :options="BUSINESS_ENTITIES"
+                            :options="entityOptions"
                             placeholder="-- Pilih Badan Usaha --"
                         />
                         <div v-if="form.errors.business_entity" class="text-red-600 text-[11px] mt-1">{{ form.errors.business_entity }}</div>
@@ -96,7 +117,7 @@ const submit = () => {
                         <select
                             v-model="form.type"
                             required
-                            class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 font-medium"
+                            class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                         >
                             <option v-for="t in storeTypeOptions" :key="t.value" :value="t.value">
                                 {{ t.label }}
@@ -158,7 +179,7 @@ const submit = () => {
                         :disabled="form.processing"
                         class="px-5 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 font-semibold disabled:opacity-50 shadow-xs"
                     >
-                        {{ form.processing ? 'Menyimpan...' : 'Perbarui Toko / CSA' }}
+                        {{ form.processing ? 'Menyimpan...' : 'Perbarui Toko / Unit' }}
                     </button>
                 </div>
             </form>

@@ -259,7 +259,7 @@ const submit = () => {
                     <section class="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4 py-6">
                         <div>
                             <h2 class="text-sm font-semibold text-gray-900">Lokasi Audit</h2>
-                            <p class="text-xs text-gray-500 mt-1 leading-relaxed">Pilih unit dari master data CSA, atau ketik manual jika belum terdaftar.</p>
+                            <p class="text-xs text-gray-500 mt-1 leading-relaxed">Pilih unit dari master data toko, atau ketik manual jika belum terdaftar.</p>
                         </div>
 
                         <div class="md:col-span-2 space-y-4">
@@ -293,7 +293,7 @@ const submit = () => {
                                     v-model="form.store_id"
                                     class="w-full text-xs rounded-md border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                                 >
-                                    <option value="" disabled>Pilih unit toko / cabang CSA</option>
+                                    <option value="" disabled>Pilih unit toko / gudang</option>
                                     <option v-for="s in stores" :key="s.id" :value="s.id">
                                         [{{ s.code }}] {{ s.name }} {{ s.area ? `• ${s.area}` : '' }}
                                     </option>

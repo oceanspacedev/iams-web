@@ -176,75 +176,23 @@ watch(() => props.otpSent, (newVal) => {
     <div class="min-h-screen bg-slate-100 flex flex-col items-center justify-center p-3 sm:p-5 font-sans antialiased text-slate-800">
         <Head title="Masuk ke Akun — Sistem Audit (IAMS)" />
 
-        <!-- Main 2-Panel Card: Balanced and compact for 100% zoom -->
-        <div class="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden my-auto">
-            <div class="flex flex-col md:flex-row">
-                
-                <!-- LEFT PANEL: Dark Corporate Branding (Preserved & Optimized) -->
-                <div class="theme-static w-full md:w-[320px] lg:w-[340px] bg-slate-900 text-white p-6 sm:p-7 flex flex-col justify-between shrink-0">
-                    <div>
-                        <div class="flex items-center gap-2.5 mb-6">
-                            <ApplicationLogo size="w-9 h-9" />
-                            <div>
-                                <div class="font-bold text-sm tracking-tight text-white leading-tight">IAMS</div>
-                                <div class="text-[10px] text-slate-400">Internal Audit Management</div>
-                            </div>
-                        </div>
+        <!-- Main Centered Single Card -->
+        <div class="w-full max-w-[440px] bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-7 my-auto">
+            <!-- Centered Logo & System Name -->
+            <div class="flex flex-col items-center text-center mb-5">
+                <ApplicationLogo size="w-10 h-10" />
+                <h1 class="mt-2.5 text-lg font-bold text-slate-900 tracking-tight leading-tight">
+                    IAMS
+                </h1>
+                <p class="text-xs text-slate-500 mt-0.5">
+                    Internal Audit Management
+                </p>
+            </div>
 
-                        <h2 class="text-lg sm:text-xl font-bold tracking-tight text-white leading-snug">
-                            Portal Audit & Pemeriksaan
-                        </h2>
-                        <p class="text-xs text-slate-300 mt-2 leading-relaxed">
-                            Sistem terintegrasi untuk perencanaan audit, pencatatan temuan lapangan, dan tindak lanjut perbaikan.
-                        </p>
-                    </div>
-
-                    <!-- Features checklist -->
-                    <div class="my-6 space-y-2 border-t border-slate-800 pt-4 text-xs text-slate-300">
-                        <div class="flex items-center gap-2">
-                            <svg class="w-3.5 h-3.5 text-blue-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
-                            </svg>
-                            <span>Jadwal & Penugasan Auditor</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <svg class="w-3.5 h-3.5 text-blue-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
-                            </svg>
-                            <span>Input Temuan & Action Plan</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <svg class="w-3.5 h-3.5 text-blue-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
-                            </svg>
-                            <span>Notifikasi WhatsApp Terintegrasi</span>
-                        </div>
-                    </div>
-
-                    <!-- Footer note -->
-                    <div class="text-[11px] text-slate-500">
-                        © 2026 IAMS Enterprise System.
-                    </div>
-                </div>
-
-                <!-- RIGHT PANEL: Clean Compact Form -->
-                <div class="flex-1 p-5 sm:p-6 md:p-7 flex flex-col justify-center bg-white">
-                    <div class="max-w-[400px] w-full mx-auto">
-                        
-                        <!-- Header -->
-                        <div class="mb-3.5">
-                            <h1 class="text-xl sm:text-[22px] font-bold text-slate-900 tracking-tight leading-tight">
-                                Masuk ke Akun
-                            </h1>
-                            <p class="text-xs text-slate-500 mt-0.5">
-                                Silakan masuk untuk melanjutkan ke sistem
-                            </p>
-                        </div>
-
-                        <!-- Status Alert -->
-                        <div v-if="status" class="mb-3 text-xs text-emerald-800 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
-                            {{ status }}
-                        </div>
+            <!-- Status Alert -->
+            <div v-if="status" class="mb-3 text-xs text-emerald-800 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
+                {{ status }}
+            </div>
 
                         <!-- Tabs: Email & Kata Sandi vs WhatsApp -->
                         <div class="flex border-b border-slate-200 mb-4">
@@ -559,7 +507,7 @@ watch(() => props.otpSent, (newVal) => {
                                 <div class="flex-grow border-t border-slate-200"></div>
                             </div>
 
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                                 <button
                                     type="button"
                                     @click="fillCredentials('admin@auditflow.com')"
@@ -602,11 +550,6 @@ watch(() => props.otpSent, (newVal) => {
                                 </button>
                             </div>
                         </div>
-
-                    </div>
-                </div>
-
-            </div>
         </div>
     </div>
 </template>

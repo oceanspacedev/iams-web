@@ -11,7 +11,15 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    storeTypes: {
+        type: Array,
+        default: () => [],
+    },
 });
+
+const typeOptions = computed(() =>
+    props.storeTypes.length > 0 ? props.storeTypes : STORE_TYPES
+);
 
 const searchQuery = ref('');
 const statusFilter = ref('');
@@ -99,12 +107,12 @@ const deleteStore = (store) => {
 
 <template>
     <AppLayout title="Data Toko & Gudang">
-        <Head title="Manajemen Unit Toko & CSA — Admin" />
+        <Head title="Manajemen Unit Toko & Gudang — Admin" />
 
         <!-- Header -->
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
-                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Master Unit, Toko & Gudang (CSA)</h1>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Master Unit, Toko & Gudang</h1>
                 <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Data master toko retail, gudang logistik, dan entitas badan usaha pemeriksaan</p>
             </div>
 
@@ -141,27 +149,22 @@ const deleteStore = (store) => {
         <!-- Filter Bar -->
         <div class="bg-white p-3 sm:p-3.5 rounded-lg border border-gray-200 shadow-2xs mb-4 sm:mb-5 text-xs">
             <div class="flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3">
-                <div class="relative flex-1 w-full">
-                    <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                        </svg>
-                    </div>
+                <div class="flex-1 w-full">
                     <input
                         v-model="searchQuery"
                         type="text"
                         placeholder="Cari kode, nama toko, badan usaha, area..."
-                        class="w-full pl-9 pr-4 py-2 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                        class="w-full px-3 py-2 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
                     />
                 </div>
 
                 <div class="w-full sm:w-44 shrink-0">
                     <select
                         v-model="typeFilter"
-                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
                     >
                         <option value="">Semua Tipe Unit</option>
-                        <option v-for="t in STORE_TYPES" :key="t.value" :value="t.value">
+                        <option v-for="t in typeOptions" :key="t.value" :value="t.value">
                             {{ t.label }}
                         </option>
                     </select>
@@ -170,7 +173,7 @@ const deleteStore = (store) => {
                 <div class="w-full sm:w-40 shrink-0">
                     <select
                         v-model="statusFilter"
-                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
                     >
                         <option value="">Semua Status</option>
                         <option value="active">Aktif</option>
@@ -199,31 +202,24 @@ const deleteStore = (store) => {
                             <div class="text-xs text-gray-500 mt-0.5">
                                 Kode: <strong class="text-gray-800">{{ s.code }}</strong>
                             </div>
-                            <div v-if="s.business_entity && s.business_entity !== '-'" class="flex flex-wrap gap-1 mt-1">
-                                <span
-                                    v-for="entity in parseBusinessEntities(s.business_entity)"
-                                    :key="entity"
-                                    class="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-medium"
-                                >
-                                    {{ entity }}
-                                </span>
+                            <div v-if="s.business_entity && s.business_entity !== '-'" class="text-xs text-gray-700 mt-1 leading-relaxed">
+                                {{ parseBusinessEntities(s.business_entity).join(', ') }}
                             </div>
-                            <div v-if="s.address" class="text-xs text-gray-500 mt-1">
+                            <div v-if="s.address" class="text-xs text-gray-500 mt-1 leading-relaxed">
                                 {{ s.address }}
                             </div>
                         </div>
                         <span
-                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border shrink-0"
-                            :class="s.status === 'active' ? 'text-emerald-700 bg-emerald-50/60 border-emerald-200' : 'text-gray-500 bg-gray-50 border-gray-200'"
+                            class="inline-block px-2 py-0.5 rounded text-xs font-medium border shrink-0"
+                            :class="s.status === 'active' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-gray-500 bg-gray-50 border-gray-200'"
                         >
-                            <span class="w-1.5 h-1.5 rounded-full" :class="s.status === 'active' ? 'bg-emerald-600' : 'bg-gray-400'"></span>
                             {{ s.status === 'active' ? 'Aktif' : 'Nonaktif' }}
                         </span>
                     </div>
 
                     <div class="flex items-center justify-between text-xs text-gray-600 pt-1.5 border-t border-gray-100">
                         <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                            {{ formatStoreType(s.type) }}
+                            {{ formatStoreType(s.type, typeOptions) }}
                         </span>
                         <span class="text-gray-500 text-xs">
                             {{ s.area || '—' }} <span v-if="s.regional">({{ s.regional }})</span>
@@ -231,7 +227,7 @@ const deleteStore = (store) => {
                     </div>
 
                     <div class="pt-2 flex items-center justify-between border-t border-gray-100">
-                        <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                        <span class="text-xs text-gray-600 tabular-nums">
                             {{ s.audits_count }} audit
                         </span>
                         <div class="flex items-center gap-2">
@@ -257,14 +253,14 @@ const deleteStore = (store) => {
                 <table class="w-full text-left text-xs border-collapse">
                     <thead class="bg-slate-50 text-slate-700 uppercase text-xs font-semibold tracking-wider border-b border-gray-200">
                         <tr>
-                            <th class="px-4 py-3 whitespace-nowrap w-24">Kode</th>
-                            <th class="px-4 py-3 min-w-[240px]">Nama Unit</th>
-                            <th class="px-4 py-3 min-w-[180px]">Badan Usaha</th>
-                            <th class="px-4 py-3 whitespace-nowrap w-28">Tipe</th>
-                            <th class="px-4 py-3 whitespace-nowrap w-40">Area / Regional</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-24">Total Audit</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-24">Status</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-right w-28">Aksi</th>
+                            <th class="px-4 py-3 whitespace-nowrap w-[10%]">Kode</th>
+                            <th class="px-4 py-3 w-[27%] min-w-[210px]">Nama Unit</th>
+                            <th class="px-4 py-3 w-[23%] min-w-[180px]">Badan Usaha</th>
+                            <th class="px-4 py-3 whitespace-nowrap w-[10%]">Tipe</th>
+                            <th class="px-4 py-3 whitespace-nowrap w-[12%]">Area / Regional</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-center w-[7%]">Total Audit</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-center w-[5%]">Status</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-right w-[6%]">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
@@ -278,51 +274,44 @@ const deleteStore = (store) => {
                             :key="s.id"
                             class="hover:bg-slate-50/70 transition-colors"
                         >
-                            <td class="px-4 py-3 align-middle font-semibold text-gray-900 max-w-[150px] break-words">
+                            <td class="px-4 py-3.5 align-top font-semibold text-gray-900 break-words">
                                 {{ s.code }}
                             </td>
-                            <td class="px-4 py-3 align-middle">
+                            <td class="px-4 py-3.5 align-top">
                                 <div class="font-medium text-gray-900">{{ s.name }}</div>
-                                <div v-if="s.address" class="flex gap-1 text-xs text-gray-500 mt-0.5">
-                                    <span class="shrink-0">📍</span>
-                                    <span>{{ s.address }}</span>
+                                <div v-if="s.address" class="text-xs text-gray-500 mt-0.5 leading-relaxed">
+                                    {{ s.address }}
                                 </div>
                             </td>
-                            <td class="px-4 py-3 align-middle">
-                                <div v-if="s.business_entity && s.business_entity !== '-'" class="flex flex-wrap gap-1">
-                                    <span
-                                        v-for="entity in parseBusinessEntities(s.business_entity)"
-                                        :key="entity"
-                                        class="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium"
-                                    >
-                                        {{ entity }}
-                                    </span>
-                                </div>
+                            <td class="px-4 py-3.5 align-top text-gray-700 leading-relaxed">
+                                <span v-if="s.business_entity && s.business_entity !== '-'">
+                                    {{ parseBusinessEntities(s.business_entity).join(', ') }}
+                                </span>
                                 <span v-else class="text-gray-400">—</span>
                             </td>
-                            <td class="px-4 py-3 align-middle whitespace-nowrap">
+                            <td class="px-4 py-3.5 align-top whitespace-nowrap">
                                 <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                                    {{ formatStoreType(s.type) }}
+                                    {{ formatStoreType(s.type, typeOptions) }}
                                 </span>
                             </td>
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-gray-600">
-                                {{ s.area || '—' }} <span v-if="s.regional" class="text-gray-400">({{ s.regional }})</span>
+                            <td class="px-4 py-3.5 align-top whitespace-nowrap">
+                                <div class="text-gray-800">{{ s.area || '—' }}</div>
+                                <div v-if="s.regional && s.regional !== '-'" class="text-gray-400 mt-0.5">
+                                    {{ s.regional }}
+                                </div>
                             </td>
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-center">
-                                <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                                    {{ s.audits_count }} audit
-                                </span>
+                            <td class="px-4 py-3.5 align-top whitespace-nowrap text-center text-gray-700 tabular-nums">
+                                {{ s.audits_count }} audit
                             </td>
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-center">
+                            <td class="px-4 py-3.5 align-top whitespace-nowrap text-center">
                                 <span
-                                    class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border"
-                                    :class="s.status === 'active' ? 'text-emerald-700 bg-emerald-50/60 border-emerald-200' : 'text-gray-500 bg-gray-50 border-gray-200'"
+                                    class="inline-block px-2 py-0.5 rounded text-xs font-medium border"
+                                    :class="s.status === 'active' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-gray-500 bg-gray-50 border-gray-200'"
                                 >
-                                    <span class="w-1.5 h-1.5 rounded-full" :class="s.status === 'active' ? 'bg-emerald-600' : 'bg-gray-400'"></span>
                                     {{ s.status === 'active' ? 'Aktif' : 'Nonaktif' }}
                                 </span>
                             </td>
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-right">
+                            <td class="px-4 py-3.5 align-top whitespace-nowrap text-right">
                                 <div class="inline-flex items-center gap-2">
                                     <Link
                                         :href="route('admin.stores.edit', s.id)"
@@ -333,7 +322,7 @@ const deleteStore = (store) => {
                                     <span class="text-slate-300">|</span>
                                     <button
                                         @click="deleteStore(s)"
-                                        class="text-red-600 hover:text-red-800 font-medium hover:underline text-xs"
+                                        class="text-red-600 hover:text-red-800 font-medium hover:underline text-xs cursor-pointer"
                                     >
                                         Hapus
                                     </button>
@@ -353,17 +342,17 @@ const deleteStore = (store) => {
             />
         </div>
 
-        <!-- ================= MODAL: IMPORT CSV CSA ================= -->
+        <!-- ================= MODAL: IMPORT CSV ================= -->
         <div v-if="importModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
             <div class="bg-white rounded-lg max-w-md w-full p-6 shadow-xl border border-gray-200 text-xs">
                 <div class="flex items-center justify-between pb-3 mb-4 border-b border-gray-200">
-                    <h3 class="text-sm font-semibold text-gray-900">Import Data CSA (CSV)</h3>
+                    <h3 class="text-sm font-semibold text-gray-900">Import Data Toko (CSV)</h3>
                     <button @click="importModalOpen = false" class="text-gray-400 hover:text-gray-600 text-base font-bold">✕</button>
                 </div>
 
                 <form @submit.prevent="submitImport" class="space-y-4">
                     <div>
-                        <label class="block font-medium text-gray-700 mb-1">Pilih File CSV CSA</label>
+                        <label class="block font-medium text-gray-700 mb-1">Pilih File CSV</label>
                         <input
                             type="file"
                             accept=".csv,text/csv"

@@ -22,29 +22,31 @@ export const STORE_TYPES = [
     { value: 'lainnya', label: 'LAINNYA' },
 ];
 
-const normalizeEntity = (raw) => {
+const normalizeEntity = (raw, available = BUSINESS_ENTITIES) => {
     const trimmed = String(raw).trim();
     if (!trimmed) return '';
     const compact = trimmed.toLowerCase().replace(/\s+/g, '');
-    const canonical = BUSINESS_ENTITIES.find(
-            (opt) => opt.toLowerCase() === trimmed.toLowerCase() || opt.toLowerCase().replace(/\s+/g, '') === compact
+    const canonical = available.find(
+        (opt) => opt.toLowerCase() === trimmed.toLowerCase() || opt.toLowerCase().replace(/\s+/g, '') === compact
     );
-return canonical || trimmed;
+    return canonical || trimmed;
 };
 
-export function parseBusinessEntities(value) {
+export function parseBusinessEntities(value, available = BUSINESS_ENTITIES) {
+    const options = Array.isArray(available) && available.length > 0 ? available : BUSINESS_ENTITIES;
     if (Array.isArray(value)) {
-        return [...new Set(value.map(normalizeEntity).filter(Boolean))];
+        return [...new Set(value.map((v) => normalizeEntity(v, options)).filter(Boolean))];
     }
     if (!value || typeof value !== 'string') {
         return [];
     }
-    return [...new Set(value.split(',').map(normalizeEntity).filter(Boolean))];
+    return [...new Set(value.split(',').map((v) => normalizeEntity(v, options)).filter(Boolean))];
 }
 
-export function formatStoreType(type) {
+export function formatStoreType(type, availableTypes = STORE_TYPES) {
     if (!type) return 'TOKO';
     const normalized = String(type).toLowerCase().trim();
-    const match = STORE_TYPES.find((t) => t.value === normalized);
+    const list = Array.isArray(availableTypes) && availableTypes.length > 0 ? availableTypes : STORE_TYPES;
+    const match = list.find((t) => t.value === normalized) || STORE_TYPES.find((t) => t.value === normalized);
     return match ? match.label : normalized.replace(/_/g, ' ').toUpperCase();
 }

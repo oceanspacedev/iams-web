@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
                 <span
                     v-for="item in modelValue"
                     :key="item"
-                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium max-w-full"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium max-w-full"
                 >
                     <span class="truncate">{{ item }}</span>
                     <button
@@ -128,7 +128,7 @@ onBeforeUnmount(() => {
                 </label>
             </div>
 
-            <div class="flex items-center justify-between px-3 py-1.5 bg-gray-50 border-t border-gray-200 text-[11px]">
+            <div class="flex items-center justify-between px-3 py-1.5 bg-gray-50 border-t border-gray-200 text-xs">
                 <span class="text-gray-500">{{ modelValue.length }} dipilih</span>
                 <div class="flex items-center gap-3">
                     <button

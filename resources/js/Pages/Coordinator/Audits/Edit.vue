@@ -225,7 +225,7 @@ const submit = () => {
                             v-model="form.store_id"
                             class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                         >
-                            <option value="" disabled>-- Pilih Unit Toko / Cabang CSA --</option>
+                            <option value="" disabled>-- Pilih Unit Toko / Gudang --</option>
                             <option v-for="s in stores" :key="s.id" :value="s.id">
                                 [{{ s.code }}] {{ s.name }} {{ s.area ? `• ${s.area}` : '' }}
                             </option>
