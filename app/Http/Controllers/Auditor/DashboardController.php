@@ -17,19 +17,19 @@ class DashboardController extends Controller
 
         $assignedAudits = Audit::forAuditor($user->id)->count();
 
-        $openFindings = Finding::whereHas('audit', fn ($q) => $q->where('auditor_id', $user->id))
+        $auditorFindingsQuery = Finding::whereHas('audit', fn ($q) => $q->forAuditor($user->id));
+
+        $openFindings = (clone $auditorFindingsQuery)
             ->where('status', Finding::STATUS_OPEN)
             ->count();
 
-        $inProgressFindings = Finding::whereHas('audit', fn ($q) => $q->where('auditor_id', $user->id))
+        $inProgressFindings = (clone $auditorFindingsQuery)
             ->where('status', Finding::STATUS_IN_PROGRESS)
             ->count();
 
-        $waitingVerification = Finding::whereHas('audit', fn ($q) => $q->where('auditor_id', $user->id))
+        $waitingVerification = (clone $auditorFindingsQuery)
             ->where('status', Finding::STATUS_WAITING_VERIFICATION)
             ->count();
-
-        $auditorFindingsQuery = Finding::whereHas('audit', fn ($q) => $q->where('auditor_id', $user->id));
 
         $closedFindings = (clone $auditorFindingsQuery)
             ->where('status', Finding::STATUS_CLOSED)
@@ -43,7 +43,7 @@ class DashboardController extends Controller
             ->closedOverdue()
             ->count();
 
-        $overdueFindings = Finding::whereHas('audit', fn ($q) => $q->where('auditor_id', $user->id))
+        $overdueFindings = (clone $auditorFindingsQuery)
             ->overdue()
             ->count();
 
@@ -53,11 +53,11 @@ class DashboardController extends Controller
             ->limit(5)
             ->get()
             ->map(fn ($audit) => [
-                'id'           => $audit->id,
-                'audit_number' => $audit->audit_number,
-                'store'        => $audit->store->name,
-                'audit_date'   => $audit->audit_date->format('d M Y'),
-                'status'       => $audit->status,
+                'id'             => $audit->id,
+                'audit_number'   => $audit->audit_number,
+                'store'          => $audit->store?->name ?? '—',
+                'audit_date'     => $audit->audit_date?->format('d M Y') ?? '—',
+                'status'         => $audit->status,
                 'findings_count' => $audit->findings->count(),
             ]);
 

@@ -91,15 +91,20 @@ class Audit extends Model
         return $query->whereIn('status', ['PLANNED', 'IN_PROGRESS']);
     }
 
-    // Auto-generate audit number
+    // Auto-generate unique audit number (safe against soft-deleted collisions)
     public static function generateNumber(): string
     {
         $prefix = 'AUD';
         $year   = now()->format('Y');
         $month  = now()->format('m');
-        $count  = static::whereYear('created_at', $year)->whereMonth('created_at', $month)->count() + 1;
+        $seq    = static::withTrashed()->whereYear('created_at', $year)->whereMonth('created_at', $month)->count() + 1;
 
-        return sprintf('%s/%s/%s/%04d', $prefix, $year, $month, $count);
+        do {
+            $candidate = sprintf('%s/%s/%s/%04d', $prefix, $year, $month, $seq);
+            $seq++;
+        } while (static::withTrashed()->where('audit_number', $candidate)->exists());
+
+        return $candidate;
     }
 
     /**

@@ -22,6 +22,7 @@ class FindingController extends Controller
     {
         $findings = Finding::with(['audit.store', 'audit.auditor', 'category', 'severityReviewer'])
             ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->get()
             ->map(fn ($f) => [
                 'id'                   => $f->id,
@@ -44,7 +45,6 @@ class FindingController extends Controller
             ]);
 
         $audits = Audit::with(['store:id,code,name', 'category:id,name'])
-            ->orderBy('audit_date', 'desc')
             ->orderBy('id', 'desc')
             ->get(['id', 'audit_number', 'store_id', 'category_id', 'audit_date', 'status'])
             ->map(fn ($a) => [
@@ -119,7 +119,11 @@ class FindingController extends Controller
 
         $finding->followUp()->create([]);
 
-        WhatsAppService::notifyFindingCreated($finding);
+        try {
+            WhatsAppService::notifyFindingCreated($finding);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('WhatsApp notifyFindingCreated failed: ' . $e->getMessage());
+        }
 
         return redirect()->route('coordinator.audits.show', $audit)
             ->with('success', 'Data saved! Temuan (Finding) baru berhasil disimpan.');

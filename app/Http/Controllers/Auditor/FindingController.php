@@ -55,7 +55,11 @@ class FindingController extends Controller
         // Create empty FindingFollowUp record
         $finding->followUp()->create([]);
 
-        \App\Services\WhatsAppService::notifyFindingCreated($finding);
+        try {
+            \App\Services\WhatsAppService::notifyFindingCreated($finding);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('WhatsApp notifyFindingCreated failed: ' . $e->getMessage());
+        }
 
         return redirect()->route('auditor.audits.show', $audit)
             ->with('success', 'Data saved! Temuan (Finding) baru berhasil disimpan.');

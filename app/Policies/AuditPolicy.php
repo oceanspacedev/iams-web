@@ -17,11 +17,11 @@ class AuditPolicy
 
     public function view(User $user, Audit $audit): bool
     {
-        if ($user->hasPermissionTo('audit.view-all')) {
+        if ($user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator']) || $user->can('audit.view-all')) {
             return true;
         }
 
-        if ($user->hasPermissionTo('audit.view-assigned') && $user->isAuditor()) {
+        if ($user->isAuditor()) {
             return $audit->auditor_id === $user->id || $audit->auditors()->where('users.id', $user->id)->exists();
         }
 

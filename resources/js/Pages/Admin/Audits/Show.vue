@@ -37,6 +37,8 @@ const findingForm = useForm({
 
 const openFindingModal = () => {
     findingForm.reset();
+    findingForm.clearErrors();
+    findingForm.category_id = props.audit.category_id || (props.categories.length > 0 ? props.categories[0].id : '');
     findingForm.severity = 'MINOR';
     findingForm.status = 'OPEN';
     isFindingModalOpen.value = true;
@@ -348,6 +350,7 @@ const sendNotificationNow = (notif) => {
                                 {{ cat.name }}
                             </option>
                         </select>
+                        <div v-if="findingForm.errors.category_id" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.category_id }}</div>
                     </div>
 
                     <div>
@@ -361,6 +364,7 @@ const sendNotificationNow = (notif) => {
                                 {{ s.code }} - {{ s.title }}
                             </option>
                         </select>
+                        <div v-if="findingForm.errors.sop_id" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.sop_id }}</div>
                     </div>
 
                     <div>
@@ -372,6 +376,7 @@ const sendNotificationNow = (notif) => {
                             placeholder="Jelaskan ketidaksesuaian yang ditemukan..."
                             class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                         ></textarea>
+                        <div v-if="findingForm.errors.finding" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.finding }}</div>
                     </div>
 
                     <div>
@@ -383,6 +388,7 @@ const sendNotificationNow = (notif) => {
                             placeholder="Langkah perbaikan yang disarankan..."
                             class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                         ></textarea>
+                        <div v-if="findingForm.errors.recommendation" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.recommendation }}</div>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -398,30 +404,33 @@ const sendNotificationNow = (notif) => {
                                 <option value="MAJOR">Major</option>
                                 <option value="CONTINUOUS">Continuous</option>
                             </select>
+                            <div v-if="findingForm.errors.severity" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.severity }}</div>
                         </div>
 
                         <div>
                             <label class="block font-medium text-gray-700 mb-1">NBH (Rp)</label>
                             <input
-                                v-model.number="findingForm.loss_amount"
+                                v-model="findingForm.loss_amount"
                                 type="number"
                                 min="0"
                                 placeholder="0"
                                 title="Nilai Barang Hilang"
                                 class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                             />
+                            <div v-if="findingForm.errors.loss_amount" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.loss_amount }}</div>
                         </div>
 
                         <div>
                             <label class="block font-medium text-gray-700 mb-1">NBL (Rp)</label>
                             <input
-                                v-model.number="findingForm.surplus_amount"
+                                v-model="findingForm.surplus_amount"
                                 type="number"
                                 min="0"
                                 placeholder="0"
                                 title="Nilai Barang Lebih"
                                 class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                             />
+                            <div v-if="findingForm.errors.surplus_amount" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.surplus_amount }}</div>
                         </div>
                     </div>
 

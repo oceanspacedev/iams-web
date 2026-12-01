@@ -17,7 +17,7 @@ class FindingPolicy
 
     public function view(User $user, Finding $finding): bool
     {
-        if ($user->hasPermissionTo('finding.view-all')) {
+        if ($user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator']) || $user->can('finding.view-all')) {
             return true;
         }
 
@@ -34,29 +34,33 @@ class FindingPolicy
 
     public function create(User $user): bool
     {
-        return $user->hasPermissionTo('finding.create');
+        return $user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator', 'auditor']) || $user->can('finding.create');
     }
 
     public function update(User $user, Finding $finding): bool
     {
-        if ($user->hasPermissionTo('finding.edit') && $user->isAuditor()) {
+        if ($user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator']) || $user->can('finding.view-all')) {
+            return true;
+        }
+
+        if ($user->isAuditor()) {
             return $finding->audit->auditor_id === $user->id || $finding->audit->auditors()->where('users.id', $user->id)->exists();
         }
 
-        // Admin and Coordinator can edit
-        return $user->hasPermissionTo('finding.view-all');
+        return false;
     }
 
     public function delete(User $user, Finding $finding): bool
     {
-        if ($user->hasPermissionTo('finding.delete')) {
-            if ($user->isAuditor()) {
-                return $finding->audit->auditor_id === $user->id || $finding->audit->auditors()->where('users.id', $user->id)->exists();
-            }
+        if ($user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator'])) {
             return true;
         }
 
-        return false;
+        if ($user->isAuditor()) {
+            return $finding->audit->auditor_id === $user->id || $finding->audit->auditors()->where('users.id', $user->id)->exists();
+        }
+
+        return $user->can('finding.delete');
     }
 
     public function verify(User $user, Finding $finding): bool

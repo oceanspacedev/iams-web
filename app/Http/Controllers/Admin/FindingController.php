@@ -21,6 +21,7 @@ class FindingController extends Controller
     {
         $findings = Finding::with(['audit.store', 'audit.auditor', 'category', 'actionPlan', 'evidences'])
             ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->get()
             ->map(fn ($f) => [
                 'id'           => $f->id,

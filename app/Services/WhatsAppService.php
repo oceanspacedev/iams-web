@@ -128,11 +128,12 @@ class WhatsAppService
                 $loss = $finding->loss_amount > 0 ? "Rp " . number_format($finding->loss_amount, 0, ',', '.') : "-";
                 $surplus = $finding->surplus_amount > 0 ? "Rp " . number_format($finding->surplus_amount, 0, ',', '.') : "-";
 
+                $categoryName = $finding->category?->name ?? 'Audit Umum';
                 $msg = "⚠️ *TEMUAN AUDIT BARU (FINDING)*\n\n"
                     . "Halo *{$auditee->name}* ({$store->name}),\n"
                     . "Terdapat temuan audit baru yang memerlukan tindak lanjut:\n\n"
                     . "• *No. Audit:* {$finding->audit->audit_number}\n"
-                    . "• *Kategori:* {$finding->category->name}\n"
+                    . "• *Kategori:* {$categoryName}\n"
                     . "• *Severity:* [{$finding->severity}]\n"
                     . "• *NBH (Nilai Barang Hilang):* {$loss}\n"
                     . "• *NBL (Nilai Barang Lebih):* {$surplus}\n"
