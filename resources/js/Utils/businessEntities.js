@@ -7,6 +7,7 @@ export const BUSINESS_ENTITIES = [
     'MAJU TECNOLOGI',
     'PT. RETAIL INDONESIA SELALU MAJU',
     'CV. COMPLETE SELULAR',
+    'AUTOEV',
     'ONLINE',
     'LAINNYA',
 ];
@@ -21,14 +22,24 @@ export const STORE_TYPES = [
     { value: 'lainnya', label: 'LAINNYA' },
 ];
 
+const normalizeEntity = (raw) => {
+    const trimmed = String(raw).trim();
+    if (!trimmed) return '';
+    const compact = trimmed.toLowerCase().replace(/\s+/g, '');
+    const canonical = BUSINESS_ENTITIES.find(
+            (opt) => opt.toLowerCase() === trimmed.toLowerCase() || opt.toLowerCase().replace(/\s+/g, '') === compact
+    );
+return canonical || trimmed;
+};
+
 export function parseBusinessEntities(value) {
     if (Array.isArray(value)) {
-        return [...new Set(value.map((v) => String(v).trim()).filter(Boolean))];
+        return [...new Set(value.map(normalizeEntity).filter(Boolean))];
     }
     if (!value || typeof value !== 'string') {
         return [];
     }
-    return [...new Set(value.split(',').map((v) => v.trim()).filter(Boolean))];
+    return [...new Set(value.split(',').map(normalizeEntity).filter(Boolean))];
 }
 
 export function formatStoreType(type) {

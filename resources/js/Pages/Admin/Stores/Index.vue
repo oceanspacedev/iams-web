@@ -4,7 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import Pagination from '@/Components/Pagination.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
-import { STORE_TYPES, formatStoreType } from '@/Utils/businessEntities';
+import { STORE_TYPES, formatStoreType, parseBusinessEntities } from '@/Utils/businessEntities';
 
 const props = defineProps({
     stores: {
@@ -194,19 +194,26 @@ const deleteStore = (store) => {
                     class="p-4 space-y-2.5"
                 >
                     <div class="flex items-start justify-between gap-2">
-                        <div>
+                        <div class="min-w-0">
                             <div class="font-semibold text-gray-900 text-xs">{{ s.name }}</div>
                             <div class="text-xs text-gray-500 mt-0.5">
                                 Kode: <strong class="text-gray-800">{{ s.code }}</strong>
-                                <span v-if="s.business_entity"> • {{ s.business_entity }}</span>
                             </div>
-                            <div v-if="s.address" class="flex gap-1 text-xs text-gray-500 mt-1">
-                                <span class="shrink-0">📍</span>
-                                <span>{{ s.address }}</span>
+                            <div v-if="s.business_entity && s.business_entity !== '-'" class="flex flex-wrap gap-1 mt-1">
+                                <span
+                                    v-for="entity in parseBusinessEntities(s.business_entity)"
+                                    :key="entity"
+                                    class="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-medium"
+                                >
+                                    {{ entity }}
+                                </span>
+                            </div>
+                            <div v-if="s.address" class="text-xs text-gray-500 mt-1">
+                                {{ s.address }}
                             </div>
                         </div>
                         <span
-                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border"
+                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border shrink-0"
                             :class="s.status === 'active' ? 'text-emerald-700 bg-emerald-50/60 border-emerald-200' : 'text-gray-500 bg-gray-50 border-gray-200'"
                         >
                             <span class="w-1.5 h-1.5 rounded-full" :class="s.status === 'active' ? 'bg-emerald-600' : 'bg-gray-400'"></span>
@@ -251,17 +258,18 @@ const deleteStore = (store) => {
                     <thead class="bg-slate-50 text-slate-700 uppercase text-xs font-semibold tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="px-4 py-3 whitespace-nowrap w-24">Kode</th>
-                            <th class="px-4 py-3 min-w-[280px]">Nama Unit & Badan Usaha</th>
-                            <th class="px-4 py-3 whitespace-nowrap w-32">Tipe</th>
-                            <th class="px-4 py-3 whitespace-nowrap w-44">Area / Regional</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-28">Total Audit</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-28">Status</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-right w-32">Aksi</th>
+                            <th class="px-4 py-3 min-w-[240px]">Nama Unit</th>
+                            <th class="px-4 py-3 min-w-[180px]">Badan Usaha</th>
+                            <th class="px-4 py-3 whitespace-nowrap w-28">Tipe</th>
+                            <th class="px-4 py-3 whitespace-nowrap w-40">Area / Regional</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-center w-24">Total Audit</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-center w-24">Status</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-right w-28">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
                         <tr v-if="filteredStores.length === 0">
-                            <td colspan="7" class="px-4 py-10 text-center text-gray-500">
+                            <td colspan="8" class="px-4 py-10 text-center text-gray-500">
                                 Tidak ada data unit toko/gudang ditemukan.
                             </td>
                         </tr>
@@ -270,7 +278,7 @@ const deleteStore = (store) => {
                             :key="s.id"
                             class="hover:bg-slate-50/70 transition-colors"
                         >
-                            <td class="px-4 py-3 align-middle whitespace-nowrap font-semibold text-gray-900">
+                            <td class="px-4 py-3 align-middle font-semibold text-gray-900 max-w-[150px] break-words">
                                 {{ s.code }}
                             </td>
                             <td class="px-4 py-3 align-middle">
@@ -279,9 +287,18 @@ const deleteStore = (store) => {
                                     <span class="shrink-0">📍</span>
                                     <span>{{ s.address }}</span>
                                 </div>
-                                <div v-if="s.business_entity" class="text-xs text-slate-500 mt-0.5">
-                                    {{ s.business_entity }}
+                            </td>
+                            <td class="px-4 py-3 align-middle">
+                                <div v-if="s.business_entity && s.business_entity !== '-'" class="flex flex-wrap gap-1">
+                                    <span
+                                        v-for="entity in parseBusinessEntities(s.business_entity)"
+                                        :key="entity"
+                                        class="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium"
+                                    >
+                                        {{ entity }}
+                                    </span>
                                 </div>
+                                <span v-else class="text-gray-400">—</span>
                             </td>
                             <td class="px-4 py-3 align-middle whitespace-nowrap">
                                 <span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">

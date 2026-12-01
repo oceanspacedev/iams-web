@@ -14,11 +14,6 @@ const props = defineProps({
 
 const initialEntities = parseBusinessEntities(props.store.business_entity);
 
-const businessEntityOptions = computed(() => {
-    const extras = initialEntities.filter((item) => !BUSINESS_ENTITIES.includes(item));
-    return extras.length > 0 ? [...extras, ...BUSINESS_ENTITIES] : BUSINESS_ENTITIES;
-});
-
 const currentType = (props.store.type || 'toko').toLowerCase();
 
 const storeTypeOptions = computed(() => {
@@ -90,7 +85,7 @@ const submit = () => {
                         <label class="block font-medium text-gray-700 mb-1">Badan Usaha (Finance / PT / CV)</label>
                         <MultiSelectDropdown
                             v-model="form.business_entity"
-                            :options="businessEntityOptions"
+                            :options="BUSINESS_ENTITIES"
                             placeholder="-- Pilih Badan Usaha --"
                         />
                         <div v-if="form.errors.business_entity" class="text-red-600 text-[11px] mt-1">{{ form.errors.business_entity }}</div>

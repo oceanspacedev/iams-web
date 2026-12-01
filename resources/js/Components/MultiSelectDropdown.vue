@@ -111,11 +111,11 @@ onBeforeUnmount(() => {
             v-if="isOpen"
             class="absolute left-0 right-0 z-30 mt-1 bg-white border border-gray-200 rounded-md shadow-lg overflow-hidden"
         >
-            <div class="max-h-56 overflow-y-auto divide-y divide-gray-100">
+            <div class="max-h-80 overflow-y-auto divide-y divide-gray-100">
                 <label
                     v-for="option in options"
                     :key="option"
-                    class="flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer select-none transition-colors"
+                    class="flex items-center gap-2.5 px-3 py-1.5 text-xs cursor-pointer select-none transition-colors"
                     :class="isSelected(option) ? 'bg-blue-50/70 text-blue-900 font-medium' : 'text-gray-700 hover:bg-gray-50'"
                 >
                     <input
