@@ -61,7 +61,7 @@ class StoreController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'code'            => 'required|string|max:20|unique:stores,code',
+            'code'            => 'required|string|max:100|unique:stores,code',
             'name'            => 'required|string|max:255',
             'business_entity' => 'nullable|string|max:100',
             'type'            => 'required|in:toko,gudang,head_office,hub',
@@ -96,7 +96,7 @@ class StoreController extends Controller
     public function update(Request $request, Store $store): RedirectResponse
     {
         $validated = $request->validate([
-            'code'            => 'required|string|max:20|unique:stores,code,' . $store->id,
+            'code'            => 'required|string|max:100|unique:stores,code,' . $store->id,
             'name'            => 'required|string|max:255',
             'business_entity' => 'nullable|string|max:100',
             'type'            => 'required|in:toko,gudang,head_office,hub',

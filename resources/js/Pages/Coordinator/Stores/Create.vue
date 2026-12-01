@@ -1,12 +1,13 @@
 <script setup>
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import { BUSINESS_ENTITIES } from '@/Utils/businessEntities';
 
 const form = useForm({
     code: '',
     name: '',
     business_entity: '',
-    type: 'TOKO',
+    type: 'toko',
     area: '',
     regional: '',
     address: '',
@@ -40,8 +41,9 @@ const submit = () => {
                         <input
                             v-model="form.code"
                             type="text"
+                            maxlength="100"
                             required
-                            placeholder="Contoh: STR-001 / WHS-CKR"
+                            placeholder="Contoh: STR-001 / #HPMMKS, GMMKS, GTMKS"
                             class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 uppercase tabular-nums"
                         />
                         <div v-if="form.errors.code" class="text-red-600 text-[11px] mt-1">{{ form.errors.code }}</div>
@@ -63,12 +65,15 @@ const submit = () => {
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="block font-medium text-gray-700 mb-1">Badan Usaha (Finance / PT / CV)</label>
-                        <input
+                        <select
                             v-model="form.business_entity"
-                            type="text"
-                            placeholder="Contoh: PT Sumber Ritel Utama / CV Maju"
                             class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
-                        />
+                        >
+                            <option value="">-- Pilih Badan Usaha --</option>
+                            <option v-for="entity in BUSINESS_ENTITIES" :key="entity" :value="entity">
+                                {{ entity }}
+                            </option>
+                        </select>
                         <div v-if="form.errors.business_entity" class="text-red-600 text-[11px] mt-1">{{ form.errors.business_entity }}</div>
                     </div>
 
@@ -79,9 +84,10 @@ const submit = () => {
                             required
                             class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 font-medium"
                         >
-                            <option value="TOKO">TOKO (Cabang Retail)</option>
-                            <option value="GUDANG">GUDANG (Warehouse / DC)</option>
-                            <option value="FINANCE">FINANCE / Kantor Pusat (HO)</option>
+                            <option value="toko">TOKO (Cabang Retail)</option>
+                            <option value="gudang">GUDANG (Warehouse / DC)</option>
+                            <option value="head_office">HEAD OFFICE (Kantor Pusat / Finance)</option>
+                            <option value="hub">HUB (Distribution Hub)</option>
                         </select>
                     </div>
                 </div>
