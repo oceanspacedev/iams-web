@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, onMounted, onUnmounted } from 'vue';
+import { animateCharts, animateNavOnce, animatePageEnter } from '@/motion';
 import { Link, usePage, router } from '@inertiajs/vue3';
 import FlashMessage from '@/Components/FlashMessage.vue';
 import ApplicationLogo from '@/Components/ApplicationLogo.vue';
@@ -30,6 +31,8 @@ const isPageLoading = ref(false);
 
 // Desktop Collapsible state (stored in localStorage)
 const isCollapsed = ref(false);
+const mainEl = ref(null);
+const navEl = ref(null);
 const userDropdownOpen = ref(false);
 const notificationsOpen = ref(false);
 const notifications = computed(() => page.props.notifications || { count: 0, items: [] });
@@ -196,6 +199,11 @@ onMounted(() => {
 
     window.addEventListener('click', handleOutsideClick);
 
+    // Animasi: isi halaman masuk berurutan, grafik tergambar, menu samping (sekali per sesi)
+    animatePageEnter(mainEl.value);
+    animateCharts(mainEl.value);
+    animateNavOnce(navEl.value);
+
     removeStartListener = router.on('start', () => {
         isPageLoading.value = true;
     });
@@ -269,7 +277,7 @@ const logout = () => {
             </div>
 
             <!-- Navigation -->
-            <nav class="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
+            <nav ref="navEl" class="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
                 <div v-for="(section, si) in navSections" :key="si" :class="si > 0 ? 'mt-6' : ''">
                     <template v-if="section.label">
                         <div v-if="!isCollapsed" class="mb-2 px-3 text-xs text-gray-500">{{ section.label }}</div>
@@ -281,6 +289,7 @@ const logout = () => {
                                 v-if="!item.mobileOnly"
                                 :href="route(item.route)"
                                 :title="isCollapsed ? item.label : ''"
+                                class="nav-item"
                                 :class="navItemClass(item, isCollapsed)"
                             >
                                 <svg class="h-[18px] w-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -341,6 +350,7 @@ const logout = () => {
                                 v-for="item in section.items"
                                 :key="'m' + item.route"
                                 :href="route(item.route)"
+                                class="nav-item"
                                 :class="navItemClass(item)"
                             >
                                 <svg class="h-[18px] w-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -507,7 +517,7 @@ const logout = () => {
                 <div class="animate-shimmer h-full w-full bg-blue-600"></div>
             </div>
 
-            <main class="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-8">
+            <main ref="mainEl" class="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-8">
                 <FlashMessage />
                 <slot />
             </main>

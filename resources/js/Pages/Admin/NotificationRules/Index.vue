@@ -84,10 +84,11 @@ const confirmModal = ref({
 });
 
 const currentPage = ref(1);
+const perPage = ref(10);
 
 const paginatedRules = computed(() => {
-    const start = (currentPage.value - 1) * 10;
-    return props.rules.slice(start, start + 10);
+    const start = (currentPage.value - 1) * perPage.value;
+    return props.rules.slice(start, start + perPage.value);
 });
 
 const openConfirm = (config) => {
@@ -215,7 +216,7 @@ const deleteRule = (rule) => {
             </div>
 
             <!-- Desktop -->
-            <div v-stable-table="rules.length" class="hidden overflow-x-auto md:block">
+            <div v-stable-table="[rules.length, perPage]" class="hidden overflow-x-auto md:block">
                 <table class="w-full border-collapse text-left text-sm">
                     <thead class="border-b border-gray-200 bg-slate-50 text-xs text-slate-700">
                         <tr>
@@ -228,7 +229,7 @@ const deleteRule = (rule) => {
                             <th class="h-10 whitespace-nowrap px-5"><span class="sr-only">Aksi</span></th>
                         </tr>
                     </thead>
-                    <tbody :key="currentPage" class="page-fade divide-y divide-gray-200 bg-white">
+                    <tbody :key="currentPage" class="divide-y divide-gray-200 bg-white">
                         <tr v-if="rules.length === 0">
                             <td colspan="7" class="px-5 py-10 text-center text-gray-500">
                                 Belum ada aturan
@@ -299,9 +300,10 @@ const deleteRule = (rule) => {
             <!-- Pagination Footer -->
             <Pagination
                 :current-page="currentPage"
-                :per-page="10"
+                :per-page="perPage"
                 :total-items="rules.length"
                 @update:current-page="currentPage = $event"
+                @update:per-page="perPage = $event"
             />
         </div>
 

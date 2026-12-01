@@ -223,9 +223,10 @@ const closeFinding = () => {
                     @click="deleteFinding"
                     title="Hapus temuan"
                     aria-label="Hapus temuan"
-                    class="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-red-200 text-red-600 transition-colors duration-150 hover:bg-red-50"
+                    class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-red-300 bg-white px-3 text-sm font-medium text-red-600 shadow-sm transition-colors duration-150 hover:border-red-600 hover:bg-red-600 hover:text-white"
                 >
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3" /></svg>
+                    <span>Hapus</span>
                 </button>
             </div>
         </div>
@@ -441,7 +442,7 @@ const closeFinding = () => {
                                     {{ finding.is_severity_locked ? 'Ubah severity' : 'Tentukan severity' }} <span class="text-red-600">*</span>
                                 </div>
 
-                                <div class="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4" role="group" aria-labelledby="severity-review-label">
+                                <div class="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4" role="group" aria-labelledby="severity-review-label">
                                     <button
                                         v-for="tile in SEVERITY_TILES"
                                         :key="tile.value"
@@ -449,7 +450,7 @@ const closeFinding = () => {
                                         @click="severityForm.severity = tile.value"
                                         :aria-pressed="severityForm.severity === tile.value"
                                         :aria-label="`Severity ${tile.label.toLowerCase()}, ${tile.ariaTimeline}`"
-                                        class="cursor-pointer select-none rounded-lg border p-2 text-center transition-colors duration-150"
+                                        class="min-w-0 cursor-pointer select-none rounded-lg border px-2 py-2 text-center transition-colors duration-150"
                                         :class="severityForm.severity === tile.value ? tile.active : tile.idle"
                                     >
                                         <div class="text-xs font-medium">{{ tile.label }}</div>

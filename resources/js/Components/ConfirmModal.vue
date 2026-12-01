@@ -1,5 +1,6 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { animateModalIn } from '@/motion';
 
 const props = defineProps({
     show: {
@@ -33,6 +34,18 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['confirm', 'close']);
+
+const backdrop = ref(null);
+const card = ref(null);
+watch(
+    () => props.show,
+    async (open) => {
+        if (!open) return;
+        await nextTick();
+        animateModalIn(backdrop.value, card.value);
+    },
+    { immediate: true }
+);
 
 const iconClasses = computed(() => {
     switch (props.type) {
@@ -69,11 +82,13 @@ const confirmButtonClasses = computed(() => {
         <!-- Backdrop Overlay -->
         <div
             @click="!loading && emit('close')"
+            ref="backdrop"
             class="fixed inset-0 bg-slate-900/60"
         ></div>
 
         <!-- Modal Dialog Card -->
         <div
+            ref="card"
             class="relative z-10 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-800 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
         >
             <div class="flex items-start gap-4">

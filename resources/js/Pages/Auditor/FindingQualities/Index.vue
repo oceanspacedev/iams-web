@@ -39,6 +39,7 @@ const currentPrefix = computed(() => {
 });
 
 const currentPage = ref(1);
+const perPage = ref(10);
 
 const formatRupiah = (number) => {
     if (!number) return 'Rp 0';
@@ -62,8 +63,8 @@ watch(() => props.selectedCategory, () => {
 });
 
 const paginatedQualityFindings = computed(() => {
-    const start = (currentPage.value - 1) * 10;
-    return props.qualityFindings.slice(start, start + 10);
+    const start = (currentPage.value - 1) * perPage.value;
+    return props.qualityFindings.slice(start, start + perPage.value);
 });
 const categoryColor = qualityCategoryColor;
 </script>
@@ -204,9 +205,10 @@ const categoryColor = qualityCategoryColor;
                 <!-- Pagination Footer -->
                 <Pagination
                     :current-page="currentPage"
-                    :per-page="10"
+                    :per-page="perPage"
                     :total-items="qualityFindings.length"
                     @update:current-page="currentPage = $event"
+                    @update:per-page="perPage = $event"
                 />
             </template>
         </section>

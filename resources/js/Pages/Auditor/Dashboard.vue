@@ -1,6 +1,7 @@
 <script setup>
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import CountUp from '@/Components/CountUp.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 
 const props = defineProps({
@@ -39,7 +40,7 @@ const props = defineProps({
                     <span class="h-1.5 w-1.5 rounded-full" :class="item.dot"></span>
                     {{ item.label }}
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 tabular-nums" :class="item.text">{{ item.value }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 tabular-nums" :class="item.text"><CountUp :value="item.value" /></div>
                 <div v-if="item.closed" class="mt-1 text-xs text-gray-500 tabular-nums" title="Tepat waktu · terlambat">
                     {{ stats.closed_on_time ?? 0 }} tepat · {{ stats.closed_overdue ?? 0 }} telat
                 </div>

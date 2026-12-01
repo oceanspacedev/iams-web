@@ -1,6 +1,8 @@
 <script setup>
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import CountUp from '@/Components/CountUp.vue';
+import MoneyStat from '@/Components/MoneyStat.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 
@@ -32,19 +34,7 @@ const formatRupiah = (number) => {
     <AppLayout title="Dashboard">
         <Head title="Dashboard" />
 
-        <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
-            <h1 class="text-2xl font-semibold leading-8 text-gray-900">Dashboard</h1>
-
-            <Link
-                :href="route('admin.audits.create')"
-                class="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-blue-700 shadow-sm"
-            >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                    <path d="M12 5v14M5 12h14" />
-                </svg>
-                Buat audit baru
-            </Link>
-        </div>
+        <h1 class="mb-6 text-2xl font-semibold leading-8 text-gray-900">Dashboard</h1>
 
         <!-- Satu panel angka: ringkasan (baris 1) + status temuan (baris 2) -->
         <div class="grid grid-cols-2 overflow-hidden rounded-xl border border-gray-200 bg-white lg:grid-cols-4 shadow-sm">
@@ -53,7 +43,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-gray-400"></span>
                     Audit
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums">{{ stats.total_audits }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums"><CountUp :value="stats.total_audits" /></div>
                 <div class="mt-1 text-xs text-gray-500 tabular-nums">{{ stats.active_audits }} aktif</div>
             </div>
 
@@ -62,7 +52,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-gray-400"></span>
                     Temuan
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums">{{ stats.total_findings }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums"><CountUp :value="stats.total_findings" /></div>
             </div>
 
             <div class="-mb-px -mr-px min-w-0 border-b border-r border-gray-200 px-5 py-5" title="Nilai barang hilang">
@@ -70,7 +60,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-gray-400"></span>
                     NBH
                 </div>
-                <div class="mt-3 break-words text-lg font-medium leading-10 text-gray-900 tabular-nums sm:text-2xl">{{ formatRupiah(stats.total_loss_amount) }}</div>
+                <MoneyStat :value="stats.total_loss_amount" class="mt-3 text-gray-900" />
             </div>
 
             <div class="-mb-px -mr-px min-w-0 border-b border-r border-gray-200 px-5 py-5" title="Nilai barang lebih">
@@ -78,7 +68,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-gray-400"></span>
                     NBL
                 </div>
-                <div class="mt-3 break-words text-lg font-medium leading-10 text-gray-900 tabular-nums sm:text-2xl">{{ formatRupiah(stats.total_surplus_amount) }}</div>
+                <MoneyStat :value="stats.total_surplus_amount" class="mt-3 text-gray-900" />
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -86,7 +76,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-red-600"></span>
                     Terbuka
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-red-600 tabular-nums">{{ stats.open_findings }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-red-600 tabular-nums"><CountUp :value="stats.open_findings" /></div>
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -94,7 +84,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-amber-600"></span>
                     Dalam proses
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-amber-600 tabular-nums">{{ stats.in_progress_findings }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-amber-600 tabular-nums"><CountUp :value="stats.in_progress_findings" /></div>
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -102,7 +92,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-blue-700"></span>
                     Menunggu verifikasi
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-blue-700 tabular-nums">{{ stats.waiting_verification }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-blue-700 tabular-nums"><CountUp :value="stats.waiting_verification" /></div>
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -110,7 +100,7 @@ const formatRupiah = (number) => {
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-700"></span>
                     Ditutup
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-emerald-700 tabular-nums">{{ stats.closed_findings }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-emerald-700 tabular-nums"><CountUp :value="stats.closed_findings" /></div>
                 <div class="mt-1 text-xs tabular-nums">
                     <span class="text-emerald-700" title="Ditutup tepat waktu">{{ stats.closed_on_time ?? 0 }} tepat</span>
                     <span class="text-gray-300"> · </span>

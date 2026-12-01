@@ -30,15 +30,15 @@ const filteredAudits = computed(() => {
 
 // Pagination 10 baris per halaman; kembali ke halaman 1 saat filter berubah
 const currentPage = ref(1);
-const perPage = 10;
+const perPage = ref(10);
 watch([searchQuery, statusFilter], () => {
     currentPage.value = 1;
 });
 watch(() => filteredAudits.value.length, (n) => {
-    const last = Math.max(1, Math.ceil(n / perPage));
+    const last = Math.max(1, Math.ceil(n / perPage.value));
     if (currentPage.value > last) currentPage.value = last;
 });
-const paginatedAudits = computed(() => filteredAudits.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage));
+const paginatedAudits = computed(() => filteredAudits.value.slice((currentPage.value - 1) * perPage.value, currentPage.value * perPage.value));
 </script>
 
 <template>
@@ -111,7 +111,7 @@ const paginatedAudits = computed(() => filteredAudits.value.slice((currentPage.v
             </div>
 
             <!-- Desktop -->
-            <div v-stable-table="filteredAudits.length" class="hidden overflow-x-auto md:block">
+            <div v-stable-table="[filteredAudits.length, perPage]" class="hidden overflow-x-auto md:block">
                 <table class="w-full border-collapse text-left text-sm">
                     <thead class="border-b border-gray-200 bg-gray-50 text-xs text-gray-600">
                         <tr>
@@ -124,7 +124,7 @@ const paginatedAudits = computed(() => filteredAudits.value.slice((currentPage.v
                             <th class="h-10 w-12 px-5"><span class="sr-only">Buka</span></th>
                         </tr>
                     </thead>
-                    <tbody :key="currentPage" class="page-fade divide-y divide-gray-200">
+                    <tbody :key="currentPage" class="divide-y divide-gray-200">
                         <tr v-if="filteredAudits.length === 0">
                             <td colspan="7" class="px-5 py-8 text-center text-gray-500">
                                 Tidak ada audit
@@ -174,6 +174,7 @@ const paginatedAudits = computed(() => filteredAudits.value.slice((currentPage.v
                 :per-page="perPage"
                 :total-items="filteredAudits.length"
                 @update:current-page="currentPage = $event"
+                @update:per-page="perPage = $event"
             />
         </div>
     </AppLayout>

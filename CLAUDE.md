@@ -90,14 +90,21 @@ The owner wants little text ("jangan kebanyakan text"), so pages follow these co
 - A row with a single "open" action is clickable and shows a chevron. Secondary actions are icon buttons with `title`/`aria-label`.
 - Card headers are `h-14` bars with no description.
 - The top-bar title is hidden on desktop because each page has its own h1.
-- Paginated tables use client-side `<Pagination>` with 10 rows per page.
+- Paginated tables use client-side `<Pagination>`, 10 rows per page by default. The footer has a "Baris" select (5/10/20); pages keep `const perPage = ref(10)` and bind `:per-page="perPage" @update:per-page="perPage = $event"`.
   - The desktop table wrapper gets `v-stable-table="<list>.length"` (directive in `resources/js/directives/stableTable.js`). It locks column widths and stops the table from shrinking between pages.
-  - The `<tbody>` gets `:key="currentPage" class="page-fade"` for a short fade.
+  - When the table is wider than its card, the same directive enables click-and-drag horizontal scrolling and fades the edges that hide columns (`.table-drag` / `.table-more-*` in `app.css`). Keep columns lean so tables still fit at a 1280px viewport.
+  - The `<tbody>` gets `:key="currentPage"`, so rows animate in on page change.
   - The Reports "Rekap per cabang" table uses a fixed `<colgroup>` and a spacer row instead.
 - Dropdowns with long or growing lists (stores, auditors, SOP/SE, findings, months) use `Components/SearchableSelect.vue` instead of `<select>`.
   - It takes `options` as `[{ value, label, hint? }]`, plus `size="sm"` for filter bars and `invalid` for error borders.
   - The panel is teleported to `body`, so it is not clipped by `overflow-hidden` cards.
   - Short fixed lists (status, severity, role, year) stay native `<select>`.
+
+Motion uses GSAP through `resources/js/motion.js` (skipped when `prefers-reduced-motion` is set; falls back to a setTimeout ticker if the browser withholds animation frames):
+- `AppLayout` calls `animatePageEnter` (page sections, top-level grid cards and the first table rows rise in with a stagger), `animateCharts` (donut `circle[stroke-dasharray]` segments draw in; elements with `data-bar` grow) and `animateNavOnce` (sidebar, once per session).
+- `v-stable-table` calls `animateRows` when the keyed `<tbody>` changes (table page change).
+- `ConfirmModal`, `SearchableSelect` and `FlashMessage` animate on open; big stat numbers use `<CountUp :value>` and rupiah totals `<MoneyStat>` (via `composables/useCountUp.js`).
+- Only the button press and the sidebar icon hover remain as CSS (`app.css`).
 
 Reference pages: `Pages/Auditor/Dashboard.vue`, `Pages/Auditor/Audits/Index.vue`.
 

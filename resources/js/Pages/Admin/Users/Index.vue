@@ -32,6 +32,7 @@ const props = defineProps({
 const searchQuery = ref('');
 const roleFilter = ref('');
 const currentPage = ref(1);
+const perPage = ref(10);
 
 const roleLabels = {
     admin: 'Admin',
@@ -65,13 +66,13 @@ watch([searchQuery, roleFilter], () => {
 
 // Jaga halaman tetap valid saat jumlah data berkurang (hapus / ganti tab)
 watch(() => filteredUsers.value.length, (total) => {
-    const lastPage = Math.max(1, Math.ceil(total / 10));
+    const lastPage = Math.max(1, Math.ceil(total / perPage.value));
     if (currentPage.value > lastPage) currentPage.value = lastPage;
 });
 
 const paginatedUsers = computed(() => {
-    const start = (currentPage.value - 1) * 10;
-    return filteredUsers.value.slice(start, start + 10);
+    const start = (currentPage.value - 1) * perPage.value;
+    return filteredUsers.value.slice(start, start + perPage.value);
 });
 
 const approveRoleOrder = ['auditor', 'coordinator', 'auditee', 'asmen', 'chief', 'admin'];
@@ -390,7 +391,7 @@ const deleteUser = (user) => {
             </div>
 
             <!-- Desktop -->
-            <div v-stable-table="filteredUsers.length" class="hidden overflow-x-auto md:block">
+            <div v-stable-table="[filteredUsers.length, perPage]" class="hidden overflow-x-auto md:block">
                 <table class="w-full border-collapse text-left text-sm">
                     <thead class="border-b border-gray-200 bg-slate-50 text-xs text-slate-700">
                         <tr>
@@ -402,7 +403,7 @@ const deleteUser = (user) => {
                             <th class="h-10 whitespace-nowrap px-5"><span class="sr-only">Aksi</span></th>
                         </tr>
                     </thead>
-                    <tbody :key="currentPage" class="page-fade divide-y divide-gray-200 bg-white">
+                    <tbody :key="currentPage" class="divide-y divide-gray-200 bg-white">
                         <tr v-if="filteredUsers.length === 0">
                             <td colspan="6" class="px-5 py-10 text-center text-gray-500">
                                 Tidak ada pengguna
@@ -505,9 +506,10 @@ const deleteUser = (user) => {
             <!-- Pagination Footer -->
             <Pagination
                 :current-page="currentPage"
-                :per-page="10"
+                :per-page="perPage"
                 :total-items="filteredUsers.length"
                 @update:current-page="currentPage = $event"
+                @update:per-page="perPage = $event"
             />
         </div>
 

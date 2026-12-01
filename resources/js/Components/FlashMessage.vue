@@ -1,10 +1,13 @@
 <script setup>
 import { usePage } from '@inertiajs/vue3';
 import { computed, ref, watch, onUnmounted } from 'vue';
+import { animateFlash } from '@/motion';
 
 const page = usePage();
 const flash = computed(() => page.props.flash || {});
 const visible = ref(false);
+const root = ref(null);
+watch(root, (el) => el && animateFlash(el));
 let timer = null;
 const progress = ref(100);
 let progressInterval = null;
@@ -55,7 +58,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div v-if="visible && (flash.success || flash.error || flash.message)" class="mb-4">
+    <div v-if="visible && (flash.success || flash.error || flash.message)" ref="root" data-flash class="mb-4">
         <!-- Clean Success Alert with 7s timer -->
         <div
             v-if="flash.success"

@@ -2,6 +2,8 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import CountUp from '@/Components/CountUp.vue';
+import MoneyStat from '@/Components/MoneyStat.vue';
 import Pagination from '@/Components/Pagination.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -65,14 +67,14 @@ const storeLossList = computed(() => props.store_losses || []);
 
 // Pagination 10 baris per halaman; kembali ke halaman 1 saat filter berubah
 const currentPage = ref(1);
-const perPage = 10;
+const perPage = ref(10);
 watch(() => storeLossList.value.length, (n) => {
-    const last = Math.max(1, Math.ceil(n / perPage));
+    const last = Math.max(1, Math.ceil(n / perPage.value));
     if (currentPage.value > last) currentPage.value = last;
 });
-const paginatedStoreLosses = computed(() => storeLossList.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage));
+const paginatedStoreLosses = computed(() => storeLossList.value.slice((currentPage.value - 1) * perPage.value, currentPage.value * perPage.value));
 // Baris kosong di halaman terakhir supaya tinggi tabel tidak berubah saat ganti halaman
-const fillerRows = computed(() => (storeLossList.value.length > perPage ? perPage - paginatedStoreLosses.value.length : 0));
+const fillerRows = computed(() => (storeLossList.value.length > perPage.value ? perPage.value - paginatedStoreLosses.value.length : 0));
 
 const exportDropdownOpen = ref(false);
 const selectedYear = ref(props.years[0] ?? new Date().getFullYear());
@@ -345,7 +347,7 @@ const topLossStores = computed(() => {
                     <span class="h-1.5 w-1.5 rounded-full bg-rose-700"></span>
                     NBH
                 </div>
-                <div class="mt-3 truncate text-2xl font-medium leading-10 text-gray-900 tabular-nums">{{ formatRupiah(total_loss) }}</div>
+                <MoneyStat :value="total_loss" class="mt-3 text-gray-900" />
             </div>
 
             <div class="-mb-px -mr-px min-w-0 border-b border-r border-gray-200 px-5 py-5" title="Nilai barang lebih">
@@ -353,7 +355,7 @@ const topLossStores = computed(() => {
                     <span class="h-1.5 w-1.5 rounded-full bg-indigo-700"></span>
                     NBL
                 </div>
-                <div class="mt-3 truncate text-2xl font-medium leading-10 text-gray-900 tabular-nums">{{ formatRupiah(total_surplus) }}</div>
+                <MoneyStat :value="total_surplus" class="mt-3 text-gray-900" />
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -361,7 +363,7 @@ const topLossStores = computed(() => {
                     <span class="h-1.5 w-1.5 rounded-full bg-sky-700"></span>
                     Temuan
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums">{{ totalFindingsCount }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums"><CountUp :value="totalFindingsCount" /></div>
                 <div class="mt-1 text-xs text-gray-500 tabular-nums">{{ by_status.OPEN || 0 }} terbuka</div>
             </div>
 
@@ -370,7 +372,7 @@ const topLossStores = computed(() => {
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-700"></span>
                     Ditutup
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums">{{ calculatedCompletionRate }}%</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums"><CountUp :value="calculatedCompletionRate" />%</div>
                 <div class="mt-1 text-xs text-gray-500 tabular-nums">{{ closed_on_time || 0 }} tepat · {{ closed_overdue || 0 }} telat</div>
             </div>
 
@@ -379,7 +381,7 @@ const topLossStores = computed(() => {
                     <span class="h-1.5 w-1.5 rounded-full bg-amber-700"></span>
                     Risiko tinggi
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums">{{ highRiskCount }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums"><CountUp :value="highRiskCount" /></div>
             </div>
         </div>
 
@@ -494,7 +496,7 @@ const topLossStores = computed(() => {
                         </div>
                         <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
                             <div
-                                class="h-full rounded-full bg-rose-400 transition-[width] duration-500"
+                                data-bar class="h-full rounded-full bg-rose-400 transition-[width] duration-500"
                                 :style="{ width: `${Math.max(5, (store.total_loss / maxStoreLoss) * 100)}%` }"
                             ></div>
                         </div>
@@ -525,7 +527,7 @@ const topLossStores = computed(() => {
                         </div>
                         <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-gray-100">
                             <div
-                                class="h-full rounded-full bg-blue-500 transition-[width] duration-500"
+                                data-bar class="h-full rounded-full bg-blue-500 transition-[width] duration-500"
                                 :style="{ width: `${totalFindingsCount > 0 ? (cat.count / totalFindingsCount) * 100 : 0}%` }"
                             ></div>
                         </div>
@@ -556,7 +558,7 @@ const topLossStores = computed(() => {
                 <div v-if="storeLossList.length === 0" class="p-6 text-center text-gray-400">
                     Belum ada data cabang
                 </div>
-                <div v-for="s in paginatedStoreLosses" :key="'m-sl-' + currentPage + '-' + s.store_code" class="page-fade p-4">
+                <div v-for="s in paginatedStoreLosses" :key="'m-sl-' + currentPage + '-' + s.store_code" class="p-4">
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
                             <div class="font-medium text-gray-900">{{ s.store_name }}</div>
@@ -593,7 +595,7 @@ const topLossStores = computed(() => {
                             <th class="h-10 px-5 text-right font-medium">NBL</th>
                         </tr>
                     </thead>
-                    <tbody :key="currentPage" class="page-fade divide-y divide-gray-100">
+                    <tbody :key="currentPage" class="divide-y divide-gray-100">
                         <tr v-for="s in paginatedStoreLosses" :key="s.store_code" class="transition-colors duration-150 hover:bg-gray-50/70">
                             <td class="h-14 truncate px-5 font-medium text-gray-900" :title="s.store_name + ' · ' + s.store_code">
                                 {{ s.store_name }} <span class="font-normal text-gray-400 tabular-nums">{{ s.store_code }}</span>
@@ -617,6 +619,7 @@ const topLossStores = computed(() => {
                 :per-page="perPage"
                 :total-items="storeLossList.length"
                 @update:current-page="currentPage = $event"
+                @update:per-page="perPage = $event"
             />
         </section>
     </AppLayout>

@@ -78,10 +78,11 @@ const confirmModal = ref({
 });
 
 const currentPage = ref(1);
+const perPage = ref(10);
 
 const paginatedSops = computed(() => {
-    const start = (currentPage.value - 1) * 10;
-    return props.sops.slice(start, start + 10);
+    const start = (currentPage.value - 1) * perPage.value;
+    return props.sops.slice(start, start + perPage.value);
 });
 
 const openConfirm = (config) => {
@@ -199,7 +200,7 @@ const deleteSop = (sop) => {
             </div>
 
             <!-- Desktop -->
-            <div v-stable-table="sops.length" class="hidden overflow-x-auto md:block">
+            <div v-stable-table="[sops.length, perPage]" class="hidden overflow-x-auto md:block">
                 <table class="w-full border-collapse text-left text-sm">
                     <thead class="border-b border-gray-200 bg-slate-50 text-xs text-slate-700">
                         <tr>
@@ -211,7 +212,7 @@ const deleteSop = (sop) => {
                             <th class="h-10 whitespace-nowrap px-5"><span class="sr-only">Aksi</span></th>
                         </tr>
                     </thead>
-                    <tbody :key="currentPage" class="page-fade divide-y divide-gray-200 bg-white">
+                    <tbody :key="currentPage" class="divide-y divide-gray-200 bg-white">
                         <tr v-if="sops.length === 0">
                             <td colspan="6" class="px-5 py-10 text-center text-gray-500">Belum ada SOP/SE</td>
                         </tr>
@@ -274,9 +275,10 @@ const deleteSop = (sop) => {
             <!-- Pagination Footer -->
             <Pagination
                 :current-page="currentPage"
-                :per-page="10"
+                :per-page="perPage"
                 :total-items="sops.length"
                 @update:current-page="currentPage = $event"
+                @update:per-page="perPage = $event"
             />
         </div>
 

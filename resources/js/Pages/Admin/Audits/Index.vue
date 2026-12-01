@@ -21,6 +21,7 @@ const searchQuery = ref('');
 const statusFilter = ref('');
 const categoryFilter = ref('');
 const currentPage = ref(1);
+const perPage = ref(10);
 
 const filteredAudits = computed(() => {
     return props.audits.filter((audit) => {
@@ -44,8 +45,8 @@ watch([searchQuery, statusFilter, categoryFilter], () => {
 });
 
 const paginatedAudits = computed(() => {
-    const start = (currentPage.value - 1) * 10;
-    return filteredAudits.value.slice(start, start + 10);
+    const start = (currentPage.value - 1) * perPage.value;
+    return filteredAudits.value.slice(start, start + perPage.value);
 });
 
 const confirmModal = ref({
@@ -211,23 +212,22 @@ const deleteAudit = (audit) => {
             </div>
 
             <!-- Desktop -->
-            <div v-stable-table="filteredAudits.length" class="hidden overflow-x-auto md:block">
+            <div v-stable-table="[filteredAudits.length, perPage]" class="hidden overflow-x-auto md:block">
                 <table class="w-full border-collapse text-left text-sm">
                     <thead class="border-b border-gray-200 bg-slate-50 text-xs text-slate-700">
                         <tr>
                             <th class="h-10 w-44 whitespace-nowrap px-4 font-medium">No. surat tugas</th>
-                            <th class="h-10 w-44 whitespace-nowrap px-4 font-medium">Kategori</th>
-                            <th class="h-10 min-w-[200px] px-4 font-medium">Toko</th>
+                            <th class="h-10 min-w-[180px] px-4 font-medium">Toko</th>
                             <th class="h-10 w-40 whitespace-nowrap px-4 font-medium">Auditor</th>
                             <th class="h-10 w-32 whitespace-nowrap px-4 font-medium">Tanggal</th>
                             <th class="h-10 w-24 whitespace-nowrap px-4 text-right font-medium">Temuan</th>
                             <th class="h-10 w-28 whitespace-nowrap px-4 font-medium">Status</th>
-                            <th class="h-10 w-32 px-4"><span class="sr-only">Aksi</span></th>
+                            <th class="h-10 w-28 px-2"><span class="sr-only">Aksi</span></th>
                         </tr>
                     </thead>
-                    <tbody :key="currentPage" class="page-fade divide-y divide-gray-200 bg-white">
+                    <tbody :key="currentPage" class="divide-y divide-gray-200 bg-white">
                         <tr v-if="filteredAudits.length === 0">
-                            <td colspan="8" class="px-4 py-10 text-center text-gray-500">
+                            <td colspan="7" class="px-4 py-10 text-center text-gray-500">
                                 Tidak ada audit
                             </td>
                         </tr>
@@ -243,21 +243,7 @@ const deleteAudit = (audit) => {
                                 >
                                     {{ audit.audit_number }}
                                 </Link>
-                                <div v-if="audit.title" class="max-w-[180px] truncate text-xs text-gray-500">{{ audit.title }}</div>
-                            </td>
-
-                            <td class="whitespace-nowrap px-4 py-3 align-middle">
-                                <span
-                                    class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium"
-                                    :class="{
-                                        'bg-emerald-50 text-emerald-800 border-emerald-200': audit.category && audit.category.includes('Retail'),
-                                        'bg-amber-50 text-amber-800 border-amber-200': audit.category && audit.category.includes('Finance'),
-                                        'bg-indigo-50 text-indigo-800 border-indigo-200': audit.category && audit.category.includes('Distribusi'),
-                                        'bg-slate-100 text-slate-700 border-slate-200': !audit.category || audit.category === '—'
-                                    }"
-                                >
-                                    {{ audit.category || '—' }}
-                                </span>
+                                <div class="max-w-[160px] truncate text-xs text-gray-500" :title="audit.title || ''">{{ audit.category || '—' }}</div>
                             </td>
 
                             <td class="px-4 py-3 align-middle">
@@ -281,7 +267,7 @@ const deleteAudit = (audit) => {
                                 <StatusBadge :status="audit.status" />
                             </td>
 
-                            <td class="whitespace-nowrap px-4 py-3 text-right align-middle">
+                            <td class="whitespace-nowrap px-2 py-3 text-right align-middle">
                                 <div class="inline-flex items-center gap-1">
                                     <Link
                                         :href="route('admin.audits.show', audit.id)"
@@ -317,9 +303,10 @@ const deleteAudit = (audit) => {
             <!-- Pagination -->
             <Pagination
                 :current-page="currentPage"
-                :per-page="10"
+                :per-page="perPage"
                 :total-items="filteredAudits.length"
                 @update:current-page="currentPage = $event"
+                @update:per-page="perPage = $event"
             />
         </div>
 

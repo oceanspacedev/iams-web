@@ -135,9 +135,10 @@ const deleteFinding = () => {
                     :href="route('auditor.findings.edit', finding.id)"
                     title="Edit temuan"
                     aria-label="Edit temuan"
-                    class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors duration-150 hover:bg-gray-50 shadow-sm"
+                    class="inline-flex h-9 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 shadow-sm transition-colors duration-150 hover:bg-gray-50"
                 >
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" /><path d="m14.5 7.5 3 3" /></svg>
+                    <span>Edit</span>
                 </Link>
 
                 <button
@@ -145,9 +146,10 @@ const deleteFinding = () => {
                     @click="deleteFinding"
                     title="Hapus temuan"
                     aria-label="Hapus temuan"
-                    class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-300 bg-red-50 text-red-700 transition-colors duration-150 hover:bg-red-600 hover:text-white"
+                    class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-red-300 bg-white px-3 text-sm font-medium text-red-600 shadow-sm transition-colors duration-150 hover:border-red-600 hover:bg-red-600 hover:text-white"
                 >
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3" /></svg>
+                    <span>Hapus</span>
                 </button>
             </div>
         </div>

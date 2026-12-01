@@ -41,14 +41,45 @@
     transition: background-color 9999s ease-out 0s;
 }
 
-/* Fade halus saat ganti halaman tabel */
-.page-fade {
-    animation: pageFade 180ms ease-out;
+/* Tabel lebih lebar dari kartunya: bisa digeser dengan klik-tahan lalu tarik (v-stable-table) */
+.table-drag {
+    cursor: grab;
 }
-@keyframes pageFade {
-    from { opacity: 0; }
-    to { opacity: 1; }
+.table-drag.is-dragging {
+    cursor: grabbing;
+    user-select: none;
 }
-@media (prefers-reduced-motion: reduce) {
-    .page-fade { animation: none; }
+.table-drag.is-dragging a {
+    cursor: grabbing;
+}
+/* Tepi yang masih punya kolom tersembunyi dibuat pudar sebagai petunjuk geser */
+.table-more-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+.table-more-left {
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent);
+}
+.table-more-left.table-more-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+}
+
+/* Animasi utama memakai GSAP (resources/js/motion.js). Di sini hanya efek kecil berbasis CSS. */
+@media (prefers-reduced-motion: no-preference) {
+    /* Tombol terasa "ditekan" (translate/scale terpisah supaya tidak menimpa transform elemen) */
+    button:not(:disabled):active,
+    a.inline-flex:active {
+        translate: 0 1px;
+        scale: 0.98;
+    }
+
+    /* Ikon menu samping bergeser sedikit saat disorot */
+    .nav-item svg {
+        transition: translate 150ms ease-out;
+    }
+    .nav-item:hover svg {
+        translate: 2px 0;
+    }
 }

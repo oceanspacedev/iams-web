@@ -20,6 +20,7 @@ const searchQuery = ref('');
 const statusFilter = ref('');
 const categoryFilter = ref('');
 const currentPage = ref(1);
+const perPage = ref(10);
 
 const filteredAudits = computed(() => {
     return props.audits.filter((audit) => {
@@ -43,8 +44,8 @@ watch([searchQuery, statusFilter, categoryFilter], () => {
 });
 
 const paginatedAudits = computed(() => {
-    const start = (currentPage.value - 1) * 10;
-    return filteredAudits.value.slice(start, start + 10);
+    const start = (currentPage.value - 1) * perPage.value;
+    return filteredAudits.value.slice(start, start + perPage.value);
 });
 </script>
 
@@ -138,7 +139,7 @@ const paginatedAudits = computed(() => {
             </div>
 
             <!-- Desktop -->
-            <div v-stable-table="filteredAudits.length" class="hidden overflow-x-auto md:block">
+            <div v-stable-table="[filteredAudits.length, perPage]" class="hidden overflow-x-auto md:block">
                 <table class="w-full border-collapse text-left text-sm">
                     <thead class="border-b border-gray-200 bg-slate-50 text-xs text-slate-700">
                         <tr>
@@ -151,7 +152,7 @@ const paginatedAudits = computed(() => {
                             <th class="h-10 w-12 px-4"><span class="sr-only">Buka</span></th>
                         </tr>
                     </thead>
-                    <tbody :key="currentPage" class="page-fade divide-y divide-gray-200 bg-white">
+                    <tbody :key="currentPage" class="divide-y divide-gray-200 bg-white">
                         <tr v-if="filteredAudits.length === 0">
                             <td colspan="7" class="px-4 py-10 text-center text-gray-500">
                                 Tidak ada audit
@@ -216,9 +217,10 @@ const paginatedAudits = computed(() => {
             <!-- Pagination Footer -->
             <Pagination
                 :current-page="currentPage"
-                :per-page="10"
+                :per-page="perPage"
                 :total-items="filteredAudits.length"
                 @update:current-page="currentPage = $event"
+                @update:per-page="perPage = $event"
             />
         </div>
     </AppLayout>

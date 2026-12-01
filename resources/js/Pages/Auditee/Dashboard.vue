@@ -1,6 +1,7 @@
 <script setup>
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import CountUp from '@/Components/CountUp.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 
 const props = defineProps({
@@ -28,7 +29,7 @@ const props = defineProps({
                     <span class="h-1.5 w-1.5 rounded-full bg-gray-400"></span>
                     Audit
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums">{{ stats.total_audits }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-gray-900 tabular-nums"><CountUp :value="stats.total_audits" /></div>
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -36,7 +37,7 @@ const props = defineProps({
                     <span class="h-1.5 w-1.5 rounded-full bg-red-600"></span>
                     Terbuka
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-red-600 tabular-nums">{{ stats.open_findings }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-red-600 tabular-nums"><CountUp :value="stats.open_findings" /></div>
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -44,7 +45,7 @@ const props = defineProps({
                     <span class="h-1.5 w-1.5 rounded-full bg-amber-600"></span>
                     Dalam proses
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-amber-600 tabular-nums">{{ stats.in_progress_findings }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-amber-600 tabular-nums"><CountUp :value="stats.in_progress_findings" /></div>
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -52,7 +53,7 @@ const props = defineProps({
                     <span class="h-1.5 w-1.5 rounded-full bg-blue-700"></span>
                     Menunggu verifikasi
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-blue-700 tabular-nums">{{ stats.waiting_verification }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-blue-700 tabular-nums"><CountUp :value="stats.waiting_verification" /></div>
             </div>
 
             <div class="-mb-px -mr-px border-b border-r border-gray-200 px-5 py-5">
@@ -60,7 +61,7 @@ const props = defineProps({
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-700"></span>
                     Ditutup
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-emerald-700 tabular-nums">{{ stats.closed_findings }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-emerald-700 tabular-nums"><CountUp :value="stats.closed_findings" /></div>
                 <div class="mt-1 text-xs tabular-nums">
                     <span class="text-emerald-700" title="Ditutup tepat waktu">{{ stats.closed_on_time ?? 0 }} tepat</span>
                     <span class="text-gray-300"> · </span>
@@ -73,7 +74,7 @@ const props = defineProps({
                     <span class="h-1.5 w-1.5 rounded-full bg-red-700"></span>
                     Action plan terlambat
                 </div>
-                <div class="mt-3 text-4xl font-medium leading-10 text-red-700 tabular-nums">{{ stats.overdue_actions }}</div>
+                <div class="mt-3 text-4xl font-medium leading-10 text-red-700 tabular-nums"><CountUp :value="stats.overdue_actions" /></div>
             </div>
         </div>
 

@@ -2,6 +2,7 @@
 // Dropdown dengan kolom pencarian, pengganti <select> untuk daftar panjang (toko, SOP, temuan, auditor).
 // options: [{ value, label, hint? }]. Panel di-teleport ke body supaya tidak terpotong kartu overflow-hidden.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { animateDropdown } from '@/motion';
 
 defineOptions({ inheritAttrs: false });
 
@@ -83,6 +84,7 @@ const openPanel = async () => {
     window.addEventListener('scroll', onViewport, true);
     window.addEventListener('resize', onViewport);
     await nextTick();
+    animateDropdown(panel.value);
     search.value?.focus();
     scrollActiveIntoView();
 };

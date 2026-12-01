@@ -430,7 +430,7 @@ const closeFinding = () => {
                                     {{ finding.is_severity_locked ? 'Ubah severity' : 'Tentukan severity' }} <span class="text-red-600">*</span>
                                 </div>
 
-                                <div class="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4" role="group" aria-labelledby="severity-review-label">
+                                <div class="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4" role="group" aria-labelledby="severity-review-label">
                                     <button
                                         v-for="tile in SEVERITY_TILES"
                                         :key="tile.value"
@@ -438,7 +438,7 @@ const closeFinding = () => {
                                         @click="severityForm.severity = tile.value"
                                         :aria-pressed="severityForm.severity === tile.value"
                                         :aria-label="`Severity ${tile.label.toLowerCase()}, ${tile.ariaTimeline}`"
-                                        class="cursor-pointer select-none rounded-lg border p-2 text-center transition-colors duration-150"
+                                        class="min-w-0 cursor-pointer select-none rounded-lg border px-2 py-2 text-center transition-colors duration-150"
                                         :class="severityForm.severity === tile.value ? tile.active : tile.idle"
                                     >
                                         <div class="text-xs font-medium">{{ tile.label }}</div>
