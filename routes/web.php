@@ -84,6 +84,9 @@ Route::middleware(['auth', 'role:admin|chief'])->prefix('admin')->name('admin.')
 
     // Master Badan Usaha & Tipe Unit
     Route::get('/store-masters', [StoreMasterController::class, 'index'])->name('store-masters.index');
+    Route::get('/store-masters/business-entities/download-template', [StoreMasterController::class, 'downloadBusinessEntityTemplate'])->name('store-masters.business-entities.download-template');
+    Route::get('/store-masters/business-entities/export-pack', [StoreMasterController::class, 'exportBusinessEntityPack'])->name('store-masters.business-entities.export-pack');
+    Route::post('/store-masters/business-entities/import', [StoreMasterController::class, 'importBusinessEntities'])->name('store-masters.business-entities.import');
     Route::post('/store-masters/business-entities', [StoreMasterController::class, 'storeBusinessEntity'])->name('store-masters.business-entities.store');
     Route::put('/store-masters/business-entities/{businessEntity}', [StoreMasterController::class, 'updateBusinessEntity'])->name('store-masters.business-entities.update');
     Route::patch('/store-masters/business-entities/{businessEntity}/toggle-active', [StoreMasterController::class, 'toggleBusinessEntity'])->name('store-masters.business-entities.toggle-active');
@@ -207,6 +210,9 @@ Route::middleware(['auth', 'role:coordinator|asmen|chief|admin'])->prefix('coord
 
     // Master Badan Usaha & Tipe Unit (Koordinator)
     Route::get('/store-masters', [StoreMasterController::class, 'index'])->name('store-masters.index');
+    Route::get('/store-masters/business-entities/download-template', [StoreMasterController::class, 'downloadBusinessEntityTemplate'])->name('store-masters.business-entities.download-template');
+    Route::get('/store-masters/business-entities/export-pack', [StoreMasterController::class, 'exportBusinessEntityPack'])->name('store-masters.business-entities.export-pack');
+    Route::post('/store-masters/business-entities/import', [StoreMasterController::class, 'importBusinessEntities'])->name('store-masters.business-entities.import');
     Route::post('/store-masters/business-entities', [StoreMasterController::class, 'storeBusinessEntity'])->name('store-masters.business-entities.store');
     Route::put('/store-masters/business-entities/{businessEntity}', [StoreMasterController::class, 'updateBusinessEntity'])->name('store-masters.business-entities.update');
     Route::patch('/store-masters/business-entities/{businessEntity}/toggle-active', [StoreMasterController::class, 'toggleBusinessEntity'])->name('store-masters.business-entities.toggle-active');

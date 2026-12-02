@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Support\PublicAssetHelper;
 use Carbon\Carbon;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -42,6 +44,8 @@ class LhpExcelExportService
         $auditorSign = $resolved['auditor_sign'];
         $reviewerSign = $resolved['reviewer_sign'];
         $auditeeSign = $resolved['auditee_sign'];
+        $entity = $resolved['entity'] ?? ($meta['entity'] ?? null);
+        $logoPath = $resolved['entity_model']?->localLogoPath() ?? PublicAssetHelper::localPath($entity['logo_path'] ?? null);
 
         $spreadsheet = new Spreadsheet();
         $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize(10);
@@ -53,7 +57,7 @@ class LhpExcelExportService
         $this->configurePage($sheet);
         $row = 1;
 
-        $row = $this->writeHeader($sheet, $row, $meta, $docNumber);
+        $row = $this->writeHeader($sheet, $row, $meta, $docNumber, $entity, $logoPath);
         $row = $this->writeSummarySection($sheet, $row, $summary);
         $row = $this->writeFindingsMatrix($sheet, $row, $groups);
         $row = $this->writeConclusionSection($sheet, $row, $conclusion);
@@ -104,9 +108,78 @@ class LhpExcelExportService
         $pageSetup->setFitToHeight(0);
     }
 
-    private function writeHeader(Worksheet $sheet, int $row, array $meta, string $docNumber): int
+    private function writeHeader(Worksheet $sheet, int $row, array $meta, string $docNumber, ?array $entity = null, ?string $logoPath = null): int
     {
         $lastCol = Coordinate::stringFromColumnIndex(self::COL_COUNT);
+
+        // Kop Surat Badan Usaha
+        if ($entity) {
+            $entityName = strtoupper((string) ($entity['legal_name'] ?? $entity['name'] ?? 'INTERNAL AUDIT MANAGEMENT SYSTEM'));
+            $entityAddress = trim((string) ($entity['address'] ?? ''));
+            $entityPhone = trim((string) ($entity['phone'] ?? ''));
+
+            $startKopRow = $row;
+            $hasLogo = $logoPath && is_file($logoPath);
+            $textStartCol = $hasLogo ? 'C' : 'A';
+            $textEndCol = $hasLogo ? 'K' : $lastCol;
+
+            $sheet->mergeCells("{$textStartCol}{$row}:{$textEndCol}{$row}");
+            $sheet->setCellValue("{$textStartCol}{$row}", $entityName);
+            $sheet->getStyle("{$textStartCol}{$row}:{$textEndCol}{$row}")->applyFromArray([
+                'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 13, 'color' => ['argb' => 'FF' . self::TEXT_DARK]],
+                'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_BOTTOM],
+            ]);
+            $sheet->getRowDimension($row)->setRowHeight(22);
+            $row++;
+
+            if ($entityAddress !== '') {
+                $sheet->mergeCells("{$textStartCol}{$row}:{$textEndCol}{$row}");
+                $sheet->setCellValue("{$textStartCol}{$row}", $entityAddress);
+                $sheet->getStyle("{$textStartCol}{$row}:{$textEndCol}{$row}")->applyFromArray([
+                    'font'      => ['name' => 'Arial', 'size' => 8.5, 'color' => ['argb' => 'FF' . self::TEXT_MUTED]],
+                    'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
+                ]);
+                $sheet->getRowDimension($row)->setRowHeight(16);
+                $row++;
+            }
+
+            if ($entityPhone !== '') {
+                $sheet->mergeCells("{$textStartCol}{$row}:{$textEndCol}{$row}");
+                $sheet->setCellValue("{$textStartCol}{$row}", "No. Telp. {$entityPhone}");
+                $sheet->getStyle("{$textStartCol}{$row}:{$textEndCol}{$row}")->applyFromArray([
+                    'font'      => ['name' => 'Arial', 'size' => 8.5, 'color' => ['argb' => 'FF' . self::TEXT_MUTED]],
+                    'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_TOP],
+                ]);
+                $sheet->getRowDimension($row)->setRowHeight(15);
+                $row++;
+            }
+
+            $endKopRow = max($startKopRow, $row - 1);
+            if ($hasLogo) {
+                $rowCount = ($endKopRow - $startKopRow) + 1;
+                if ($rowCount === 1) {
+                    $sheet->getRowDimension($startKopRow)->setRowHeight(42);
+                } elseif ($rowCount === 2) {
+                    $sheet->getRowDimension($startKopRow)->setRowHeight(24);
+                    $sheet->getRowDimension($endKopRow)->setRowHeight(22);
+                }
+
+                $sheet->mergeCells("A{$startKopRow}:B{$endKopRow}");
+                $drawing = new Drawing();
+                $drawing->setName($entityName);
+                $drawing->setPath($logoPath);
+                $drawing->setCoordinates("A{$startKopRow}");
+                $drawing->setOffsetX(8);
+                $drawing->setOffsetY(4);
+                $drawing->setHeight(42);
+                $drawing->setWorksheet($sheet);
+            }
+
+            $sheet->getStyle("A{$endKopRow}:{$lastCol}{$endKopRow}")->applyFromArray([
+                'borders' => ['bottom' => ['borderStyle' => Border::BORDER_DOUBLE, 'color' => ['argb' => 'FF' . self::NAVY]]],
+            ]);
+            $row++;
+        }
 
         // Title bar
         $sheet->mergeCells("A{$row}:{$lastCol}{$row}");

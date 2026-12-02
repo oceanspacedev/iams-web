@@ -2,7 +2,7 @@
 import { Head, router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
-import ApplicationLogo from '@/Components/ApplicationLogo.vue';
+import BusinessEntityLetterhead from '@/Components/BusinessEntityLetterhead.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 
 const props = defineProps({
@@ -37,6 +37,7 @@ const customConclusion = ref('');
 const customAuditorSign = ref('');
 const customReviewerSign = ref('');
 const customAuditeeSign = ref('');
+const customEntityId = ref(props.filters.business_entity_id ? String(props.filters.business_entity_id) : '');
 
 const hasCompiled = computed(() => Boolean(props.compiled && !props.compiled.empty));
 
@@ -49,6 +50,9 @@ const syncCustomFieldsFromCompiled = (data) => {
     customAuditorSign.value = data.meta?.auditors_label || '';
     customReviewerSign.value = data.meta?.coordinator_name || '';
     customAuditeeSign.value = data.meta?.auditee_pic || '';
+    customEntityId.value = data.meta?.entity?.id
+        ? String(data.meta.entity.id)
+        : (props.filters?.business_entity_id ? String(props.filters.business_entity_id) : '');
 };
 
 watch(
@@ -182,10 +186,44 @@ const resetFilters = () => {
     router.get(route('lhp.index'), {}, { preserveState: false });
 };
 
+const entityOptions = computed(() => {
+    const matchedIds = new Set((props.compiled?.meta?.matched_entities || []).map((e) => Number(e.id)));
+    const all = props.options.entities || [];
+    const matchedList = all.filter((e) => matchedIds.has(Number(e.id)));
+    const otherList = all.filter((e) => !matchedIds.has(Number(e.id)));
+
+    return [...matchedList, ...otherList].map((e) => ({
+        value: String(e.id),
+        label: e.legal_name || e.name,
+        hint: matchedIds.has(Number(e.id)) ? `${e.letter_code} • Badan usaha unit` : e.letter_code,
+    }));
+});
+
+const selectedKopEntity = computed(() => {
+    const chosen = (props.options.entities || []).find((e) => String(e.id) === String(customEntityId.value));
+    if (chosen) {
+        return chosen;
+    }
+
+    if (props.compiled?.meta?.entity) {
+        return props.compiled.meta.entity;
+    }
+
+    return {
+        legal_name: 'INTERNAL AUDIT MANAGEMENT SYSTEM',
+        address: props.compiled?.meta?.store?.business_entity && props.compiled.meta.store.business_entity !== '—'
+            ? `Badan Usaha: ${props.compiled.meta.store.business_entity}`
+            : '',
+        phone: '',
+        logo_url: null,
+    };
+});
+
 const buildExportUrl = (routeName) => {
     if (!hasCompiled.value) return '#';
     return route(routeName, {
         ...buildQueryParams(),
+        business_entity_id: customEntityId.value || undefined,
         document_number: customDocNumber.value,
         conclusion: customConclusion.value,
         auditor_sign: customAuditorSign.value,
@@ -493,7 +531,20 @@ const storeTypeLabel = (type) => {
                     </button>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div class="sm:col-span-2 lg:col-span-1">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">Kop Surat Badan Usaha</label>
+                        <SearchableSelect
+                            v-model="customEntityId"
+                            :options="entityOptions"
+                            placeholder="Pilih Badan Usaha..."
+                            search-placeholder="Cari PT / CV / kode surat..."
+                            empty-text="Badan usaha tidak ditemukan"
+                        />
+                        <p v-if="(compiled?.meta?.matched_entities?.length || 0) > 1" class="mt-1 text-[10px] text-gray-500">
+                            Unit ini terdaftar pada {{ compiled.meta.matched_entities.length }} badan usaha.
+                        </p>
+                    </div>
                     <div>
                         <label for="lhp-doc-number" class="block text-[11px] font-medium text-gray-600 mb-1">Nomor LHP</label>
                         <input
@@ -615,30 +666,20 @@ const storeTypeLabel = (type) => {
             <!-- ================= CLEAN FORMAL AUDIT REPORT PAPER ================= -->
             <template v-else>
                 <div class="bg-white text-gray-900 rounded-lg border border-gray-200 p-6 sm:p-10 space-y-7 print:border-0 print:p-0 print:rounded-none">
-                    <!-- Letterhead / Kop -->
+                    <!-- Letterhead / Kop Badan Usaha -->
                     <header class="space-y-4">
-                        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b-2 border-gray-900 pb-4">
-                            <div class="flex items-center gap-3">
-                                <ApplicationLogo size="w-9 h-9" />
-                                <div>
-                                    <div class="text-xs font-bold uppercase tracking-wider text-gray-900">
-                                        Internal Audit Management System
-                                    </div>
-                                    <div class="text-[11px] text-gray-500 mt-0.5">
-                                        {{ compiled.meta.store.business_entity }}
-                                    </div>
-                                </div>
-                            </div>
+                        <BusinessEntityLetterhead :entity="selectedKopEntity" />
 
-                            <div class="sm:text-right">
-                                <h2 class="text-base sm:text-lg font-bold tracking-tight text-gray-900">
-                                    {{ compiled.meta.title }}
-                                </h2>
-                                <div class="text-xs text-gray-700 mt-0.5">
-                                    No. LHP: <span class="font-semibold text-gray-900">{{ customDocNumber }}</span>
-                                    <span class="mx-1.5 text-gray-300">|</span>
-                                    Tanggal Cetak: {{ compiled.meta.generated_at }}
-                                </div>
+                        <div class="text-center space-y-1 pt-0.5 pb-3 border-b border-gray-300">
+                            <h2 class="text-base sm:text-lg font-bold tracking-tight uppercase text-gray-900">
+                                {{ compiled.meta.title }}
+                            </h2>
+                            <div class="text-xs text-gray-700">
+                                Nomor: <span class="font-semibold text-gray-900">{{ customDocNumber }}</span>
+                                <span class="mx-2 text-gray-300">|</span>
+                                Periode: <span class="font-medium text-gray-900">{{ compiled.meta.period_label }}</span>
+                                <span class="mx-2 text-gray-300">|</span>
+                                Tanggal Cetak: {{ compiled.meta.generated_at }}
                             </div>
                         </div>
 

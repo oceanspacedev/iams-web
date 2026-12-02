@@ -183,6 +183,42 @@ const handleConfirm = () => {
     }
     confirmModal.value.show = false;
 };
+
+// Bulk Import Modal state
+const importModalOpen = ref(false);
+const importForm = useForm({
+    file: null,
+    logo_zip: null,
+    logos: [],
+});
+
+const openImportModal = () => {
+    importForm.reset();
+    importForm.clearErrors();
+    importForm.logos = [];
+    importModalOpen.value = true;
+};
+
+const closeImportModal = () => {
+    importModalOpen.value = false;
+    importForm.reset();
+    importForm.clearErrors();
+    importForm.logos = [];
+};
+
+const handleImportLogosChange = (event) => {
+    importForm.logos = Array.from(event.target.files || []);
+};
+
+const submitImport = () => {
+    importForm.post(route(`${props.routePrefix}store-masters.business-entities.import`), {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            closeImportModal();
+        },
+    });
+};
 </script>
 
 <template>
@@ -200,13 +236,30 @@ const handleConfirm = () => {
                 </p>
             </div>
 
-            <button
-                type="button"
-                @click="openCreateModal(activeTab === 'entities' ? 'entity' : 'type')"
-                class="inline-flex items-center justify-center w-full sm:w-auto px-3.5 py-2 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-xs cursor-pointer shrink-0"
-            >
-                {{ activeTab === 'entities' ? '+ Tambah Badan Usaha' : '+ Tambah Tipe Unit' }}
-            </button>
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <a
+                    v-if="activeTab === 'entities'"
+                    :href="route(`${props.routePrefix}store-masters.business-entities.export-pack`)"
+                    class="inline-flex items-center justify-center px-3 py-2 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                >
+                    Export Paket (.zip)
+                </a>
+                <button
+                    v-if="activeTab === 'entities'"
+                    type="button"
+                    @click="openImportModal"
+                    class="inline-flex items-center justify-center px-3 py-2 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                >
+                    Import Massal
+                </button>
+                <button
+                    type="button"
+                    @click="openCreateModal(activeTab === 'entities' ? 'entity' : 'type')"
+                    class="inline-flex items-center justify-center flex-1 sm:flex-initial px-3.5 py-2 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-xs cursor-pointer shrink-0"
+                >
+                    {{ activeTab === 'entities' ? '+ Tambah Badan Usaha' : '+ Tambah Tipe Unit' }}
+                </button>
+            </div>
         </div>
 
         <!-- Tabs & Search Bar -->
@@ -689,6 +742,106 @@ const handleConfirm = () => {
                             class="px-4 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 font-semibold disabled:opacity-50 cursor-pointer"
                         >
                             {{ form.processing ? 'Menyimpan...' : 'Simpan' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- IMPORT MASSAL MODAL -->
+        <div
+            v-if="importModalOpen"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs overflow-y-auto"
+        >
+            <div class="bg-white rounded-lg w-full max-w-lg p-6 shadow-xl border border-gray-200 text-xs my-auto">
+                <div class="flex items-center justify-between pb-3 mb-4 border-b border-gray-200">
+                    <div>
+                        <h3 class="text-sm font-semibold text-gray-900">Import Massal Badan Usaha &amp; Kop Surat</h3>
+                        <p class="text-[11px] text-gray-500 mt-0.5">Unggah banyak Badan Usaha &amp; logo sekaligus tanpa edit satu per satu.</p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="closeImportModal"
+                        class="text-gray-400 hover:text-gray-600 text-base font-bold cursor-pointer"
+                    >
+                        ✕
+                    </button>
+                </div>
+
+                <div class="mb-4 rounded-lg border border-blue-100 bg-blue-50/70 p-3 space-y-2 text-[11px] text-slate-700">
+                    <div class="font-semibold text-slate-900">Cara Cepat Import:</div>
+                    <ol class="list-decimal list-inside space-y-1">
+                        <li>Download template Excel di bawah, lalu isi kolom nama badan usaha, kop resmi, kode surat, alamat, telepon, dan nama file logo (mis. <code class="bg-white px-1 rounded">cs.png</code>).</li>
+                        <li>Sertakan logo melalui file <strong>.zip</strong> atau pilih banyak gambar langsung (otomatis dicocokkan dengan kolom logo / kode surat).</li>
+                        <li>Atau langsung upload 1 file <strong>Paket (.zip)</strong> hasil tombol <em>Export Paket (.zip)</em>.</li>
+                    </ol>
+                    <div class="pt-1">
+                        <a
+                            :href="route(`${props.routePrefix}store-masters.business-entities.download-template`)"
+                            class="inline-flex items-center gap-1.5 font-semibold text-blue-700 hover:text-blue-800 underline"
+                        >
+                            Download Template Excel (.xlsx)
+                        </a>
+                    </div>
+                </div>
+
+                <form @submit.prevent="submitImport" class="space-y-4">
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1">
+                            File Data (.xlsx / .csv) atau Paket Lengkap (.zip) <span class="text-red-500">*</span>
+                        </label>
+                        <input
+                            type="file"
+                            required
+                            accept=".xlsx,.xls,.csv,.zip"
+                            @change="importForm.file = $event.target.files?.[0] || null"
+                            class="block w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-gray-300 file:text-xs file:font-medium file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100 cursor-pointer"
+                        />
+                        <div v-if="importForm.errors.file" class="text-red-600 text-xs mt-1">{{ importForm.errors.file }}</div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-gray-100">
+                        <div>
+                            <label class="block font-medium text-gray-700 mb-1">File ZIP Kumpulan Logo (Opsional)</label>
+                            <input
+                                type="file"
+                                accept=".zip"
+                                @change="importForm.logo_zip = $event.target.files?.[0] || null"
+                                class="block w-full text-xs text-gray-600 file:mr-2.5 file:py-1.5 file:px-2.5 file:rounded file:border file:border-gray-300 file:text-xs file:font-medium file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100 cursor-pointer"
+                            />
+                            <div v-if="importForm.errors.logo_zip" class="text-red-600 text-xs mt-1">{{ importForm.errors.logo_zip }}</div>
+                        </div>
+
+                        <div>
+                            <label class="block font-medium text-gray-700 mb-1">Atau Pilih Banyak Gambar (Opsional)</label>
+                            <input
+                                type="file"
+                                multiple
+                                accept="image/png,image/jpeg,image/webp"
+                                @change="handleImportLogosChange"
+                                class="block w-full text-xs text-gray-600 file:mr-2.5 file:py-1.5 file:px-2.5 file:rounded file:border file:border-gray-300 file:text-xs file:font-medium file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100 cursor-pointer"
+                            />
+                            <p v-if="importForm.logos.length" class="text-[11px] text-blue-700 mt-1">
+                                {{ importForm.logos.length }} file gambar dipilih
+                            </p>
+                            <div v-if="importForm.errors['logos.0']" class="text-red-600 text-xs mt-1">{{ importForm.errors['logos.0'] }}</div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
+                        <button
+                            type="button"
+                            @click="closeImportModal"
+                            class="px-3.5 py-1.5 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-medium cursor-pointer"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="importForm.processing || !importForm.file"
+                            class="px-4 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                            {{ importForm.processing ? 'Mengimpor...' : 'Import Sekarang' }}
                         </button>
                     </div>
                 </form>

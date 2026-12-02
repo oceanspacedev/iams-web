@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Audit;
 use App\Models\AuditCategory;
+use App\Models\BusinessEntity;
 use App\Models\Finding;
 use App\Models\User;
 use Carbon\Carbon;
@@ -52,14 +53,15 @@ class LhpCompilerService
             || ($mode === 'store_period' && $storeId !== null);
 
         return [
-            'mode'           => $mode,
-            'audit_id'       => $auditId,
-            'store_id'       => $storeId,
-            'start_date'     => $startDate,
-            'end_date'       => $endDate,
-            'category_id'    => $categoryId,
-            'status'         => $status,
-            'should_compile' => $shouldCompile,
+            'mode'               => $mode,
+            'audit_id'           => $auditId,
+            'store_id'           => $storeId,
+            'start_date'         => $startDate,
+            'end_date'           => $endDate,
+            'category_id'        => $categoryId,
+            'status'             => $status,
+            'business_entity_id' => $this->positiveInt($request->query('business_entity_id')),
+            'should_compile'     => $shouldCompile,
         ];
     }
 
@@ -135,11 +137,20 @@ class LhpCompilerService
             ];
         })->values();
 
+        $entities = BusinessEntity::active()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (BusinessEntity $e) => $e->toLetterheadArray())
+            ->values()
+            ->all();
+
         return [
             'stores'        => $stores,
             'audits'        => $auditList->all(),
             'recentAudits'  => $auditList->take(6)->all(),
             'categories'    => AuditCategory::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'entities'      => $entities,
         ];
     }
 
@@ -273,6 +284,12 @@ class LhpCompilerService
 
         $documentNumber = $this->buildDocumentNumber($audits, $store?->code, $filters);
 
+        $matchedEntities = BusinessEntity::resolveForStore($store?->business_entity);
+        $overrideEntityId = $this->positiveInt($filters['business_entity_id'] ?? null);
+        $primaryEntity = $overrideEntityId
+            ? (BusinessEntity::active()->find($overrideEntityId) ?? $matchedEntities->first())
+            : $matchedEntities->first();
+
         $groups = $this->groupFindings($findings, $audits);
         $summary = $this->buildSummary($findings, $audits->count(), count($groups));
 
@@ -331,6 +348,8 @@ class LhpCompilerService
                 'auditors_label'    => $auditorsLabel,
                 'coordinator_name'  => $coordinatorName,
                 'auditee_pic'       => $auditeePic,
+                'entity'            => $primaryEntity?->toLetterheadArray(),
+                'matched_entities'  => $matchedEntities->map(fn (BusinessEntity $e) => $e->toLetterheadArray())->values()->all(),
             ],
             'summary'            => $summary,
             'groups'             => $groups,
@@ -550,6 +569,9 @@ class LhpCompilerService
     public function resolveExportData(array $compiled, array $overrides = []): array
     {
         $meta = $compiled['meta'];
+        $entityId = $this->positiveInt($overrides['business_entity_id'] ?? null)
+            ?? $this->positiveInt($meta['entity']['id'] ?? null);
+        $entityModel = $entityId ? BusinessEntity::active()->find($entityId) : null;
 
         return [
             'document_number' => ($overrides['document_number'] ?? '') !== '' ? $overrides['document_number'] : $meta['document_number'],
@@ -557,6 +579,8 @@ class LhpCompilerService
             'auditor_sign'    => ($overrides['auditor_sign'] ?? '') !== '' ? $overrides['auditor_sign'] : $meta['auditors_label'],
             'reviewer_sign'   => ($overrides['reviewer_sign'] ?? '') !== '' ? $overrides['reviewer_sign'] : $meta['coordinator_name'],
             'auditee_sign'    => ($overrides['auditee_sign'] ?? '') !== '' ? $overrides['auditee_sign'] : $meta['auditee_pic'],
+            'entity'          => $entityModel?->toLetterheadArray() ?? ($meta['entity'] ?? null),
+            'entity_model'    => $entityModel,
         ];
     }
 

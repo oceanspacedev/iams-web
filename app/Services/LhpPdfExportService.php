@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\PublicAssetHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
 
@@ -14,6 +15,13 @@ class LhpPdfExportService
     public function export(array $compiled, array $overrides = []): Response
     {
         $resolved = $this->compiler->resolveExportData($compiled, $overrides);
+        $entity = $resolved['entity'] ?? ($compiled['meta']['entity'] ?? null);
+        $entityModel = $resolved['entity_model'] ?? null;
+
+        $entityName = $entity['legal_name'] ?? $entity['name'] ?? 'INTERNAL AUDIT MANAGEMENT SYSTEM';
+        $entityAddress = $entity['address'] ?? null;
+        $entityPhone = $entity['phone'] ?? null;
+        $logoDataUri = $entityModel?->logoDataUri() ?? PublicAssetHelper::dataUri($entity['logo_path'] ?? null);
 
         $pdf = Pdf::loadView('pdf.lhp', [
             'meta'           => $compiled['meta'],
@@ -25,6 +33,10 @@ class LhpPdfExportService
             'auditorSign'    => $resolved['auditor_sign'],
             'reviewerSign'   => $resolved['reviewer_sign'],
             'auditeeSign'    => $resolved['auditee_sign'],
+            'entityName'     => $entityName,
+            'entityAddress'  => $entityAddress,
+            'entityPhone'    => $entityPhone,
+            'logoDataUri'    => $logoDataUri,
         ])->setPaper('a4', 'landscape')
             ->setOption('isFontSubsettingEnabled', true);
 

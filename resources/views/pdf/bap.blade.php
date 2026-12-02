@@ -259,39 +259,12 @@
     @endphp
 
     <!-- Kop Surat Badan Usaha -->
-    <div class="kop-wrap">
-        <div class="kop-inner">
-            <table class="kop-table">
-                <tr>
-                    @if($logoDataUri)
-                        <td style="width: 22%; text-align: left;">
-                            <img src="{{ $logoDataUri }}" class="kop-logo" alt="Logo">
-                        </td>
-                        <td style="width: 56%; text-align: center;">
-                            <div class="kop-name">{{ $entityName }}</div>
-                            @if($entityAddress)
-                                <div class="kop-detail">{{ $entityAddress }}</div>
-                            @endif
-                            @if($entityPhone)
-                                <div class="kop-detail">No. Telp. {{ $entityPhone }}</div>
-                            @endif
-                        </td>
-                        <td style="width: 22%;"></td>
-                    @else
-                        <td style="text-align: center;">
-                            <div class="kop-name">{{ $entityName }}</div>
-                            @if($entityAddress)
-                                <div class="kop-detail">{{ $entityAddress }}</div>
-                            @endif
-                            @if($entityPhone)
-                                <div class="kop-detail">No. Telp. {{ $entityPhone }}</div>
-                            @endif
-                        </td>
-                    @endif
-                </tr>
-            </table>
-        </div>
-    </div>
+    @include('pdf.partials.kop_surat', [
+        'entityName'    => $entityName,
+        'entityAddress' => $entityAddress,
+        'entityPhone'   => $entityPhone,
+        'logoDataUri'   => $logoDataUri,
+    ])
 
     <!-- Judul & Nomor Surat -->
     <div class="title-block">

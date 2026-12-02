@@ -24,6 +24,30 @@ class PublicAssetHelper
         }
     }
 
+    public static function localPath(?string $path): ?string
+    {
+        if (!filled($path)) {
+            return null;
+        }
+
+        $trimmed = ltrim($path, '/');
+
+        if (str_starts_with($trimmed, 'http://') || str_starts_with($trimmed, 'https://') || str_starts_with($trimmed, 'data:')) {
+            return null;
+        }
+
+        if (Storage::disk('public')->exists($trimmed)) {
+            return Storage::disk('public')->path($trimmed);
+        }
+
+        $publicPath = public_path($trimmed);
+        if (is_file($publicPath)) {
+            return $publicPath;
+        }
+
+        return null;
+    }
+
     public static function url(?string $path): ?string
     {
         if (!filled($path)) {
@@ -34,16 +58,26 @@ class PublicAssetHelper
             return $path;
         }
 
-        return '/storage/' . ltrim($path, '/');
+        $trimmed = ltrim($path, '/');
+
+        if (Storage::disk('public')->exists($trimmed)) {
+            return '/storage/' . $trimmed;
+        }
+
+        if (is_file(public_path($trimmed))) {
+            return '/' . $trimmed;
+        }
+
+        return '/storage/' . $trimmed;
     }
 
     public static function dataUri(?string $path): ?string
     {
-        if (!filled($path) || !Storage::disk('public')->exists($path)) {
+        $fullPath = self::localPath($path);
+        if (!$fullPath || !is_file($fullPath)) {
             return null;
         }
 
-        $fullPath = Storage::disk('public')->path($path);
         $mime = mime_content_type($fullPath) ?: 'image/png';
         $data = base64_encode((string) file_get_contents($fullPath));
 

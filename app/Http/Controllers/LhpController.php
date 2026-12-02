@@ -58,11 +58,12 @@ class LhpController extends Controller
         abort_if(!$compiled || !empty($compiled['empty']), 404, 'Data LHP tidak ditemukan untuk diekspor.');
 
         $overrides = [
-            'document_number' => trim((string) $request->query('document_number', '')),
-            'conclusion'      => trim((string) $request->query('conclusion', '')),
-            'auditor_sign'    => trim((string) $request->query('auditor_sign', '')),
-            'reviewer_sign'   => trim((string) $request->query('reviewer_sign', '')),
-            'auditee_sign'    => trim((string) $request->query('auditee_sign', '')),
+            'document_number'    => trim((string) $request->query('document_number', '')),
+            'conclusion'         => trim((string) $request->query('conclusion', '')),
+            'auditor_sign'       => trim((string) $request->query('auditor_sign', '')),
+            'reviewer_sign'      => trim((string) $request->query('reviewer_sign', '')),
+            'auditee_sign'       => trim((string) $request->query('auditee_sign', '')),
+            'business_entity_id' => $request->query('business_entity_id'),
         ];
 
         return [$compiled, $overrides];

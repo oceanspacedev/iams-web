@@ -50,42 +50,64 @@
             border-collapse: collapse;
         }
 
-        .kop-table {
-            border-bottom: 2px solid #111827;
-            margin-bottom: 10px;
+        /* Kop Surat Badan Usaha */
+        .kop-wrap {
+            border-bottom: 2.5px solid #111827;
+            padding-bottom: 2px;
+            margin-bottom: 8px;
+        }
+
+        .kop-inner {
+            border-bottom: 0.75px solid #111827;
+            padding-bottom: 6px;
         }
 
         .kop-table td {
-            padding-bottom: 8px;
-            vertical-align: bottom;
+            vertical-align: middle;
+            padding: 0;
         }
 
-        .brand-title {
-            font-size: 10px;
+        .kop-logo {
+            max-height: 44px;
+            max-width: 124px;
+            display: block;
+        }
+
+        .kop-name {
+            font-size: 13pt;
             font-weight: bold;
-            letter-spacing: 0.6px;
+            color: #111827;
             text-transform: uppercase;
-            color: #111827;
+            letter-spacing: 0.4px;
+            line-height: 1.2;
         }
 
-        .brand-sub {
-            font-size: 8.5px;
-            color: #4b5563;
+        .kop-detail {
+            font-size: 8.5pt;
+            color: #374151;
             margin-top: 2px;
+            line-height: 1.3;
         }
 
-        .doc-title {
-            font-size: 14px;
+        .title-block {
+            text-align: center;
+            margin: 4px 0 10px 0;
+            padding-bottom: 6px;
+            border-bottom: 1px solid #d1d5db;
+        }
+
+        .title-main {
+            font-size: 12pt;
             font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
             color: #111827;
-            text-align: right;
             margin: 0;
         }
 
-        .doc-meta {
-            font-size: 8.5px;
+        .title-meta {
+            font-size: 8.5pt;
             color: #374151;
-            text-align: right;
             margin-top: 2px;
         }
 
@@ -302,21 +324,25 @@
         {{ $docNumber }} &bull; {{ $store['name'] ?? '—' }} &bull; Dicetak pada {{ $meta['generated_at'] }}
     </div>
 
-    <!-- Kop Laporan -->
-    <table class="kop-table">
-        <tr>
-            <td style="width: 55%;">
-                <div class="brand-title">Internal Audit Management System (IAMS)</div>
-                <div class="brand-sub">Badan Usaha: {{ $store['business_entity'] ?? '—' }}</div>
-            </td>
-            <td style="width: 45%;">
-                <div class="doc-title">{{ $meta['title'] }}</div>
-                <div class="doc-meta">
-                    No. LHP: <strong>{{ $docNumber }}</strong> &nbsp;|&nbsp; Tanggal Cetak: {{ $meta['generated_at'] }}
-                </div>
-            </td>
-        </tr>
-    </table>
+    <!-- Kop Surat Badan Usaha -->
+    @include('pdf.partials.kop_surat', [
+        'entityName'    => $entityName ?? 'INTERNAL AUDIT MANAGEMENT SYSTEM',
+        'entityAddress' => $entityAddress ?? null,
+        'entityPhone'   => $entityPhone ?? null,
+        'logoDataUri'   => $logoDataUri ?? null,
+    ])
+
+    <!-- Judul Laporan -->
+    <div class="title-block">
+        <div class="title-main">{{ $meta['title'] }}</div>
+        <div class="title-meta">
+            Nomor: <strong>{{ $docNumber }}</strong>
+            &nbsp;|&nbsp;
+            Periode: <strong>{{ $meta['period_label'] }}</strong>
+            &nbsp;|&nbsp;
+            Tanggal Cetak: {{ $meta['generated_at'] }}
+        </div>
+    </div>
 
     <!-- Identitas Pemeriksaan -->
     <table class="identity-table">

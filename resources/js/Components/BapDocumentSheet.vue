@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue';
+import BusinessEntityLetterhead from '@/Components/BusinessEntityLetterhead.vue';
 
 const props = defineProps({
     bap: {
@@ -49,31 +50,15 @@ const groupSumTotal = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.t
         style="font-family: Arial, Helvetica, sans-serif;"
         :class="compact ? 'p-5 text-[11px] leading-relaxed space-y-4' : 'p-8 sm:p-12 text-xs leading-relaxed space-y-5'"
     >
-        <!-- Kop Surat Badan Usaha (Centered 3-column symmetry + double rule) -->
-        <div class="border-b-[2.5px] border-gray-900 pb-0.5">
-            <div class="border-b border-gray-900 pb-2.5 grid items-center gap-2" :class="logoUrl ? 'grid-cols-[22%_56%_22%]' : 'grid-cols-1'">
-                <div v-if="logoUrl" class="flex items-center justify-start">
-                    <img
-                        :src="logoUrl"
-                        :alt="entityName"
-                        class="object-contain"
-                        :class="compact ? 'max-h-9 max-w-[90px]' : 'max-h-12 max-w-[130px]'"
-                    />
-                </div>
-                <div class="text-center">
-                    <div class="font-bold uppercase tracking-wide text-gray-900 leading-tight" :class="compact ? 'text-xs' : 'text-base'">
-                        {{ entityName }}
-                    </div>
-                    <div v-if="entityAddress" class="text-gray-600 mt-0.5" :class="compact ? 'text-[9.5px]' : 'text-[11px]'">
-                        {{ entityAddress }}
-                    </div>
-                    <div v-if="entityPhone" class="text-gray-600" :class="compact ? 'text-[9.5px]' : 'text-[11px]'">
-                        No. Telp. {{ entityPhone }}
-                    </div>
-                </div>
-                <div v-if="logoUrl"></div>
-            </div>
-        </div>
+        <!-- Kop Surat Badan Usaha -->
+        <BusinessEntityLetterhead
+            :entity="bap.entity"
+            :entity-name="entityName"
+            :entity-address="entityAddress"
+            :entity-phone="entityPhone"
+            :logo-url="logoUrl || ''"
+            :compact="compact"
+        />
 
         <!-- Judul & Nomor Surat -->
         <div class="text-center space-y-0.5 pt-1">
