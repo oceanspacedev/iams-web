@@ -46,6 +46,7 @@ class HandleInertiaRequests extends Middleware
                 'error'   => fn () => $request->session()->get('error'),
                 'message' => fn () => $request->session()->get('message'),
             ],
+            'hidden_menus' => fn () => \App\Models\SystemSetting::hiddenMenus(),
             'notifications' => function () use ($user) {
                 if (!$user || !$user->hasAnyRole(['admin', 'chief'])) {
                     return ['count' => 0, 'items' => []];

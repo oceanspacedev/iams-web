@@ -33,6 +33,8 @@ class FindingController extends Controller
                 'period'               => $f->audit?->audit_date?->format('Y-m'),
                 'auditor'              => $f->audit?->auditor?->name ?? '—',
                 'category'             => $f->category?->name ?? '—',
+                'finding_topic'        => $f->finding_topic,
+                'audit_type'           => $f->audit?->audit_type,
                 'finding'              => $f->finding,
                 'loss_amount'          => $f->loss_amount,
                 'surplus_amount'       => $f->surplus_amount,
@@ -83,11 +85,13 @@ class FindingController extends Controller
 
     public function create(Request $request, Audit $audit): Response
     {
-        $this->authorize('view', $audit);
+        if (!$request->user()?->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator'])) {
+            $this->authorize('view', $audit);
+        }
 
         return Inertia::render('Auditor/Findings/Create', [
-            'audit'       => $audit->load(['store', 'category'])->only(['id', 'audit_number', 'store', 'category', 'category_id']),
-            'categories'  => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'audit'       => $audit->load(['store', 'category'])->only(['id', 'audit_number', 'audit_type', 'store', 'category', 'category_id']),
+            'categories'  => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
             'sops'        => Sop::active()->orderBy('code')->get(['id', 'code', 'title']),
             'routePrefix' => 'coordinator.',
         ]);
@@ -95,10 +99,13 @@ class FindingController extends Controller
 
     public function store(Request $request, Audit $audit): RedirectResponse
     {
-        $this->authorize('view', $audit);
+        if (!$request->user()?->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator'])) {
+            $this->authorize('view', $audit);
+        }
 
         $validated = $request->validate([
             'category_id'     => 'required|exists:audit_categories,id',
+            'finding_topic'   => 'nullable|string|max:150',
             'sop_id'          => 'nullable|exists:sops,id',
             'finding'         => 'required|string',
             'loss_amount'     => 'nullable|numeric|min:0',
@@ -107,6 +114,10 @@ class FindingController extends Controller
             'recommendation'  => 'required|string',
             'severity'        => 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS',
         ]);
+
+        $validated['finding_topic'] = filled($validated['finding_topic'] ?? null)
+            ? trim($validated['finding_topic'])
+            : null;
 
         $finding = $audit->findings()->create([
             ...$validated,
@@ -194,7 +205,7 @@ class FindingController extends Controller
             'finding' => [
                 'id'                   => $finding->id,
                 'audit'                => array_merge(
-                    $finding->audit?->only(['id', 'audit_number', 'status', 'audit_date']) ?? [],
+                    $finding->audit?->only(['id', 'audit_number', 'audit_type', 'status', 'audit_date']) ?? [],
                     ['documents_count' => $docsCount, 'has_documents' => $docsCount > 0]
                 ),
                 'has_documents'        => $hasDocs,
@@ -203,6 +214,7 @@ class FindingController extends Controller
                 'store'                => $finding->audit?->store?->only(['name', 'code', 'area']) ?? [],
                 'auditor'              => $finding->audit?->auditor?->only(['name', 'email', 'phone']) ?? [],
                 'category'             => $finding->category?->name ?? '—',
+                'finding_topic'        => $finding->finding_topic,
                 'sop'                  => $finding->sop?->only(['code', 'title']),
                 'finding'              => $finding->finding,
                 'loss_amount'          => $finding->loss_amount,

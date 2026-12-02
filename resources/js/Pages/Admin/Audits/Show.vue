@@ -1,6 +1,6 @@
 <script setup>
 import { Head, Link, useForm, router } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
@@ -25,6 +25,7 @@ const isFindingModalOpen = ref(false);
 
 const findingForm = useForm({
     category_id: '',
+    finding_topic: '',
     sop_id: '',
     finding: '',
     loss_amount: '',
@@ -35,10 +36,47 @@ const findingForm = useForm({
     status: 'OPEN',
 });
 
+const selectedFindingCategory = computed(() => {
+    return props.categories.find(c => Number(c.id) === Number(findingForm.category_id)) || null;
+});
+
+const availableFindingTopics = computed(() => {
+    return Array.isArray(selectedFindingCategory.value?.finding_topics) ? selectedFindingCategory.value.finding_topics : [];
+});
+
+const findingTopicMode = ref('preset');
+
+const selectedFindingTopicOption = computed({
+    get: () => {
+        if (findingTopicMode.value === 'custom') return '__CUSTOM__';
+        return availableFindingTopics.value.includes(findingForm.finding_topic) ? findingForm.finding_topic : '';
+    },
+    set: (val) => {
+        if (val === '__CUSTOM__') {
+            findingTopicMode.value = 'custom';
+            if (availableFindingTopics.value.includes(findingForm.finding_topic)) {
+                findingForm.finding_topic = '';
+            }
+        } else {
+            findingTopicMode.value = 'preset';
+            findingForm.finding_topic = val;
+        }
+    },
+});
+
+watch(() => findingForm.category_id, () => {
+    const topics = availableFindingTopics.value;
+    if (findingTopicMode.value === 'preset' && !topics.includes(findingForm.finding_topic)) {
+        findingForm.finding_topic = '';
+    }
+});
+
 const openFindingModal = () => {
     findingForm.reset();
     findingForm.clearErrors();
+    findingTopicMode.value = 'preset';
     findingForm.category_id = props.audit.category_id || (props.categories.length > 0 ? props.categories[0].id : '');
+    findingForm.finding_topic = '';
     findingForm.severity = 'MINOR';
     findingForm.status = 'OPEN';
     isFindingModalOpen.value = true;
@@ -46,6 +84,7 @@ const openFindingModal = () => {
 
 const closeFindingModal = () => {
     isFindingModalOpen.value = false;
+    findingTopicMode.value = 'preset';
     findingForm.reset();
 };
 
@@ -124,7 +163,7 @@ const sendNotificationNow = (notif) => {
                     <span>/</span>
                     <span class="text-gray-900 font-medium">{{ audit.audit_number }}</span>
                 </div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-3">
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-3">
                     {{ audit.audit_number }}
                     <StatusBadge :status="audit.status" />
                 </h1>
@@ -159,7 +198,13 @@ const sendNotificationNow = (notif) => {
                 <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4 pb-2 border-b border-gray-100">
                     Informasi Pelaksanaan Audit
                 </h2>
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-6">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-6">
+                    <div>
+                        <div class="text-gray-500 font-medium">Kategori &amp; Jenis Audit</div>
+                        <div class="text-gray-900 font-semibold mt-1">{{ audit.category || 'Belum Ditentukan' }}</div>
+                        <div v-if="audit.audit_type" class="text-[11px] text-blue-700 font-medium mt-0.5">{{ audit.audit_type }}</div>
+                    </div>
+
                     <div>
                         <div class="text-gray-500 font-medium">Toko Sasaran</div>
                         <div class="text-gray-900 font-semibold mt-1">{{ audit.store.name }}</div>
@@ -285,9 +330,15 @@ const sendNotificationNow = (notif) => {
                 class="bg-white rounded border border-gray-200 p-5 shadow-xs text-xs space-y-3"
             >
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-gray-100">
-                    <div class="flex items-center gap-3">
+                    <div class="flex items-center flex-wrap gap-2.5">
                         <span class="tabular-nums font-bold text-gray-400">#{{ String(index + 1).padStart(3, '0') }}</span>
                         <span class="font-semibold text-gray-900">{{ finding.category }}</span>
+                        <span
+                            v-if="finding.finding_topic"
+                            class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium"
+                        >
+                            {{ finding.finding_topic }}
+                        </span>
                         <SeverityBadge :severity="finding.severity" />
                         <StatusBadge :status="finding.status" />
                     </div>
@@ -339,7 +390,7 @@ const sendNotificationNow = (notif) => {
 
                 <form @submit.prevent="submitFinding" class="space-y-4 text-xs">
                     <div>
-                        <label class="block font-medium text-gray-700 mb-1">Kategori Audit</label>
+                        <label class="block font-medium text-gray-700 mb-1">Kategori Audit (Divisi)</label>
                         <select
                             v-model="findingForm.category_id"
                             required
@@ -351,6 +402,43 @@ const sendNotificationNow = (notif) => {
                             </option>
                         </select>
                         <div v-if="findingForm.errors.category_id" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.category_id }}</div>
+                    </div>
+
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1">
+                            Kelompok / Item Temuan
+                            <span v-if="availableFindingTopics.length > 0" class="text-red-500">*</span>
+                        </label>
+                        <select
+                            v-model="selectedFindingTopicOption"
+                            :required="availableFindingTopics.length > 0 && findingTopicMode === 'preset'"
+                            class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                        >
+                            <option value="" disabled>
+                                {{ availableFindingTopics.length > 0
+                                    ? '-- Pilih Kelompok Temuan --'
+                                    : `-- Belum ada item master (${selectedFindingCategory?.name || 'divisi ini'}) --` }}
+                            </option>
+                            <option v-for="topic in availableFindingTopics" :key="topic" :value="topic">
+                                {{ topic }}
+                            </option>
+                            <option value="__CUSTOM__">+ Lainnya (Ketik Manual)</option>
+                        </select>
+                        <input
+                            v-if="findingTopicMode === 'custom'"
+                            v-model="findingForm.finding_topic"
+                            type="text"
+                            :required="availableFindingTopics.length > 0"
+                            placeholder="Ketik kelompok temuan lainnya..."
+                            class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 mt-2"
+                        />
+                        <p v-if="availableFindingTopics.length === 0" class="text-[11px] text-amber-700 mt-1">
+                            Belum ada item dropdown untuk divisi ini.
+                            <Link :href="route('admin.audit-masters.index', { tab: 'topics' })" class="underline font-medium hover:text-amber-900">
+                                Tambah di Master Jenis &amp; Item Temuan
+                            </Link>
+                        </p>
+                        <div v-if="findingForm.errors.finding_topic" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.finding_topic }}</div>
                     </div>
 
                     <div>

@@ -98,6 +98,63 @@ class FindingRecapExcelService
     }
 
     /**
+     * Rekap temuan berdasarkan filter Dashboard (bulan, kategori audit, badan usaha, status).
+     *
+     * @param  array{period: ?string, category_id: ?int, business_entity: ?string, status: ?string}  $filters
+     */
+    public function dashboardFindings(array $filters, DashboardAnalyticsService $analytics): BinaryFileResponse
+    {
+        [$start, $end] = $this->periodRange($filters['period'] ?? null);
+
+        $findings = $analytics->findingQuery($filters, true)
+            ->with(['audit.store', 'audit.auditor', 'audit.auditors', 'category', 'sop', 'actionPlan'])
+            ->get()
+            ->filter(fn (Finding $f) => $f->audit && $f->audit->audit_date)
+            ->sortBy(fn (Finding $f) => sprintf(
+                '%s|%010d|%s|%010d',
+                Carbon::parse($f->audit->audit_date)->format('Y-m-d'),
+                $f->audit_id,
+                $f->category?->name ?? 'zzz',
+                $f->id
+            ))
+            ->values();
+
+        $category = !empty($filters['category_id'])
+            ? \App\Models\AuditCategory::find($filters['category_id'])
+            : null;
+        $entityLabel = !empty($filters['business_entity'])
+            ? ($filters['business_entity'] === DashboardAnalyticsService::UNSET_ENTITY ? 'Belum Diisi' : $filters['business_entity'])
+            : null;
+        $statusLabel = !empty($filters['status']) ? strtoupper($filters['status']) : null;
+
+        $nameParts = ['Dashboard_Temuan'];
+        if ($category) {
+            $nameParts[] = $category->name;
+        }
+        if ($entityLabel) {
+            $nameParts[] = $entityLabel;
+        }
+        if ($statusLabel) {
+            $nameParts[] = $statusLabel;
+        }
+        $nameParts[] = $start ? $this->monthLabel($start, true) : 'Semua_Periode';
+        $filename = $this->safeFilename(implode('_', $nameParts)) . '.xlsx';
+
+        $contextParts = array_filter([
+            $category ? strtoupper($category->name) : null,
+            $entityLabel ? 'BADAN USAHA: ' . strtoupper($entityLabel) : null,
+            $statusLabel ? 'STATUS: ' . $statusLabel : null,
+        ]);
+        $extraTitle = count($contextParts) ? implode(' | ', $contextParts) : null;
+
+        return $this->write($filename, function (Writer $writer) use ($findings, $start, $end, $extraTitle) {
+            $sheet = $writer->getCurrentSheet();
+            $sheet->setName($start ? $this->monthLabel($start) : 'REKAP TEMUAN');
+            $this->writeFindingSheet($writer, $findings, $start, $end, null, $extraTitle);
+        });
+    }
+
+    /**
      * Resume status per bulan dalam satu tahun + sheet rekap temuan per bulan.
      */
     public function periodRecap(int $year, ?int $storeId = null): BinaryFileResponse
@@ -178,7 +235,7 @@ class FindingRecapExcelService
     // Sheet: rekap temuan
     // ---------------------------------------------------------------------
 
-    private function writeFindingSheet(Writer $writer, Collection $findings, ?Carbon $start, ?Carbon $end, ?Store $store): void
+    private function writeFindingSheet(Writer $writer, Collection $findings, ?Carbon $start, ?Carbon $end, ?Store $store, ?string $extraTitle = null): void
     {
         $sheet = $writer->getCurrentSheet();
         $idx = $sheet->getIndex();
@@ -198,6 +255,8 @@ class FindingRecapExcelService
         $title = 'REKAP TEMUAN AUDIT RETAIL';
         if ($store) {
             $title .= ' - ' . strtoupper($store->name);
+        } elseif ($extraTitle) {
+            $title .= ' - ' . $extraTitle;
         }
         $title .= "\n" . ($start
             ? 'PERIODE ' . $this->monthLabel($start) . ' (' . $start->format('d-m-Y') . ' S/D ' . $end->format('d-m-Y') . ')'
@@ -293,7 +352,7 @@ class FindingRecapExcelService
             $groupStart = $rowNo + 1;
             $first = true;
 
-            $byCategory = $auditFindings->groupBy(fn ($f) => $f->category?->name ?? 'Lainnya');
+            $byCategory = $this->groupFindingsByTopic($auditFindings, $audit);
             foreach ($byCategory as $categoryName => $items) {
                 // Baris kategori
                 $cells = $this->groupCells($first ? $no : null, $first ? $audit : null);
@@ -513,7 +572,7 @@ class FindingRecapExcelService
     private function findingsFor(?int $storeId, ?Carbon $start, ?Carbon $end): Collection
     {
         return Finding::query()
-            ->with(['audit.store', 'audit.auditor', 'audit.auditors', 'category', 'sop', 'actionPlan'])
+            ->with(['audit.store', 'audit.auditor', 'audit.auditors', 'audit.category', 'category', 'sop', 'actionPlan'])
             ->whereHas('audit', function ($q) use ($storeId, $start, $end) {
                 if ($storeId) {
                     $q->where('store_id', $storeId);
@@ -532,6 +591,22 @@ class FindingRecapExcelService
                 $f->id
             ))
             ->values();
+    }
+
+    private function groupFindingsByTopic(Collection $auditFindings, $audit): Collection
+    {
+        $topics = collect([$audit?->category?->finding_topics])
+            ->merge($auditFindings->pluck('category.finding_topics'))
+            ->filter()
+            ->flatten(1)
+            ->values()
+            ->all();
+
+        $configuredOrder = array_flip($topics);
+
+        return $auditFindings
+            ->groupBy(fn ($f) => filled($f->finding_topic) ? $f->finding_topic : ($f->category?->name ?? 'Lainnya'))
+            ->sortBy(fn ($items, $label) => $configuredOrder[$label] ?? PHP_INT_MAX);
     }
 
     private function periodRange(?string $period): array

@@ -45,6 +45,7 @@ class AuditController extends Controller
                 'title'          => $audit->title,
                 'category'       => $audit->category?->name ?? '—',
                 'category_id'    => $audit->category_id,
+                'audit_type'     => $audit->audit_type,
                 'store'          => $audit->store?->name ?? '—',
                 'store_code'     => $audit->store?->code ?? '—',
                 'auditor'        => $audit->auditor?->name ?? '—',
@@ -90,7 +91,7 @@ class AuditController extends Controller
 
         return Inertia::render('Admin/Audits/Create', [
             'stores'          => Store::active()->orderBy('name')->get(['id', 'name', 'code', 'business_entity', 'type', 'address', 'area']),
-            'categories'      => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'categories'      => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
             'auditors'        => User::whereHas('roles', fn ($q) => $q->whereIn('name', ['auditor', 'coordinator']))
                 ->where('is_active', true)
                 ->orderBy('name')
@@ -106,6 +107,7 @@ class AuditController extends Controller
             'audit_number'       => 'required|string|max:50|unique:audits,audit_number',
             'title'              => 'nullable|string|max:255',
             'category_id'        => 'nullable|exists:audit_categories,id',
+            'audit_type'         => 'nullable|string|max:100',
             'store_id'           => 'nullable|exists:stores,id',
             'custom_store_name'  => 'nullable|string|max:255',
             'auditor_ids'        => 'required|array|min:1|max:5',
@@ -142,6 +144,7 @@ class AuditController extends Controller
             'audit_number' => $validated['audit_number'],
             'title'        => $validated['title'] ?? null,
             'category_id'  => $validated['category_id'] ?? null,
+            'audit_type'   => filled($validated['audit_type'] ?? null) ? trim($validated['audit_type']) : null,
             'store_id'     => $storeId,
             'auditor_id'   => $leadAuditorId,
             'audit_date'   => $validated['audit_date'],
@@ -189,6 +192,7 @@ class AuditController extends Controller
                 'title'        => $audit->title,
                 'category'     => $audit->category?->name,
                 'category_id'  => $audit->category_id,
+                'audit_type'   => $audit->audit_type,
                 'store'        => $audit->store?->only(['name', 'code', 'business_entity', 'type', 'area', 'regional']) ?? ['name' => '—', 'code' => '—'],
                 'auditor'      => $audit->auditor?->only(['name', 'email', 'phone']) ?? ['name' => '—', 'email' => '', 'phone' => ''],
                 'auditors'     => $audit->auditors->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email]),
@@ -222,6 +226,7 @@ class AuditController extends Controller
                 'findings'     => $audit->findings->map(fn ($f) => [
                     'id'             => $f->id,
                     'category'       => $f->category?->name ?? '—',
+                    'finding_topic'  => $f->finding_topic,
                     'sop'            => $f->sop?->only(['code', 'title']),
                     'finding'        => $f->finding,
                     'loss_amount'    => $f->loss_amount,
@@ -232,7 +237,7 @@ class AuditController extends Controller
                     'action_plan'    => $f->actionPlan,
                 ]),
             ],
-            'categories' => AuditCategory::orderBy('name')->get(['id', 'name']),
+            'categories' => AuditCategory::orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
             'sops'       => Sop::active()->orderBy('code')->get(['id', 'code', 'title']),
         ]);
     }
@@ -267,6 +272,7 @@ class AuditController extends Controller
                 'audit_number' => $audit->audit_number,
                 'title'        => $audit->title,
                 'category_id'  => $audit->category_id,
+                'audit_type'   => $audit->audit_type,
                 'store_id'     => $audit->store_id,
                 'auditor_id'   => $audit->auditor_id,
                 'auditor_ids'  => $selectedAuditorIds,
@@ -276,7 +282,7 @@ class AuditController extends Controller
                 'status'       => $audit->status,
                 'notes'        => $audit->notes,
             ],
-            'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
             'stores'     => $stores,
             'auditors'   => $auditors,
         ]);
@@ -288,6 +294,7 @@ class AuditController extends Controller
             'audit_number'       => 'required|string|max:50|unique:audits,audit_number,' . $audit->id,
             'title'              => 'nullable|string|max:255',
             'category_id'        => 'nullable|exists:audit_categories,id',
+            'audit_type'         => 'nullable|string|max:100',
             'store_id'           => 'nullable|exists:stores,id',
             'custom_store_name'  => 'nullable|string|max:255',
             'auditor_ids'        => 'required|array|min:1|max:5',
@@ -324,6 +331,7 @@ class AuditController extends Controller
             'audit_number' => $validated['audit_number'],
             'title'        => $validated['title'] ?? null,
             'category_id'  => $validated['category_id'] ?? null,
+            'audit_type'   => filled($validated['audit_type'] ?? null) ? trim($validated['audit_type']) : null,
             'store_id'     => $storeId,
             'auditor_id'   => $leadAuditorId,
             'audit_date'   => $validated['audit_date'],
@@ -359,6 +367,7 @@ class AuditController extends Controller
     {
         $validated = $request->validate([
             'category_id'     => 'required|exists:audit_categories,id',
+            'finding_topic'   => 'nullable|string|max:150',
             'sop_id'          => 'nullable|exists:sops,id',
             'finding'         => 'required|string',
             'loss_amount'     => 'nullable|numeric|min:0',
@@ -368,6 +377,10 @@ class AuditController extends Controller
             'severity'        => 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS',
             'status'          => 'required|in:OPEN,IN_PROGRESS,WAITING_VERIFICATION,VERIFIED,CLOSED',
         ]);
+
+        $validated['finding_topic'] = filled($validated['finding_topic'] ?? null)
+            ? trim($validated['finding_topic'])
+            : null;
 
         $finding = $audit->findings()->create($validated);
         $finding->actionPlan()->create(['status' => 'OPEN']);

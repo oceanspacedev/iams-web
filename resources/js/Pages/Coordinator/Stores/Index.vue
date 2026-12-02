@@ -106,14 +106,14 @@ const deleteStore = (store) => {
 </script>
 
 <template>
-    <AppLayout title="Data Toko & Gudang">
-        <Head title="Manajemen Unit Toko & Gudang — Koordinator" />
+    <AppLayout title="Master Data Toko, Gudang, HO">
+        <Head title="Master Data Toko, Gudang, HO — Koordinator" />
 
         <!-- Header -->
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
-                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Master Unit, Toko & Gudang</h1>
-                <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Data master toko retail, gudang logistik, dan entitas badan usaha pemeriksaan</p>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Master Data Toko, Gudang, HO</h1>
+                <p class="text-xs text-gray-500 mt-1">Data master toko retail, gudang logistik, HO, dan entitas badan usaha pemeriksaan</p>
             </div>
 
             <div class="flex items-center flex-wrap gap-2 sm:gap-2.5">
@@ -251,7 +251,7 @@ const deleteStore = (store) => {
             <!-- 2. DESKTOP TABLE VIEW (Visible on tablet & desktop) -->
             <div class="hidden md:block overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 text-slate-700 uppercase text-xs font-semibold tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="px-4 py-3 whitespace-nowrap w-[10%]">Kode</th>
                             <th class="px-4 py-3 w-[27%] min-w-[210px]">Nama Unit</th>

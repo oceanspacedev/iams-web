@@ -1,5 +1,5 @@
 <script setup>
-import { Head, useForm, router } from '@inertiajs/vue3';
+import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import Pagination from '@/Components/Pagination.vue';
@@ -36,6 +36,7 @@ const form = useForm({
 
 const openCreateModal = () => {
     editingCategory.value = null;
+    form.clearErrors();
     form.reset();
     form.is_active = true;
     isModalOpen.value = true;
@@ -43,6 +44,7 @@ const openCreateModal = () => {
 
 const openEditModal = (category) => {
     editingCategory.value = category;
+    form.clearErrors();
     form.name = category.name;
     form.description = category.description || '';
     form.is_active = Boolean(category.is_active);
@@ -52,6 +54,7 @@ const openEditModal = (category) => {
 const closeModal = () => {
     isModalOpen.value = false;
     editingCategory.value = null;
+    form.clearErrors();
     form.reset();
 };
 
@@ -147,10 +150,16 @@ const paginatedCategories = computed(() => {
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Kategori Audit</h1>
-                <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Klasifikasi ruang lingkup pemeriksaan internal retail</p>
+                <p class="text-xs text-gray-500 mt-1">Klasifikasi ruang lingkup pemeriksaan internal retail</p>
             </div>
 
-            <div class="flex items-center">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <Link
+                    :href="route('admin.audit-masters.index')"
+                    class="inline-flex items-center justify-center px-3 py-2 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors shadow-2xs"
+                >
+                    Master Jenis &amp; Item Temuan
+                </Link>
                 <button
                     @click="openCreateModal"
                     class="inline-flex items-center justify-center w-full sm:w-auto gap-1.5 px-3.5 py-2 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-xs cursor-pointer"
@@ -253,6 +262,15 @@ const paginatedCategories = computed(() => {
                         {{ cat.description }}
                     </div>
 
+                    <div v-if="!cat.is_deleted" class="pt-1">
+                        <Link
+                            :href="route('admin.audit-masters.index', { category_id: cat.id, tab: 'topics' })"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium bg-slate-50 text-blue-700 border border-slate-200 hover:bg-blue-50 transition-colors"
+                        >
+                            {{ cat.audit_types_count }} Jenis Audit · {{ cat.finding_topics_count }} Item Temuan &rarr;
+                        </Link>
+                    </div>
+
                     <div class="pt-2 flex items-center justify-between border-t border-gray-100">
                         <span class="inline-block px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
                             {{ cat.findings_count }} temuan
@@ -295,8 +313,9 @@ const paginatedCategories = computed(() => {
                 <table class="w-full text-left text-xs border-collapse">
                     <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
-                            <th class="px-4 py-3 whitespace-nowrap">Nama Kategori</th>
+                            <th class="px-4 py-3 whitespace-nowrap">Nama Kategori / Divisi</th>
                             <th class="px-4 py-3 min-w-[200px]">Deskripsi</th>
+                            <th class="px-4 py-3 whitespace-nowrap text-center">Jenis &amp; Item Temuan</th>
                             <th class="px-4 py-3 whitespace-nowrap text-center">Jumlah Temuan</th>
                             <th class="px-4 py-3 whitespace-nowrap text-center">Status</th>
                             <th class="px-4 py-3 whitespace-nowrap text-right">Aksi</th>
@@ -304,7 +323,7 @@ const paginatedCategories = computed(() => {
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
                         <tr v-if="categories.length === 0">
-                            <td colspan="5" class="px-4 py-10 text-center text-gray-500">
+                            <td colspan="6" class="px-4 py-10 text-center text-gray-500">
                                 Tidak ada data kategori audit pada filter ini.
                             </td>
                         </tr>
@@ -316,6 +335,17 @@ const paginatedCategories = computed(() => {
                                 </div>
                             </td>
                             <td class="px-4 py-3 text-gray-600 max-w-md">{{ cat.description || '—' }}</td>
+                            <td class="px-4 py-3 text-center whitespace-nowrap">
+                                <Link
+                                    v-if="!cat.is_deleted"
+                                    :href="route('admin.audit-masters.index', { category_id: cat.id, tab: 'topics' })"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium bg-slate-50 text-blue-700 border border-slate-200 hover:bg-blue-50 hover:border-blue-200 transition-colors"
+                                    title="Atur Jenis Audit &amp; Item Temuan divisi ini"
+                                >
+                                    <span>{{ cat.audit_types_count }} Jenis · {{ cat.finding_topics_count }} Item</span>
+                                </Link>
+                                <span v-else class="text-gray-400">—</span>
+                            </td>
                             <td class="px-4 py-3 text-center font-medium text-gray-800">
                                 <span class="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
                                     {{ cat.findings_count }} temuan
@@ -398,7 +428,7 @@ const paginatedCategories = computed(() => {
 
                 <form @submit.prevent="submit" class="space-y-4">
                     <div>
-                        <label class="block font-medium text-gray-700 mb-1">Nama Kategori <span class="text-red-500">*</span></label>
+                        <label class="block font-medium text-gray-700 mb-1">Nama Kategori / Divisi <span class="text-red-500">*</span></label>
                         <input
                             v-model="form.name"
                             type="text"
@@ -420,6 +450,16 @@ const paginatedCategories = computed(() => {
                         <div v-if="form.errors.description" class="text-red-600 text-[11px] mt-1">{{ form.errors.description }}</div>
                     </div>
 
+                    <div v-if="editingCategory" class="p-2.5 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                        <span>Jenis Audit &amp; Item Temuan dikelola di Master Data.</span>
+                        <Link
+                            :href="route('admin.audit-masters.index', { category_id: editingCategory.id, tab: 'topics' })"
+                            class="text-blue-600 hover:underline font-medium shrink-0"
+                        >
+                            Buka Master &rarr;
+                        </Link>
+                    </div>
+
                     <div>
                         <label class="flex items-center gap-2 cursor-pointer">
                             <input
@@ -427,7 +467,7 @@ const paginatedCategories = computed(() => {
                                 v-model="form.is_active"
                                 class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                             />
-                            <span class="font-medium text-gray-700">Kategori Aktif (Bisa dipilih pada audit & temuan baru)</span>
+                            <span class="font-medium text-gray-700">Kategori Aktif (Bisa dipilih pada audit &amp; temuan baru)</span>
                         </label>
                     </div>
 

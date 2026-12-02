@@ -118,7 +118,7 @@ const sendNotificationNow = (notif) => {
                     <span>/</span>
                     <span class="text-gray-900 font-medium">{{ audit.audit_number }}</span>
                 </div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5 flex-wrap">
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5 flex-wrap">
                     {{ audit.audit_number }}
                     <span
                         v-if="audit.category"
@@ -180,8 +180,9 @@ const sendNotificationNow = (notif) => {
                 </h2>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <div>
-                        <div class="text-gray-500 font-medium">Kategori Audit</div>
+                        <div class="text-gray-500 font-medium">Kategori &amp; Jenis Audit</div>
                         <div class="text-gray-900 font-semibold mt-1">{{ audit.category || 'Belum Ditentukan' }}</div>
+                        <div v-if="audit.audit_type" class="text-[11px] text-blue-700 font-medium mt-0.5">{{ audit.audit_type }}</div>
                         <div class="text-[11px] text-gray-500 tabular-nums">{{ audit.title || 'Audit Lapangan' }}</div>
                     </div>
 
@@ -319,7 +320,7 @@ const sendNotificationNow = (notif) => {
 
             <div v-else class="overflow-x-auto border border-gray-200 rounded">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-gray-50 text-gray-500 uppercase text-[10px] tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="px-4 py-2.5">Tipe</th>
                             <th class="px-4 py-2.5">Judul Dokumen</th>
@@ -375,9 +376,15 @@ const sendNotificationNow = (notif) => {
                 class="bg-white rounded border border-gray-200 p-5 shadow-xs text-xs space-y-3"
             >
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-gray-100">
-                    <div class="flex items-center gap-3">
+                    <div class="flex items-center flex-wrap gap-2.5">
                         <span class="tabular-nums font-bold text-gray-400">#{{ String(index + 1).padStart(3, '0') }}</span>
                         <span class="font-semibold text-gray-900">{{ finding.category }}</span>
+                        <span
+                            v-if="finding.finding_topic"
+                            class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium"
+                        >
+                            {{ finding.finding_topic }}
+                        </span>
                         <SeverityBadge :severity="finding.severity" />
                         <StatusBadge :status="finding.status" />
                     </div>

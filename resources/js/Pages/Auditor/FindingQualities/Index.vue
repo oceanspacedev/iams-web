@@ -75,7 +75,7 @@ const categoryColor = qualityCategoryColor;
         <!-- Header -->
         <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Laporan Finding Quality</h1>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Laporan Finding Quality</h1>
                 <p class="text-xs text-gray-500 mt-1">
                     Monitoring dan eskalasi temuan audit berdampak tinggi (High-Impact Audit Findings)
                 </p>

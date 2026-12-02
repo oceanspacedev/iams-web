@@ -22,7 +22,7 @@ const props = defineProps({
         <!-- Header -->
         <div class="mb-4 sm:mb-6">
             <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Auditor Dashboard</h1>
-            <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Ringkasan penugasan audit dan temuan yang menjadi tanggung jawab Anda</p>
+            <p class="text-xs text-gray-500 mt-1">Ringkasan penugasan audit dan temuan yang menjadi tanggung jawab Anda</p>
         </div>
 
         <!-- Metrics Overview (Clean Corporate Grid) -->
@@ -122,7 +122,7 @@ const props = defineProps({
             <!-- 2. Desktop Table View -->
             <div class="hidden sm:block overflow-x-auto">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-gray-50 text-gray-600 uppercase text-[10px] tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="px-5 py-3">No. Audit</th>
                             <th class="px-5 py-3">Toko</th>

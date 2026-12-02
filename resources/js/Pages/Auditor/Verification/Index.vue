@@ -77,7 +77,7 @@ const approveEvidence = (evidenceId) => {
         <!-- Header -->
         <div class="mb-4 sm:mb-6">
             <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Antrean Verifikasi Evidence</h1>
-            <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Daftar bukti perbaikan yang diunggah oleh toko dan menunggu verifikasi Anda</p>
+            <p class="text-xs text-gray-500 mt-1">Daftar bukti perbaikan yang diunggah oleh toko dan menunggu verifikasi Anda</p>
         </div>
 
         <!-- Clean Dual View (Mobile Cards vs Desktop Table) -->
@@ -145,7 +145,7 @@ const approveEvidence = (evidenceId) => {
             <!-- 2. DESKTOP TABLE VIEW (Visible on tablet & desktop) -->
             <div class="hidden md:block overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-gray-50 text-gray-600 uppercase text-[10px] tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="px-5 py-3.5">No. Audit & Toko</th>
                             <th class="px-5 py-3.5">Temuan Finding</th>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\BusinessEntity;
 use App\Models\Store;
 use App\Models\StoreType;
+use App\Support\PublicAssetHelper;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -37,14 +38,22 @@ class StoreMasterController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function ($e) use ($entityUsage) {
-                $key = strtolower(preg_replace('/\s+/', '', $e->name));
+            ->map(function (BusinessEntity $e) use ($entityUsage) {
+                $key = BusinessEntity::compactKey($e->name);
+
                 return [
-                    'id'           => $e->id,
-                    'name'         => $e->name,
-                    'is_active'    => (bool) $e->is_active,
-                    'sort_order'   => $e->sort_order,
-                    'stores_count' => $entityUsage[$key] ?? 0,
+                    'id'                      => $e->id,
+                    'name'                    => $e->name,
+                    'legal_name'              => $e->legal_name,
+                    'letter_code'             => $e->letter_code,
+                    'resolved_letter_code'    => $e->letterCode(),
+                    'address'                 => $e->address,
+                    'phone'                   => $e->phone,
+                    'logo_url'                => $e->logoUrl(),
+                    'has_complete_letterhead' => $e->hasCompleteLetterhead(),
+                    'is_active'               => (bool) $e->is_active,
+                    'sort_order'              => $e->sort_order,
+                    'stores_count'            => $entityUsage[$key] ?? 0,
                 ];
             });
 
@@ -74,22 +83,22 @@ class StoreMasterController extends Controller
 
     public function storeBusinessEntity(Request $request): RedirectResponse
     {
-        $request->merge(['name' => trim((string) $request->input('name'))]);
-
-        $validated = $request->validate([
-            'name'      => 'required|string|max:150|unique:business_entities,name',
-            'is_active' => 'boolean',
-        ], [
-            'name.required' => 'Nama badan usaha wajib diisi.',
-            'name.unique'   => 'Badan usaha tersebut sudah terdaftar.',
-        ]);
-
+        $validated = $this->validateBusinessEntity($request);
         $maxOrder = (int) BusinessEntity::max('sort_order');
 
+        $logoPath = $request->hasFile('logo')
+            ? PublicAssetHelper::storeImage($request->file('logo'), 'business-entities/logos')
+            : null;
+
         BusinessEntity::create([
-            'name'       => $validated['name'],
-            'is_active'  => $validated['is_active'] ?? true,
-            'sort_order' => $maxOrder + 1,
+            'name'        => $validated['name'],
+            'legal_name'  => $validated['legal_name'] ?? null,
+            'letter_code' => $validated['letter_code'] ?? null,
+            'address'     => $validated['address'] ?? null,
+            'phone'       => $validated['phone'] ?? null,
+            'logo_path'   => $logoPath,
+            'is_active'   => $validated['is_active'] ?? true,
+            'sort_order'  => $maxOrder + 1,
         ]);
 
         return back()->with('success', "Badan usaha \"{$validated['name']}\" berhasil ditambahkan.");
@@ -97,27 +106,35 @@ class StoreMasterController extends Controller
 
     public function updateBusinessEntity(Request $request, BusinessEntity $businessEntity): RedirectResponse
     {
-        $request->merge(['name' => trim((string) $request->input('name'))]);
-
-        $validated = $request->validate([
-            'name'      => 'required|string|max:150|unique:business_entities,name,' . $businessEntity->id,
-            'is_active' => 'boolean',
-        ], [
-            'name.required' => 'Nama badan usaha wajib diisi.',
-            'name.unique'   => 'Badan usaha tersebut sudah terdaftar.',
-        ]);
+        $validated = $this->validateBusinessEntity($request, $businessEntity->id);
 
         $oldName = $businessEntity->name;
         $newName = $validated['name'];
+        $logoPath = $businessEntity->logo_path;
+
+        if ($request->boolean('remove_logo') && !$request->hasFile('logo')) {
+            PublicAssetHelper::delete($logoPath);
+            $logoPath = null;
+        }
+
+        if ($request->hasFile('logo')) {
+            PublicAssetHelper::delete($logoPath);
+            $logoPath = PublicAssetHelper::storeImage($request->file('logo'), 'business-entities/logos');
+        }
 
         $businessEntity->update([
-            'name'      => $newName,
-            'is_active' => $validated['is_active'] ?? $businessEntity->is_active,
+            'name'        => $newName,
+            'legal_name'  => $validated['legal_name'] ?? null,
+            'letter_code' => $validated['letter_code'] ?? null,
+            'address'     => $validated['address'] ?? null,
+            'phone'       => $validated['phone'] ?? null,
+            'logo_path'   => $logoPath,
+            'is_active'   => $validated['is_active'] ?? $businessEntity->is_active,
         ]);
 
         // Sync renamed entity in existing stores so no store keeps a stale name
         if ($oldName !== $newName) {
-            $oldCompact = strtolower(preg_replace('/\s+/', '', $oldName));
+            $oldCompact = BusinessEntity::compactKey($oldName);
             Store::query()
                 ->whereNotNull('business_entity')
                 ->get()
@@ -126,7 +143,7 @@ class StoreMasterController extends Controller
                     $changed = false;
                     $updated = [];
                     foreach ($parts as $part) {
-                        if (strtolower(preg_replace('/\s+/', '', $part)) === $oldCompact) {
+                        if (BusinessEntity::compactKey($part) === $oldCompact) {
                             $updated[] = $newName;
                             $changed = true;
                         } else {
@@ -140,6 +157,35 @@ class StoreMasterController extends Controller
         }
 
         return back()->with('success', "Badan usaha \"{$newName}\" berhasil diperbarui.");
+    }
+
+    private function validateBusinessEntity(Request $request, ?int $ignoreId = null): array
+    {
+        $request->merge([
+            'name'        => trim((string) $request->input('name')),
+            'legal_name'  => trim((string) $request->input('legal_name', '')) ?: null,
+            'letter_code' => strtoupper(trim((string) $request->input('letter_code', ''))) ?: null,
+            'address'     => trim((string) $request->input('address', '')) ?: null,
+            'phone'       => trim((string) $request->input('phone', '')) ?: null,
+        ]);
+
+        $uniqueRule = 'unique:business_entities,name' . ($ignoreId ? ',' . $ignoreId : '');
+
+        return $request->validate([
+            'name'        => ['required', 'string', 'max:150', $uniqueRule],
+            'legal_name'  => ['nullable', 'string', 'max:200'],
+            'letter_code' => ['nullable', 'string', 'max:20'],
+            'address'     => ['nullable', 'string', 'max:255'],
+            'phone'       => ['nullable', 'string', 'max:100'],
+            'logo'        => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'remove_logo' => ['nullable', 'boolean'],
+            'is_active'   => ['boolean'],
+        ], [
+            'name.required' => 'Nama badan usaha wajib diisi.',
+            'name.unique'   => 'Badan usaha tersebut sudah terdaftar.',
+            'logo.image'    => 'File logo harus berupa gambar (PNG/JPG/WEBP).',
+            'logo.max'      => 'Ukuran logo maksimal 2 MB.',
+        ]);
     }
 
     public function toggleBusinessEntity(BusinessEntity $businessEntity): RedirectResponse
@@ -175,6 +221,7 @@ class StoreMasterController extends Controller
         }
 
         $name = $businessEntity->name;
+        PublicAssetHelper::delete($businessEntity->logo_path);
         $businessEntity->delete();
 
         return back()->with('success', "Badan usaha \"{$name}\" berhasil dihapus.");

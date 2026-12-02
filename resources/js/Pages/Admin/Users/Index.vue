@@ -181,7 +181,7 @@ const deleteUser = (user) => {
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Manajemen Pengguna</h1>
-                <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Kelola akun, persetujuan pendaftar baru, dan hak akses pengguna sistem</p>
+                <p class="text-xs text-gray-500 mt-1">Kelola akun, persetujuan pendaftar baru, dan hak akses pengguna sistem</p>
             </div>
 
             <div class="flex items-center">
@@ -378,7 +378,7 @@ const deleteUser = (user) => {
             <!-- 2. DESKTOP TABLE VIEW (Visible on tablet & desktop) -->
             <div class="hidden md:block overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 text-slate-700 uppercase text-xs font-semibold tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="px-4 py-3 whitespace-nowrap">Nama Lengkap</th>
                             <th class="px-4 py-3 whitespace-nowrap">Email</th>

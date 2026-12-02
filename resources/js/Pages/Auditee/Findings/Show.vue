@@ -179,7 +179,7 @@ const deleteEvidence = (evidenceId) => {
                 <span>/</span>
                 <span class="text-gray-900 font-medium">Finding Detail & Tindak Lanjut</span>
             </div>
-            <h1 class="text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-3">
+            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-3">
                 Finding #{{ String(finding.id).padStart(4, '0') }}
                 <SeverityBadge :severity="finding.severity" />
                 <StatusBadge :status="finding.status" />
@@ -196,10 +196,15 @@ const deleteEvidence = (evidenceId) => {
                         <span class="text-[11px] text-gray-400 font-normal">Ditetapkan oleh Auditor</span>
                     </h2>
 
-                    <div class="grid grid-cols-2 gap-4 bg-gray-50/70 p-3 rounded border border-gray-100">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50/70 p-3 rounded border border-gray-100">
                         <div>
-                            <span class="text-gray-500 font-medium">Kategori:</span>
+                            <span class="text-gray-500 font-medium">Kategori &amp; Jenis Audit:</span>
                             <div class="font-semibold text-gray-900 mt-0.5">{{ finding.category }}</div>
+                            <div v-if="finding.audit?.audit_type" class="text-[11px] text-blue-700 font-medium mt-0.5">{{ finding.audit.audit_type }}</div>
+                        </div>
+                        <div>
+                            <span class="text-gray-500 font-medium">Kelompok Temuan:</span>
+                            <div class="font-semibold text-gray-900 mt-0.5">{{ finding.finding_topic || '—' }}</div>
                         </div>
                         <div>
                             <span class="text-gray-500 font-medium">SOP / SE Acuan:</span>

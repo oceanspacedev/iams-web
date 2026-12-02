@@ -32,6 +32,8 @@ class FindingController extends Controller
                 'period'       => $f->audit?->audit_date?->format('Y-m'),
                 'auditor'      => $f->audit?->auditor?->name ?? '—',
                 'category'     => $f->category?->name ?? '—',
+                'finding_topic' => $f->finding_topic,
+                'audit_type'   => $f->audit?->audit_type,
                 'finding'      => $f->finding,
                 'loss_amount'  => $f->loss_amount,
                 'surplus_amount' => $f->surplus_amount,
@@ -89,7 +91,7 @@ class FindingController extends Controller
             'finding' => [
                 'id'                   => $finding->id,
                 'audit'                => array_merge(
-                    $finding->audit?->only(['id', 'audit_number', 'status', 'audit_date']) ?? [],
+                    $finding->audit?->only(['id', 'audit_number', 'audit_type', 'status', 'audit_date']) ?? [],
                     ['documents_count' => $docsCount, 'has_documents' => $docsCount > 0]
                 ),
                 'has_documents'        => $hasDocs,
@@ -98,6 +100,7 @@ class FindingController extends Controller
                 'store'                => $finding->audit?->store?->only(['name', 'code', 'area']) ?? [],
                 'auditor'              => $finding->audit?->auditor?->only(['name', 'email', 'phone']) ?? [],
                 'category'             => $finding->category?->name ?? '—',
+                'finding_topic'        => $finding->finding_topic,
                 'sop'                  => $finding->sop?->only(['code', 'title']),
                 'finding'              => $finding->finding,
                 'loss_amount'          => $finding->loss_amount,

@@ -119,7 +119,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Review & Standardisasi Severity Temuan</h1>
-                <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Koordinator meninjau usulan severity dari auditor, menyesuaikan level risiko, dan mengunci severity ({{ filteredFindings.length }} Temuan terdaftar)</p>
+                <p class="text-xs text-gray-500 mt-1">Koordinator meninjau usulan severity dari auditor, menyesuaikan level risiko, dan mengunci severity ({{ filteredFindings.length }} Temuan terdaftar)</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <a
@@ -127,7 +127,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     class="inline-flex h-8 items-center justify-center rounded border border-gray-300 bg-white px-3.5 text-xs font-medium text-gray-700 shadow-xs transition-colors hover:bg-gray-50 whitespace-nowrap"
                     title="Unduh file Excel rekap temuan sesuai pilihan toko dan bulan"
                 >
-                    Download Rekap Temuan (.xlsx)
+                    Download Rekap Temuan
                 </a>
                 <button
                     type="button"

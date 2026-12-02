@@ -1,6 +1,6 @@
 <script setup>
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 
 const props = defineProps({
@@ -30,10 +30,13 @@ const today = new Date().toISOString().split('T')[0];
 
 const useCustomStore = ref(false);
 
+const firstCat = props.categories.length > 0 ? props.categories[0] : null;
+
 const form = useForm({
     audit_number: props.suggested_number,
     title: '',
-    category_id: props.categories.length > 0 ? props.categories[0].id : '',
+    category_id: firstCat ? firstCat.id : '',
+    audit_type: firstCat?.audit_types?.length === 1 ? firstCat.audit_types[0] : '',
     store_id: '',
     custom_store_name: '',
     auditor_ids: [],
@@ -44,8 +47,25 @@ const form = useForm({
     notes: '',
 });
 
+const selectedCategory = computed(() => {
+    return props.categories.find(c => Number(c.id) === Number(form.category_id)) || null;
+});
+
+const availableAuditTypes = computed(() => {
+    return Array.isArray(selectedCategory.value?.audit_types) ? selectedCategory.value.audit_types : [];
+});
+
+watch(() => form.category_id, () => {
+    const types = availableAuditTypes.value;
+    if (types.length === 1) {
+        form.audit_type = types[0];
+    } else if (!types.includes(form.audit_type)) {
+        form.audit_type = '';
+    }
+});
+
 const selectedCategoryName = computed(() => {
-    return props.categories.find(c => c.id === form.category_id)?.name || 'Belum dipilih';
+    return selectedCategory.value?.name || 'Belum dipilih';
 });
 
 const selectedStore = computed(() => {
@@ -152,7 +172,7 @@ const submit = () => {
                     <span>/</span>
                     <span class="text-gray-900 font-medium">Jadwalkan Audit</span>
                 </div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Jadwalkan Penugasan Audit Baru</h1>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Jadwalkan Penugasan Audit Baru</h1>
                 <p class="text-xs text-gray-500 mt-1">Lengkapi informasi audit, jadwal, lokasi, dan tim auditor yang bertugas.</p>
             </div>
 
@@ -179,7 +199,7 @@ const submit = () => {
                             </div>
 
                             <div>
-                                <label for="category_id" class="block font-medium text-gray-700 mb-1.5">Kategori Audit <span class="text-red-500">*</span></label>
+                                <label for="category_id" class="block font-medium text-gray-700 mb-1.5">Kategori Audit (Divisi) <span class="text-red-500">*</span></label>
                                 <select
                                     id="category_id"
                                     v-model="form.category_id"
@@ -192,6 +212,34 @@ const submit = () => {
                                     </option>
                                 </select>
                                 <div v-if="form.errors.category_id" class="text-red-600 text-[11px] mt-1">{{ form.errors.category_id }}</div>
+                            </div>
+
+                            <div class="sm:col-span-2">
+                                <label for="audit_type" class="block font-medium text-gray-700 mb-1.5">
+                                    Jenis Audit
+                                    <span v-if="availableAuditTypes.length > 0" class="text-red-500">*</span>
+                                </label>
+                                <select
+                                    v-if="availableAuditTypes.length > 0"
+                                    id="audit_type"
+                                    v-model="form.audit_type"
+                                    required
+                                    class="w-full text-xs rounded-md border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                                >
+                                    <option value="" disabled>Pilih jenis audit ({{ selectedCategoryName }})</option>
+                                    <option v-for="t in availableAuditTypes" :key="t" :value="t">
+                                        {{ t }}
+                                    </option>
+                                </select>
+                                <input
+                                    v-else
+                                    id="audit_type"
+                                    v-model="form.audit_type"
+                                    type="text"
+                                    placeholder="Opsional (kategori ini belum memiliki daftar jenis audit)"
+                                    class="w-full text-xs rounded-md border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                                />
+                                <div v-if="form.errors.audit_type" class="text-red-600 text-[11px] mt-1">{{ form.errors.audit_type }}</div>
                             </div>
 
                             <div class="sm:col-span-2">

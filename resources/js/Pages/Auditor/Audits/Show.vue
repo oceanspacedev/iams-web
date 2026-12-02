@@ -98,7 +98,7 @@ const deleteDoc = (docId) => {
                     <span>/</span>
                     <span class="text-gray-900 font-medium">{{ audit.audit_number }}</span>
                 </div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5 flex-wrap">
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5 flex-wrap">
                     {{ audit.audit_number }}
                     <span
                         v-if="audit.category"
@@ -149,8 +149,9 @@ const deleteDoc = (docId) => {
             </h2>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-6 text-xs">
                 <div>
-                    <div class="text-gray-500 font-medium">Kategori Audit</div>
+                    <div class="text-gray-500 font-medium">Kategori &amp; Jenis Audit</div>
                     <div class="text-gray-900 font-semibold mt-1">{{ audit.category || 'Audit Umum' }}</div>
+                    <div v-if="audit.audit_type" class="text-[11px] text-blue-700 font-medium mt-0.5">{{ audit.audit_type }}</div>
                     <div class="text-[11px] text-gray-500 tabular-nums">{{ audit.title || 'Surat Tugas Audit' }}</div>
                 </div>
 
@@ -357,6 +358,12 @@ const deleteDoc = (docId) => {
                     <div class="flex items-center flex-wrap gap-2.5">
                         <span class="text-xs tabular-nums font-bold text-gray-400">#{{ String(index + 1).padStart(3, '0') }}</span>
                         <span class="text-xs font-semibold text-gray-900">{{ finding.category }}</span>
+                        <span
+                            v-if="finding.finding_topic"
+                            class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium"
+                        >
+                            {{ finding.finding_topic }}
+                        </span>
                         <SeverityBadge :severity="finding.severity" :show-timeline="true" />
                         <StatusBadge :status="finding.status" />
                     </div>

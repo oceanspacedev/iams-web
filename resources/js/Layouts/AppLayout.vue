@@ -3,6 +3,7 @@ import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { Link, usePage, router } from '@inertiajs/vue3';
 import FlashMessage from '@/Components/FlashMessage.vue';
 import ApplicationLogo from '@/Components/ApplicationLogo.vue';
+import SidebarAuditModuleLinks from '@/Components/SidebarAuditModuleLinks.vue';
 
 const props = defineProps({
     title: {
@@ -71,6 +72,9 @@ const roleDisplayLabel = computed(() => {
     return 'User';
 });
 
+const hiddenMenus = computed(() => page.props.hidden_menus || []);
+const isMenuVisible = (key) => !hiddenMenus.value.includes(key);
+
 let removeStartListener = null;
 let removeFinishListener = null;
 
@@ -130,10 +134,10 @@ const logout = () => {
 </script>
 
 <template>
-    <div class="h-screen bg-[#F9FAFB] dark:bg-gray-950 text-gray-900 flex font-sans antialiased overflow-hidden">
+    <div class="h-screen bg-[#F9FAFB] dark:bg-gray-950 text-gray-900 flex font-sans antialiased overflow-hidden print:h-auto print:overflow-visible print:block print:bg-white">
         <!-- ================= DESKTOP SIDEBAR ================= -->
         <aside
-            class="theme-static hidden md:flex flex-col h-screen bg-[#111827] text-gray-300 border-r border-gray-800 shrink-0 transition-all duration-300 ease-in-out z-30"
+            class="theme-static hidden md:flex flex-col h-screen bg-[#111827] text-gray-300 border-r border-gray-800 shrink-0 transition-all duration-300 ease-in-out z-30 print:hidden"
             :class="isCollapsed ? 'w-[68px]' : 'w-64'"
         >
             <!-- Brand & Toggle Header -->
@@ -174,8 +178,8 @@ const logout = () => {
                 </button>
             </div>
 
-            <!-- Navigation Links (Scrollable) -->
-            <nav class="flex-1 px-2.5 py-3 space-y-3 overflow-y-auto overflow-x-hidden">
+            <!-- Navigation Links (Scrollable without visible scrollbar) -->
+            <nav class="no-scrollbar flex-1 px-2.5 py-2.5 space-y-2 overflow-y-auto overflow-x-hidden">
                 <!-- ================= ADMIN NAV ================= -->
                 <template v-if="isAdmin">
                     <div class="space-y-1">
@@ -203,6 +207,7 @@ const logout = () => {
                         <div v-else class="border-t border-gray-800 my-2"></div>
 
                         <Link
+                            v-if="isMenuVisible('audits')"
                             :href="route('admin.audits.index')"
                             :title="isCollapsed ? 'Audits' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -218,6 +223,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('findings')"
                             :href="route('admin.findings.index')"
                             :title="isCollapsed ? 'Findings' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -233,6 +239,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('finding_quality')"
                             :href="route('coordinator.finding-qualities.index')"
                             :title="isCollapsed ? 'Finding Quality' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -248,6 +255,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('action_plans')"
                             :href="route('admin.action-plans.index')"
                             :title="isCollapsed ? 'Action Plans' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -262,7 +270,10 @@ const logout = () => {
                             <span v-if="!isCollapsed" class="truncate">Action Plans</span>
                         </Link>
 
+                        <SidebarAuditModuleLinks :collapsed="isCollapsed" />
+
                         <Link
+                            v-if="isMenuVisible('reports')"
                             :href="route('admin.reports.index')"
                             :title="isCollapsed ? 'Reports' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -301,8 +312,9 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('stores')"
                             :href="route('admin.stores.index')"
-                            :title="isCollapsed ? 'Toko & Gudang' : ''"
+                            :title="isCollapsed ? 'Master Data Toko, Gudang, HO' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
                             :class="[
                                 route().current('admin.stores.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
@@ -312,10 +324,27 @@ const logout = () => {
                             <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                             </svg>
-                            <span v-if="!isCollapsed" class="truncate">Toko & Gudang</span>
+                            <span v-if="!isCollapsed" class="truncate">Master Data Toko, Gudang, HO</span>
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('bap_numbers')"
+                            :href="route('bap-numbers.index')"
+                            :title="isCollapsed ? 'Nomor BAP Audit' : ''"
+                            class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                            :class="[
+                                route().current('bap-numbers.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                                isCollapsed ? 'justify-center px-2' : ''
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" />
+                            </svg>
+                            <span v-if="!isCollapsed" class="truncate">Nomor BAP Audit</span>
+                        </Link>
+
+                        <Link
+                            v-if="isMenuVisible('store_masters')"
                             :href="route('admin.store-masters.index')"
                             :title="isCollapsed ? 'Badan Usaha & Tipe Unit' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -331,6 +360,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('audit_categories')"
                             :href="route('admin.audit-categories.index')"
                             :title="isCollapsed ? 'Audit Categories' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -346,6 +376,39 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('audit_masters')"
+                            :href="route('admin.audit-masters.index')"
+                            :title="isCollapsed ? 'Jenis & Item Temuan' : ''"
+                            class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                            :class="[
+                                route().current('admin.audit-masters.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                                isCollapsed ? 'justify-center px-2' : ''
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2m-6 9l2 2 4-4" />
+                            </svg>
+                            <span v-if="!isCollapsed" class="truncate">Jenis & Item Temuan</span>
+                        </Link>
+
+                        <Link
+                            v-if="isMenuVisible('checklist_masters')"
+                            :href="route('admin.checklist-masters.index')"
+                            :title="isCollapsed ? 'Form Ceklis' : ''"
+                            class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                            :class="[
+                                route().current('admin.checklist-masters.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                                isCollapsed ? 'justify-center px-2' : ''
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 12h6m-6 4h6" />
+                            </svg>
+                            <span v-if="!isCollapsed" class="truncate">Form Ceklis</span>
+                        </Link>
+
+                        <Link
+                            v-if="isMenuVisible('sops')"
                             :href="route('admin.sops.index')"
                             :title="isCollapsed ? 'SOP / SE Acuan' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -361,6 +424,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('notification_rules')"
                             :href="route('admin.notification-rules.index')"
                             :title="isCollapsed ? 'Jadwal Notifikasi' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -420,6 +484,7 @@ const logout = () => {
                         <div v-else class="border-t border-gray-800 my-2"></div>
 
                         <Link
+                            v-if="isMenuVisible('audits')"
                             :href="route('coordinator.audits.index')"
                             :title="isCollapsed ? 'Audits' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -435,6 +500,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('findings')"
                             :href="route('coordinator.findings.index')"
                             :title="isCollapsed ? 'Findings' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -450,6 +516,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('finding_quality')"
                             :href="route('coordinator.finding-qualities.index')"
                             :title="isCollapsed ? 'Finding Quality' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -465,6 +532,7 @@ const logout = () => {
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('action_plans')"
                             :href="route('coordinator.action-plans.index')"
                             :title="isCollapsed ? 'Action Plans' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -479,7 +547,10 @@ const logout = () => {
                             <span v-if="!isCollapsed" class="truncate">Action Plans</span>
                         </Link>
 
+                        <SidebarAuditModuleLinks :collapsed="isCollapsed" />
+
                         <Link
+                            v-if="isMenuVisible('reports')"
                             :href="route('coordinator.reports.index')"
                             :title="isCollapsed ? 'Reports' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -503,8 +574,9 @@ const logout = () => {
                         <div v-else class="border-t border-gray-800 my-2"></div>
 
                         <Link
+                            v-if="isMenuVisible('stores')"
                             :href="route('coordinator.stores.index')"
-                            :title="isCollapsed ? 'Toko & Gudang' : ''"
+                            :title="isCollapsed ? 'Master Data Toko, Gudang, HO' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
                             :class="[
                                 route().current('coordinator.stores.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
@@ -514,10 +586,27 @@ const logout = () => {
                             <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                             </svg>
-                            <span v-if="!isCollapsed" class="truncate">Toko & Gudang</span>
+                            <span v-if="!isCollapsed" class="truncate">Master Data Toko, Gudang, HO</span>
                         </Link>
 
                         <Link
+                            v-if="isMenuVisible('bap_numbers')"
+                            :href="route('bap-numbers.index')"
+                            :title="isCollapsed ? 'Nomor BAP Audit' : ''"
+                            class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                            :class="[
+                                route().current('bap-numbers.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                                isCollapsed ? 'justify-center px-2' : ''
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" />
+                            </svg>
+                            <span v-if="!isCollapsed" class="truncate">Nomor BAP Audit</span>
+                        </Link>
+
+                        <Link
+                            v-if="isMenuVisible('store_masters')"
                             :href="route('coordinator.store-masters.index')"
                             :title="isCollapsed ? 'Badan Usaha & Tipe Unit' : ''"
                             class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -557,6 +646,7 @@ const logout = () => {
                     </Link>
 
                     <Link
+                        v-if="isMenuVisible('audits')"
                         :href="route('auditor.audits.index')"
                         :title="isCollapsed ? 'My Audits' : ''"
                         class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -572,6 +662,7 @@ const logout = () => {
                     </Link>
 
                     <Link
+                        v-if="isMenuVisible('finding_quality')"
                         :href="route('auditor.finding-qualities.index')"
                         :title="isCollapsed ? 'Finding Quality' : ''"
                         class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -586,7 +677,26 @@ const logout = () => {
                         <span v-if="!isCollapsed" class="truncate">Finding Quality</span>
                     </Link>
 
+                    <SidebarAuditModuleLinks :collapsed="isCollapsed" />
+
                     <Link
+                        v-if="isMenuVisible('bap_numbers')"
+                        :href="route('bap-numbers.index')"
+                        :title="isCollapsed ? 'Nomor BAP Audit' : ''"
+                        class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                        :class="[
+                            route().current('bap-numbers.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                            isCollapsed ? 'justify-center px-2' : ''
+                        ]"
+                    >
+                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" />
+                        </svg>
+                        <span v-if="!isCollapsed" class="truncate">Nomor BAP Audit</span>
+                    </Link>
+
+                    <Link
+                        v-if="isMenuVisible('reports')"
                         :href="route('auditor.reports.index')"
                         :title="isCollapsed ? 'Reports' : ''"
                         class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
@@ -625,7 +735,7 @@ const logout = () => {
         <!-- ================= MOBILE SLIDE-OVER DRAWER ================= -->
         <div
             v-if="mobileMenuOpen"
-            class="fixed inset-0 z-50 md:hidden flex"
+            class="fixed inset-0 z-50 md:hidden flex print:hidden"
         >
             <!-- Backdrop Overlay -->
             <div
@@ -653,47 +763,55 @@ const logout = () => {
                     </button>
                 </div>
 
-                <nav class="flex-1 px-3 py-4 space-y-3 overflow-y-auto" @click="mobileMenuOpen = false">
+                <nav class="no-scrollbar flex-1 px-3 py-4 space-y-3 overflow-y-auto" @click="mobileMenuOpen = false">
                     <!-- Admin Mobile -->
                     <template v-if="isAdmin">
                         <Link :href="route('admin.dashboard')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Dashboard</Link>
-                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Audit Management</div>
-                        <Link :href="route('admin.audits.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Audits</Link>
-                        <Link :href="route('admin.findings.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Findings</Link>
-                        <Link :href="route('coordinator.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
-                        <Link :href="route('admin.action-plans.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Action Plans</Link>
-                        <Link :href="route('admin.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
-                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Master Data</div>
+                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Audit Management</div>
+                        <Link v-if="isMenuVisible('audits')" :href="route('admin.audits.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Audits</Link>
+                        <Link v-if="isMenuVisible('findings')" :href="route('admin.findings.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Findings</Link>
+                        <Link v-if="isMenuVisible('finding_quality')" :href="route('coordinator.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
+                        <Link v-if="isMenuVisible('action_plans')" :href="route('admin.action-plans.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Action Plans</Link>
+                        <SidebarAuditModuleLinks mobile />
+                        <Link v-if="isMenuVisible('reports')" :href="route('admin.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
+                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Master Data</div>
                         <Link :href="route('admin.users.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Users</Link>
-                        <Link :href="route('admin.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Toko & Gudang</Link>
-                        <Link :href="route('admin.store-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Badan Usaha & Tipe</Link>
-                        <Link :href="route('admin.audit-categories.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Audit Categories</Link>
-                        <Link :href="route('admin.sops.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">SOP / SE</Link>
-                        <Link :href="route('admin.notification-rules.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Jadwal Notifikasi</Link>
+                        <Link v-if="isMenuVisible('stores')" :href="route('admin.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Master Data Toko, Gudang, HO</Link>
+                        <Link v-if="isMenuVisible('bap_numbers')" :href="route('bap-numbers.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Nomor BAP Audit</Link>
+                        <Link v-if="isMenuVisible('store_masters')" :href="route('admin.store-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Badan Usaha & Tipe</Link>
+                        <Link v-if="isMenuVisible('audit_categories')" :href="route('admin.audit-categories.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Audit Categories</Link>
+                        <Link v-if="isMenuVisible('audit_masters')" :href="route('admin.audit-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Jenis & Item Temuan</Link>
+                        <Link v-if="isMenuVisible('checklist_masters')" :href="route('admin.checklist-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Form Ceklis</Link>
+                        <Link v-if="isMenuVisible('sops')" :href="route('admin.sops.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">SOP / SE</Link>
+                        <Link v-if="isMenuVisible('notification_rules')" :href="route('admin.notification-rules.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Jadwal Notifikasi</Link>
                         <Link :href="route('admin.settings.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Pengaturan Sistem</Link>
                     </template>
 
                     <!-- Coordinator / Chief / Asmen Mobile -->
                     <template v-else-if="isManagement">
                         <Link :href="route('coordinator.dashboard')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Dashboard</Link>
-                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Audit Management</div>
-                        <Link :href="route('coordinator.audits.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Audits</Link>
-                        <Link :href="route('coordinator.findings.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Findings</Link>
-                        <Link :href="route('coordinator.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
-                        <Link :href="route('coordinator.action-plans.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Action Plans</Link>
-                        <Link :href="route('coordinator.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
-                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase">Master Data</div>
-                        <Link :href="route('coordinator.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Toko & Gudang</Link>
-                        <Link :href="route('coordinator.store-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Badan Usaha & Tipe</Link>
+                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Audit Management</div>
+                        <Link v-if="isMenuVisible('audits')" :href="route('coordinator.audits.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Audits</Link>
+                        <Link v-if="isMenuVisible('findings')" :href="route('coordinator.findings.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Findings</Link>
+                        <Link v-if="isMenuVisible('finding_quality')" :href="route('coordinator.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
+                        <Link v-if="isMenuVisible('action_plans')" :href="route('coordinator.action-plans.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Action Plans</Link>
+                        <SidebarAuditModuleLinks mobile />
+                        <Link v-if="isMenuVisible('reports')" :href="route('coordinator.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
+                        <div class="px-3 pt-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Master Data</div>
+                        <Link v-if="isMenuVisible('stores')" :href="route('coordinator.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Master Data Toko, Gudang, HO</Link>
+                        <Link v-if="isMenuVisible('bap_numbers')" :href="route('bap-numbers.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Nomor BAP Audit</Link>
+                        <Link v-if="isMenuVisible('store_masters')" :href="route('coordinator.store-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Badan Usaha & Tipe</Link>
                     </template>
 
                     <!-- Auditor Mobile -->
                     <template v-if="isAuditor">
                         <Link :href="route('auditor.dashboard')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Dashboard</Link>
-                        <Link :href="route('auditor.audits.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">My Audits</Link>
-                        <Link :href="route('auditor.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
-                        <Link :href="route('auditor.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
+                        <Link v-if="isMenuVisible('audits')" :href="route('auditor.audits.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">My Audits</Link>
+                        <Link v-if="isMenuVisible('finding_quality')" :href="route('auditor.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
+                        <SidebarAuditModuleLinks mobile />
+                        <Link v-if="isMenuVisible('bap_numbers')" :href="route('bap-numbers.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Nomor BAP Audit</Link>
                         <Link :href="route('auditor.verification.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Verification Queue</Link>
+                        <Link v-if="isMenuVisible('reports')" :href="route('auditor.reports.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Reports</Link>
                     </template>
 
                     <!-- Mobile Logout Item -->
@@ -713,9 +831,9 @@ const logout = () => {
         </div>
 
         <!-- ================= MAIN CONTENT AREA ================= -->
-        <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
+        <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto print:h-auto print:overflow-visible">
             <!-- Topbar Header -->
-            <header class="h-14 sm:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shrink-0 sticky top-0 z-20">
+            <header class="h-14 sm:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shrink-0 sticky top-0 z-20 print:hidden">
                 <div class="flex items-center gap-2 sm:gap-3">
                     <!-- Mobile Hamburger -->
                     <button
@@ -885,7 +1003,7 @@ const logout = () => {
             </div>
 
             <!-- Main Content Container with Smooth Transition -->
-            <main class="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto animate-in fade-in duration-200">
+            <main class="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto animate-in fade-in duration-200 print:p-0 print:max-w-none print:m-0">
                 <FlashMessage />
                 <slot />
             </main>

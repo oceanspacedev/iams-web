@@ -50,7 +50,7 @@ const submit = () => {
                 <span>/</span>
                 <span class="text-gray-900 font-medium">Tambah Toko / Unit</span>
             </div>
-            <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Tambah Unit Toko / Gudang Baru</h1>
+            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Tambah Unit Toko / Gudang Baru</h1>
             <p class="text-xs text-gray-500 mt-1">Daftarkan data cabang ritel, gudang logistik, atau badan usaha pemeriksaan finance</p>
         </div>
 

@@ -118,7 +118,7 @@ const deleteSop = (sop) => {
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">SOP & Surat Edaran (SE)</h1>
-                <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Master regulasi internal dan panduan operasional sebagai standar acuan audit</p>
+                <p class="text-xs text-gray-500 mt-1">Master regulasi internal dan panduan operasional sebagai standar acuan audit</p>
             </div>
 
             <div class="flex items-center gap-3">

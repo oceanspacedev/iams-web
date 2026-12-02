@@ -46,9 +46,33 @@ class SystemSettingController extends Controller
         ];
 
         return Inertia::render('Admin/Settings/Index', [
-            'stats'            => $stats,
-            'showDemoAccounts' => SystemSetting::isDemoAccountsEnabled(),
+            'stats'             => $stats,
+            'showDemoAccounts'  => SystemSetting::isDemoAccountsEnabled(),
+            'configurableMenus' => SystemSetting::configurableMenus(),
+            'hiddenMenus'       => SystemSetting::hiddenMenus(),
         ]);
+    }
+
+    /**
+     * Update which sidebar menus are hidden globally.
+     */
+    public function updateHiddenMenus(Request $request): RedirectResponse
+    {
+        $validKeys = array_column(SystemSetting::configurableMenus(), 'key');
+
+        $validated = $request->validate([
+            'hidden_menus'   => ['present', 'array'],
+            'hidden_menus.*' => ['string', 'in:' . implode(',', $validKeys)],
+        ]);
+
+        SystemSetting::setHiddenMenus($validated['hidden_menus']);
+
+        $count = count(SystemSetting::hiddenMenus());
+        $msg = $count > 0
+            ? "Pengaturan visibilitas menu disimpan ({$count} menu disembunyikan)."
+            : 'Semua menu sidebar sekarang ditampilkan.';
+
+        return back()->with('success', $msg);
     }
 
     /**

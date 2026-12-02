@@ -28,6 +28,7 @@ class AuditController extends Controller
                 'title'          => $audit->title,
                 'category'       => $audit->category?->name ?? '—',
                 'category_id'    => $audit->category_id,
+                'audit_type'     => $audit->audit_type,
                 'store'          => $audit->store->name,
                 'store_area'     => $audit->store->area,
                 'audit_date'     => $audit->audit_date->format('d M Y'),
@@ -68,6 +69,7 @@ class AuditController extends Controller
                 'title'        => $audit->title,
                 'category'     => $audit->category?->name,
                 'category_id'  => $audit->category_id,
+                'audit_type'   => $audit->audit_type,
                 'store'        => $audit->store?->only(['name', 'code', 'business_entity', 'type', 'area', 'regional']) ?? ['name' => '—', 'code' => '—'],
                 'auditor'      => $audit->auditor?->only(['id', 'name', 'email']) ?? ['id' => null, 'name' => '—', 'email' => ''],
                 'auditors'     => $audit->auditors->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email]),
@@ -88,6 +90,7 @@ class AuditController extends Controller
                 'findings'     => $audit->findings->map(fn ($f) => [
                     'id'            => $f->id,
                     'category'      => $f->category?->name ?? '—',
+                    'finding_topic' => $f->finding_topic,
                     'sop'           => $f->sop?->only(['code', 'title']),
                     'finding'       => $f->finding,
                     'loss_amount'   => $f->loss_amount,

@@ -153,7 +153,7 @@ const closeFinding = () => {
                     <span>/</span>
                     <span class="text-gray-900 font-medium tabular-nums">Finding #{{ String(finding.id).padStart(4, '0') }}</span>
                 </div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-3">
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-3">
                     Finding #{{ String(finding.id).padStart(4, '0') }}
                     <SeverityBadge :severity="finding.severity" :show-timeline="true" />
                     <StatusBadge :status="finding.status" />
@@ -189,10 +189,15 @@ const closeFinding = () => {
                         1. Temuan Audit (Finding)
                     </h2>
 
-                    <div class="grid grid-cols-2 gap-4 bg-gray-50/70 p-3 rounded border border-gray-200/60">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50/70 p-3 rounded border border-gray-200/60">
                         <div>
-                            <span class="text-gray-500 font-medium">Kategori:</span>
+                            <span class="text-gray-500 font-medium">Kategori &amp; Jenis Audit:</span>
                             <div class="font-semibold text-gray-900 mt-0.5">{{ finding.category }}</div>
+                            <div v-if="finding.audit?.audit_type" class="text-[11px] text-blue-700 font-medium mt-0.5">{{ finding.audit.audit_type }}</div>
+                        </div>
+                        <div>
+                            <span class="text-gray-500 font-medium">Kelompok Temuan:</span>
+                            <div class="font-semibold text-gray-900 mt-0.5">{{ finding.finding_topic || '—' }}</div>
                         </div>
                         <div>
                             <span class="text-gray-500 font-medium">SOP / SE Acuan:</span>
@@ -409,9 +414,18 @@ const closeFinding = () => {
                         <button
                             type="submit"
                             :disabled="severityForm.processing"
-                            class="w-full py-2 px-3 rounded bg-blue-600 text-white hover:bg-blue-700 font-semibold text-xs shadow-xs disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors"
+                            class="w-full py-2 px-3 rounded bg-blue-600 text-white hover:bg-blue-700 font-semibold text-xs shadow-xs disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                             <span>{{ severityForm.processing ? 'Menyimpan...' : 'Simpan & Kunci Severity' }}</span>
+                        </button>
+
+                        <button
+                            v-if="finding.can_close"
+                            type="button"
+                            @click="closeFinding"
+                            class="w-full py-2 px-3 rounded bg-emerald-600 text-white hover:bg-emerald-700 font-semibold text-xs shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                            <span>Tutup Temuan (Close Finding)</span>
                         </button>
                     </form>
                 </div>

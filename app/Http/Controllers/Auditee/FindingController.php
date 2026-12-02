@@ -33,14 +33,15 @@ class FindingController extends Controller
             'finding' => [
                 'id'              => $finding->id,
                 'audit'           => array_merge(
-                    $finding->audit->only(['id', 'audit_number', 'status', 'audit_date']),
+                    $finding->audit->only(['id', 'audit_number', 'audit_type', 'status', 'audit_date']),
                     ['documents_count' => $docsCount, 'has_documents' => $docsCount > 0]
                 ),
                 'has_documents'   => $hasDocs,
                 'documents_count' => $docsCount,
                 'has_action_plan' => $hasActionPlan,
                 'store'           => $finding->audit->store->only(['name', 'code']),
-                'category'        => $finding->category->name,
+                'category'        => $finding->category?->name ?? '—',
+                'finding_topic'   => $finding->finding_topic,
                 'sop'             => $finding->sop?->only(['code', 'title']),
                 'finding'         => $finding->finding,
                 'loss_amount'     => $finding->loss_amount,

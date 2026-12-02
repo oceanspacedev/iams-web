@@ -136,7 +136,7 @@ const deleteRule = (rule) => {
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Jadwal Notifikasi Audit (Notification Rules)</h1>
-                <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Kelola aturan pengingat otomatis jadwal audit (H-7, H-3, H-1, Hari H) yang dihitung berdasarkan Tanggal Audit</p>
+                <p class="text-xs text-gray-500 mt-1">Kelola aturan pengingat otomatis jadwal audit (H-7, H-3, H-1, Hari H) yang dihitung berdasarkan Tanggal Audit</p>
             </div>
 
             <div class="flex items-center gap-3">

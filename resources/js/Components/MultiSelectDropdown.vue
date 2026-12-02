@@ -14,6 +14,10 @@ const props = defineProps({
         type: String,
         default: '-- Pilih opsi --',
     },
+    max: {
+        type: Number,
+        default: null,
+    },
 });
 
 const emit = defineEmits(['update:modelValue']);
@@ -23,7 +27,11 @@ const containerRef = ref(null);
 
 const isSelected = (option) => props.modelValue.includes(option);
 
+const isDisabledOption = (option) =>
+    props.max !== null && !isSelected(option) && props.modelValue.length >= props.max;
+
 const toggleOption = (option) => {
+    if (isDisabledOption(option)) return;
     const next = isSelected(option)
         ? props.modelValue.filter((item) => item !== option)
         : [...props.modelValue, option];
@@ -115,21 +123,31 @@ onBeforeUnmount(() => {
                 <label
                     v-for="option in options"
                     :key="option"
-                    class="flex items-center gap-2.5 px-3 py-1.5 text-xs cursor-pointer select-none transition-colors"
-                    :class="isSelected(option) ? 'bg-blue-50/70 text-blue-900 font-medium' : 'text-gray-700 hover:bg-gray-50'"
+                    class="flex items-center gap-2.5 px-3 py-1.5 text-xs select-none transition-colors"
+                    :class="[
+                        isSelected(option)
+                            ? 'bg-blue-50/70 text-blue-900 font-medium cursor-pointer'
+                            : isDisabledOption(option)
+                                ? 'text-gray-400 bg-gray-50/60 cursor-not-allowed'
+                                : 'text-gray-700 hover:bg-gray-50 cursor-pointer'
+                    ]"
                 >
                     <input
                         type="checkbox"
                         :checked="isSelected(option)"
+                        :disabled="isDisabledOption(option)"
                         @change="toggleOption(option)"
-                        class="rounded border-gray-300 text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
+                        class="rounded border-gray-300 text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 disabled:opacity-40"
+                        :class="isDisabledOption(option) ? 'cursor-not-allowed' : 'cursor-pointer'"
                     />
                     <span class="truncate">{{ option }}</span>
                 </label>
             </div>
 
             <div class="flex items-center justify-between px-3 py-1.5 bg-gray-50 border-t border-gray-200 text-xs">
-                <span class="text-gray-500">{{ modelValue.length }} dipilih</span>
+                <span class="text-gray-500">
+                    {{ modelValue.length }}<template v-if="max"> / {{ max }}</template> dipilih
+                </span>
                 <div class="flex items-center gap-3">
                     <button
                         v-if="modelValue.length > 0"

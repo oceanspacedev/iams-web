@@ -70,7 +70,7 @@ const submit = () => {
                 <span>/</span>
                 <span class="text-gray-900 font-medium">{{ store.code }}</span>
             </div>
-            <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Edit Toko / Unit</h1>
+            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Edit Toko / Unit</h1>
             <p class="text-xs text-gray-500 mt-1">Perbarui data unit cabang retail, gudang, atau badan usaha finance</p>
         </div>
 

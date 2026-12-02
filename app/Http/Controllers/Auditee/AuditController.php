@@ -42,6 +42,7 @@ class AuditController extends Controller
         $this->authorize('view', $audit);
 
         $audit->load([
+            'category',
             'store',
             'auditor',
             'findings.category',
@@ -54,6 +55,8 @@ class AuditController extends Controller
             'audit' => [
                 'id'           => $audit->id,
                 'audit_number' => $audit->audit_number,
+                'category'     => $audit->category?->name,
+                'audit_type'   => $audit->audit_type,
                 'store'        => $audit->store->only(['name', 'code', 'area', 'regional']),
                 'auditor'      => $audit->auditor->only(['id', 'name', 'email']),
                 'audit_date'   => $audit->audit_date->format('d M Y'),
@@ -61,7 +64,8 @@ class AuditController extends Controller
                 'notes'        => $audit->notes,
                 'findings'     => $audit->findings->map(fn ($f) => [
                     'id'            => $f->id,
-                    'category'      => $f->category->name,
+                    'category'      => $f->category?->name ?? '—',
+                    'finding_topic' => $f->finding_topic,
                     'sop'           => $f->sop?->only(['code', 'title']),
                     'finding'       => $f->finding,
                     'loss_amount'   => $f->loss_amount,

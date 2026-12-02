@@ -241,7 +241,7 @@ const topLossStores = computed(() => {
         <!-- Header -->
         <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Laporan & Rekapitulasi Audit Retail</h1>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Laporan & Rekapitulasi Audit Retail</h1>
                 <p class="text-xs text-gray-500 mt-1">Ringkasan temuan, NBH/NBL, dan progres tindak lanjut audit.</p>
                 <div v-if="selectedCategory !== 'all'" class="mt-2 flex items-center gap-2">
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
@@ -319,7 +319,7 @@ const topLossStores = computed(() => {
                                     @click="exportDropdownOpen = false"
                                     class="block px-3.5 py-2.5 hover:bg-gray-50 transition-colors"
                                 >
-                                    <div class="font-medium text-gray-900">Rekap Temuan &amp; Status {{ selectedYear }} (.xlsx)</div>
+                                    <div class="font-medium text-gray-900">Rekap Temuan &amp; Status {{ selectedYear }}</div>
                                     <div class="text-[11px] text-gray-500 mt-0.5">Resume bulanan &amp; detail temuan per toko</div>
                                 </a>
 
@@ -328,7 +328,7 @@ const topLossStores = computed(() => {
                                     @click="exportDropdownOpen = false"
                                     class="block px-3.5 py-2.5 hover:bg-gray-50 transition-colors"
                                 >
-                                    <div class="font-medium text-gray-900">Rekapitulasi NBH &amp; NBL Toko (.xls)</div>
+                                    <div class="font-medium text-gray-900">Rekapitulasi NBH &amp; NBL Toko</div>
                                     <div class="text-[11px] text-gray-500 mt-0.5">Total audit, temuan, NBH &amp; NBL per cabang</div>
                                 </a>
 
@@ -337,7 +337,7 @@ const topLossStores = computed(() => {
                                     @click="exportDropdownOpen = false"
                                     class="block px-3.5 py-2.5 hover:bg-gray-50 transition-colors"
                                 >
-                                    <div class="font-medium text-gray-900">Ringkasan Eksekutif Audit (.xls)</div>
+                                    <div class="font-medium text-gray-900">Ringkasan Eksekutif Audit</div>
                                     <div class="text-[11px] text-gray-500 mt-0.5">Statistik severity, kategori &amp; penyelesaian</div>
                                 </a>
                             </div>
@@ -580,7 +580,7 @@ const topLossStores = computed(() => {
 
             <!-- Desktop table -->
             <div class="hidden md:block overflow-x-auto">
-                <table class="w-full table-fixed text-left">
+                <table class="w-full table-fixed text-left text-xs border-collapse">
                     <colgroup>
                         <col />
                         <col class="w-36" />
@@ -589,14 +589,14 @@ const topLossStores = computed(() => {
                         <col class="w-40" />
                         <col class="w-36" />
                     </colgroup>
-                    <thead class="bg-gray-50 text-gray-500 uppercase text-[10px] tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
-                            <th class="px-5 py-2.5 font-medium">Toko</th>
-                            <th class="px-5 py-2.5 font-medium">Area</th>
-                            <th class="px-5 py-2.5 font-medium text-right">Audit</th>
-                            <th class="px-5 py-2.5 font-medium text-right">Temuan</th>
-                            <th class="px-5 py-2.5 font-medium text-right">NBH</th>
-                            <th class="px-5 py-2.5 font-medium text-right">NBL</th>
+                            <th class="px-5 py-2.5">Toko</th>
+                            <th class="px-5 py-2.5">Area</th>
+                            <th class="px-5 py-2.5 text-right">Audit</th>
+                            <th class="px-5 py-2.5 text-right">Temuan</th>
+                            <th class="px-5 py-2.5 text-right">NBH</th>
+                            <th class="px-5 py-2.5 text-right">NBL</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">

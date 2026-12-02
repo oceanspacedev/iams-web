@@ -38,7 +38,7 @@ const submit = () => {
                 <span>/</span>
                 <span class="text-gray-900 font-medium">Tambah User</span>
             </div>
-            <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Tambah Pengguna Baru</h1>
+            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Tambah Pengguna Baru</h1>
             <p class="text-xs text-gray-500 mt-1">Daftarkan akun administrator, chief, asmen, koordinator, atau auditor</p>
         </div>
 

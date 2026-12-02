@@ -253,7 +253,7 @@ class StoreController extends Controller
             echo '<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">';
             echo '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Master Toko</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->';
             echo '<style>';
-            echo 'body { font-family: "Segoe UI", Calibri, Arial, sans-serif; font-size: 10pt; color: #1e293b; background-color: #ffffff; }';
+            echo 'body { font-family: Arial, sans-serif; font-size: 10pt; color: #1e293b; background-color: #ffffff; }';
             echo '.header-banner { background-color: #0f172a; color: #ffffff; font-size: 15pt; font-weight: bold; text-align: center; vertical-align: middle; height: 42px; border: 1px solid #0f172a; }';
             echo '.sub-banner { background-color: #1e293b; color: #94a3b8; font-size: 9pt; text-align: center; vertical-align: middle; height: 26px; border: 1px solid #1e293b; }';
             echo '.kpi-title { background-color: #f1f5f9; color: #475569; font-size: 8.5pt; font-weight: bold; text-align: center; border: 1px solid #cbd5e1; height: 20px; }';
@@ -263,7 +263,7 @@ class StoreController extends Controller
             echo '.kpi-val-blue { background-color: #eff6ff; color: #1d4ed8; font-size: 12pt; font-weight: bold; text-align: center; border: 1px solid #bfdbfe; height: 28px; }';
             echo 'th { background-color: #1e3a8a; color: #ffffff; font-weight: bold; text-align: center; border: 1px solid #1e3a8a; padding: 10px 8px; font-size: 10pt; vertical-align: middle; height: 32px; }';
             echo 'td { border: 1px solid #cbd5e1; padding: 6px 8px; font-size: 9.5pt; vertical-align: middle; }';
-            echo '.code-cell { mso-number-format:"\@"; font-family: Consolas, "Courier New", monospace; font-weight: bold; text-align: center; background-color: #f1f5f9; color: #0f172a; }';
+            echo '.code-cell { mso-number-format:"\@"; font-family: Arial, sans-serif; font-weight: bold; text-align: center; background-color: #f1f5f9; color: #0f172a; }';
             echo '.text-cell { mso-number-format:"\@"; }';
             echo '.center { text-align: center; }';
             echo '.right { text-align: right; }';

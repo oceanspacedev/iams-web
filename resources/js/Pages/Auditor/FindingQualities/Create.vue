@@ -102,7 +102,7 @@ const submit = () => {
                 <span>/</span>
                 <span class="text-gray-900 font-medium">Buat Laporan Baru</span>
             </div>
-            <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Formulir Laporan Finding Quality</h1>
+            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Formulir Laporan Finding Quality</h1>
             <p class="text-xs text-gray-500 mt-1">
                 Pilih kriteria temuan berkualitas tinggi untuk dilaporkan ke manajemen (dapat memilih 1 hingga 4 kategori sekaligus)
             </p>

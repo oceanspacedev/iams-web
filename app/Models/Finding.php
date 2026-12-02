@@ -15,6 +15,7 @@ class Finding extends Model
     protected $fillable = [
         'audit_id',
         'category_id',
+        'finding_topic',
         'sop_id',
         'finding',
         'loss_amount',

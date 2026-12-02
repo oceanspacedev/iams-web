@@ -132,7 +132,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Daftar Seluruh Temuan Audit (Findings)</h1>
-                <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1">Monitoring dan pengawasan temuan audit dari seluruh unit cabang toko retail ({{ filteredFindings.length }} Temuan terdaftar)</p>
+                <p class="text-xs text-gray-500 mt-1">Monitoring dan pengawasan temuan audit dari seluruh unit cabang toko retail ({{ filteredFindings.length }} Temuan terdaftar)</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <a
@@ -140,7 +140,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     class="inline-flex h-8 items-center justify-center rounded bg-blue-600 px-3.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-blue-700 whitespace-nowrap"
                     title="Unduh file Excel rekap temuan sesuai pilihan toko dan bulan"
                 >
-                    Download Rekap Temuan (.xlsx)
+                    Download Rekap Temuan
                 </a>
             </div>
         </div>

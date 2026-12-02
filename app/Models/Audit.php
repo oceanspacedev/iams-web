@@ -18,6 +18,7 @@ class Audit extends Model
         'title',
         'store_id',
         'category_id',
+        'audit_type',
         'location',
         'auditor_id',
         'audit_date',

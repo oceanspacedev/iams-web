@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 
@@ -12,9 +12,72 @@ const props = defineProps({
         type: Boolean,
         default: true,
     },
+    configurableMenus: {
+        type: Array,
+        default: () => [],
+    },
+    hiddenMenus: {
+        type: Array,
+        default: () => [],
+    },
 });
 
 const isTogglingDemo = ref(false);
+const isSavingMenus = ref(false);
+const localHiddenMenus = ref([...(props.hiddenMenus || [])]);
+
+watch(
+    () => props.hiddenMenus,
+    (val) => {
+        localHiddenMenus.value = [...(val || [])];
+    }
+);
+
+const groupedMenus = computed(() => {
+    const groups = {};
+    for (const item of props.configurableMenus || []) {
+        if (!groups[item.group]) groups[item.group] = [];
+        groups[item.group].push(item);
+    }
+    return Object.entries(groups);
+});
+
+const isMenuVisible = (key) => !localHiddenMenus.value.includes(key);
+
+const toggleMenuVisibility = (key) => {
+    const next = localHiddenMenus.value.includes(key)
+        ? localHiddenMenus.value.filter((k) => k !== key)
+        : [...localHiddenMenus.value, key];
+
+    localHiddenMenus.value = next;
+    isSavingMenus.value = true;
+
+    router.post(
+        route('admin.settings.hidden-menus.update'),
+        { hidden_menus: next },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isSavingMenus.value = false;
+            },
+        }
+    );
+};
+
+const showAllMenus = () => {
+    localHiddenMenus.value = [];
+    isSavingMenus.value = true;
+    router.post(
+        route('admin.settings.hidden-menus.update'),
+        { hidden_menus: [] },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isSavingMenus.value = false;
+            },
+        }
+    );
+};
 
 const toggleDemoAccounts = () => {
     isTogglingDemo.value = true;
@@ -84,7 +147,7 @@ const confirmFactoryReset = () => {
         <!-- Header Standar -->
         <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Pengaturan Sistem</h1>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Pengaturan Sistem</h1>
                 <p class="text-xs text-gray-500 mt-1">Kelola akun demo login dan pemeliharaan data sistem</p>
             </div>
         </div>
@@ -120,6 +183,76 @@ const confirmFactoryReset = () => {
                                 :class="showDemoAccounts ? 'translate-x-5' : 'translate-x-0'"
                             />
                         </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Visibilitas Menu Sidebar (Hide/Show Menu dalam Pengembangan) -->
+            <div class="bg-white rounded-lg border border-gray-200 shadow-2xs overflow-hidden">
+                <div class="p-5 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900">Visibilitas Menu Sidebar</h2>
+                        <p class="text-xs text-gray-500 mt-1">
+                            Sembunyikan menu yang masih dalam proses pengembangan agar tidak tampil di sidebar seluruh pengguna.
+                        </p>
+                    </div>
+
+                    <div class="flex items-center gap-3 shrink-0">
+                        <span class="text-xs text-gray-500">
+                            {{ localHiddenMenus.length }} disembunyikan
+                        </span>
+                        <button
+                            v-if="localHiddenMenus.length > 0"
+                            type="button"
+                            :disabled="isSavingMenus"
+                            @click="showAllMenus"
+                            class="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+                        >
+                            Tampilkan Semua
+                        </button>
+                    </div>
+                </div>
+
+                <div class="p-5 space-y-5">
+                    <div v-for="[groupName, items] in groupedMenus" :key="groupName" class="space-y-2">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                            {{ groupName }}
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                            <div
+                                v-for="menu in items"
+                                :key="menu.key"
+                                class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border transition-colors"
+                                :class="isMenuVisible(menu.key) ? 'border-gray-200 bg-white' : 'border-gray-200 bg-gray-50/80'"
+                            >
+                                <div class="min-w-0">
+                                    <div class="text-xs font-medium text-gray-900 truncate">{{ menu.label }}</div>
+                                    <div class="text-[11px] text-gray-500 truncate">{{ menu.description }}</div>
+                                </div>
+
+                                <div class="flex items-center gap-2.5 shrink-0">
+                                    <span
+                                        class="text-[11px] font-medium"
+                                        :class="isMenuVisible(menu.key) ? 'text-gray-700' : 'text-gray-400'"
+                                    >
+                                        {{ isMenuVisible(menu.key) ? 'Tampil' : 'Disembunyikan' }}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        :disabled="isSavingMenus"
+                                        @click="toggleMenuVisibility(menu.key)"
+                                        class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out disabled:opacity-50"
+                                        :class="isMenuVisible(menu.key) ? 'bg-gray-900' : 'bg-gray-300'"
+                                        :aria-label="`Toggle visibilitas ${menu.label}`"
+                                    >
+                                        <span
+                                            class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out"
+                                            :class="isMenuVisible(menu.key) ? 'translate-x-4' : 'translate-x-0'"
+                                        />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

@@ -12,17 +12,52 @@ class AuditCategory extends Model
     protected $fillable = [
         'name',
         'description',
+        'audit_types',
+        'finding_topics',
         'is_active',
     ];
 
     protected $casts = [
-        'is_active' => 'boolean',
+        'audit_types'    => 'array',
+        'finding_topics' => 'array',
+        'is_active'      => 'boolean',
     ];
 
     // Relationships
     public function findings(): HasMany
     {
         return $this->hasMany(Finding::class, 'category_id');
+    }
+
+    public function masterAuditTypes(): HasMany
+    {
+        return $this->hasMany(AuditType::class, 'audit_category_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    public function masterFindingTopics(): HasMany
+    {
+        return $this->hasMany(FindingTopic::class, 'audit_category_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    public function syncMasterJson(): void
+    {
+        $this->audit_types = $this->masterAuditTypes()
+            ->where('is_active', true)
+            ->pluck('name')
+            ->values()
+            ->all();
+
+        $this->finding_topics = $this->masterFindingTopics()
+            ->where('is_active', true)
+            ->pluck('name')
+            ->values()
+            ->all();
+
+        $this->saveQuietly();
     }
 
     // Scopes

@@ -20,8 +20,8 @@ class FindingController extends Controller
         $this->authorize('view', $audit);
 
         return Inertia::render('Auditor/Findings/Create', [
-            'audit'      => $audit->load(['store', 'category'])->only(['id', 'audit_number', 'store', 'category', 'category_id']),
-            'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'audit'      => $audit->load(['store', 'category'])->only(['id', 'audit_number', 'audit_type', 'store', 'category', 'category_id']),
+            'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
             'sops'       => Sop::active()->orderBy('code')->get(['id', 'code', 'title']),
         ]);
     }
@@ -33,6 +33,7 @@ class FindingController extends Controller
 
         $validated = $request->validate([
             'category_id'     => 'required|exists:audit_categories,id',
+            'finding_topic'   => 'nullable|string|max:150',
             'sop_id'          => 'nullable|exists:sops,id',
             'finding'         => 'required|string',
             'loss_amount'     => 'nullable|numeric|min:0',
@@ -41,6 +42,10 @@ class FindingController extends Controller
             'recommendation'  => 'required|string',
             'severity'        => 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS',
         ]);
+
+        $validated['finding_topic'] = filled($validated['finding_topic'] ?? null)
+            ? trim($validated['finding_topic'])
+            : null;
 
         $finding = $audit->findings()->create([
             ...$validated,
@@ -102,6 +107,7 @@ class FindingController extends Controller
                 'audit'                => [
                     'id'              => $finding->audit->id,
                     'audit_number'    => $finding->audit->audit_number,
+                    'audit_type'      => $finding->audit->audit_type,
                     'status'          => $finding->audit->status,
                     'documents_count' => $docsCount,
                     'has_documents'   => $docsCount > 0,
@@ -110,7 +116,8 @@ class FindingController extends Controller
                 'documents_count'      => $docsCount,
                 'has_action_plan'      => $hasActionPlan,
                 'store'                => $finding->audit->store->only(['name', 'code']),
-                'category'             => $finding->category->name,
+                'category'             => $finding->category?->name ?? '—',
+                'finding_topic'        => $finding->finding_topic,
                 'sop'                  => $finding->sop?->only(['code', 'title']),
                 'finding'              => $finding->finding,
                 'loss_amount'          => $finding->loss_amount,
@@ -146,8 +153,8 @@ class FindingController extends Controller
         $this->authorize('update', $finding);
 
         return Inertia::render('Auditor/Findings/Edit', [
-            'finding'    => $finding->load(['audit.store', 'category', 'sop']),
-            'categories' => AuditCategory::active()->get(['id', 'name']),
+            'finding'    => $finding->load(['audit.store', 'audit.category', 'category', 'sop']),
+            'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
             'sops'       => Sop::active()->get(['id', 'code', 'title']),
         ]);
     }
@@ -158,6 +165,7 @@ class FindingController extends Controller
 
         $rules = [
             'category_id'     => 'required|exists:audit_categories,id',
+            'finding_topic'   => 'nullable|string|max:150',
             'sop_id'          => 'nullable|exists:sops,id',
             'finding'         => 'required|string',
             'loss_amount'     => 'nullable|numeric|min:0',
@@ -172,6 +180,9 @@ class FindingController extends Controller
         }
 
         $validated = $request->validate($rules);
+        $validated['finding_topic'] = filled($validated['finding_topic'] ?? null)
+            ? trim($validated['finding_topic'])
+            : null;
 
         // Prevent modifying severity if locked
         if ($finding->is_severity_locked) {

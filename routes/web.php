@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\ActionPlanController as AdminActionPlanController;
 use App\Http\Controllers\Admin\AuditCategoryController as AdminAuditCategoryController;
 use App\Http\Controllers\Admin\AuditController as AdminAuditController;
+use App\Http\Controllers\Admin\AuditMasterController as AdminAuditMasterController;
+use App\Http\Controllers\Admin\ChecklistMasterController as AdminChecklistMasterController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\FindingController as AdminFindingController;
 use App\Http\Controllers\Admin\NotificationRuleController as AdminNotificationRuleController;
@@ -24,6 +26,11 @@ use App\Http\Controllers\Coordinator\DashboardController as CoordinatorDashboard
 use App\Http\Controllers\Coordinator\FindingController as CoordinatorFindingController;
 use App\Http\Controllers\Coordinator\ReportController as CoordinatorReportController;
 use App\Http\Controllers\Coordinator\StoreController as CoordinatorStoreController;
+use App\Http\Controllers\AuditChecklistController;
+use App\Http\Controllers\BapController;
+use App\Http\Controllers\BapNumberController;
+use App\Http\Controllers\EmptyMenuPageController;
+use App\Http\Controllers\LhpController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\StoreMasterController;
 use Illuminate\Support\Facades\Route;
@@ -52,6 +59,7 @@ Route::get('/admin', fn () => redirect()->route('admin.dashboard'));
 Route::middleware(['auth', 'role:admin|chief'])->prefix('admin')->name('admin.')->group(function () {
     // Dashboard
     Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/export', [AdminDashboardController::class, 'export'])->name('dashboard.export');
 
     // Users
     Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
@@ -139,10 +147,41 @@ Route::middleware(['auth', 'role:admin|chief'])->prefix('admin')->name('admin.')
     Route::get('/reports/export-stores', [AdminReportController::class, 'exportStores'])->name('reports.export-stores');
     Route::get('/reports/export-summary', [AdminReportController::class, 'exportSummary'])->name('reports.export-summary');
 
-    // System Settings & Maintenance (Admin only)
+    // System Settings, Audit Masters & Maintenance (Admin only)
     Route::middleware('role:admin')->group(function () {
+        // Master Jenis Audit & Kelompok Temuan
+        Route::get('/audit-masters', [AdminAuditMasterController::class, 'index'])->name('audit-masters.index');
+        Route::post('/audit-masters/audit-types', [AdminAuditMasterController::class, 'storeAuditType'])->name('audit-masters.audit-types.store');
+        Route::put('/audit-masters/audit-types/{auditType}', [AdminAuditMasterController::class, 'updateAuditType'])->name('audit-masters.audit-types.update');
+        Route::patch('/audit-masters/audit-types/{auditType}/toggle-active', [AdminAuditMasterController::class, 'toggleAuditType'])->name('audit-masters.audit-types.toggle-active');
+        Route::delete('/audit-masters/audit-types/{auditType}', [AdminAuditMasterController::class, 'destroyAuditType'])->name('audit-masters.audit-types.destroy');
+
+        Route::post('/audit-masters/finding-topics', [AdminAuditMasterController::class, 'storeFindingTopic'])->name('audit-masters.finding-topics.store');
+        Route::put('/audit-masters/finding-topics/{findingTopic}', [AdminAuditMasterController::class, 'updateFindingTopic'])->name('audit-masters.finding-topics.update');
+        Route::patch('/audit-masters/finding-topics/{findingTopic}/move', [AdminAuditMasterController::class, 'moveFindingTopic'])->name('audit-masters.finding-topics.move');
+        Route::patch('/audit-masters/finding-topics/{findingTopic}/toggle-active', [AdminAuditMasterController::class, 'toggleFindingTopic'])->name('audit-masters.finding-topics.toggle-active');
+        Route::delete('/audit-masters/finding-topics/{findingTopic}', [AdminAuditMasterController::class, 'destroyFindingTopic'])->name('audit-masters.finding-topics.destroy');
+
+        // Master Form Ceklis Audit
+        Route::get('/checklist-masters', [AdminChecklistMasterController::class, 'index'])->name('checklist-masters.index');
+        Route::post('/checklist-masters/templates', [AdminChecklistMasterController::class, 'storeTemplate'])->name('checklist-masters.templates.store');
+        Route::put('/checklist-masters/templates/{template}', [AdminChecklistMasterController::class, 'updateTemplate'])->name('checklist-masters.templates.update');
+        Route::patch('/checklist-masters/templates/{template}/toggle-active', [AdminChecklistMasterController::class, 'toggleTemplate'])->name('checklist-masters.templates.toggle-active');
+        Route::delete('/checklist-masters/templates/{template}', [AdminChecklistMasterController::class, 'destroyTemplate'])->name('checklist-masters.templates.destroy');
+
+        Route::post('/checklist-masters/templates/{template}/sections', [AdminChecklistMasterController::class, 'storeSection'])->name('checklist-masters.sections.store');
+        Route::put('/checklist-masters/sections/{section}', [AdminChecklistMasterController::class, 'updateSection'])->name('checklist-masters.sections.update');
+        Route::patch('/checklist-masters/sections/{section}/move', [AdminChecklistMasterController::class, 'moveSection'])->name('checklist-masters.sections.move');
+        Route::delete('/checklist-masters/sections/{section}', [AdminChecklistMasterController::class, 'destroySection'])->name('checklist-masters.sections.destroy');
+
+        Route::post('/checklist-masters/sections/{section}/items', [AdminChecklistMasterController::class, 'storeItem'])->name('checklist-masters.items.store');
+        Route::put('/checklist-masters/items/{item}', [AdminChecklistMasterController::class, 'updateItem'])->name('checklist-masters.items.update');
+        Route::patch('/checklist-masters/items/{item}/move', [AdminChecklistMasterController::class, 'moveItem'])->name('checklist-masters.items.move');
+        Route::delete('/checklist-masters/items/{item}', [AdminChecklistMasterController::class, 'destroyItem'])->name('checklist-masters.items.destroy');
+
         Route::get('/settings', [SystemSettingController::class, 'index'])->name('settings.index');
         Route::post('/settings/toggle-demo-accounts', [SystemSettingController::class, 'toggleDemoAccounts'])->name('settings.toggle-demo-accounts');
+        Route::post('/settings/hidden-menus', [SystemSettingController::class, 'updateHiddenMenus'])->name('settings.hidden-menus.update');
         Route::post('/settings/reset-transactional', [SystemSettingController::class, 'resetTransactional'])->name('settings.reset-transactional');
         Route::post('/settings/factory-reset', [SystemSettingController::class, 'factoryReset'])->name('settings.factory-reset');
     });
@@ -154,6 +193,7 @@ Route::middleware(['auth', 'role:admin|chief'])->prefix('admin')->name('admin.')
 Route::middleware(['auth', 'role:coordinator|asmen|chief|admin'])->prefix('coordinator')->name('coordinator.')->group(function () {
     // Dashboard
     Route::get('/dashboard', [CoordinatorDashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/export', [CoordinatorDashboardController::class, 'export'])->name('dashboard.export');
 
     // Stores & CSA Import (Koordinator)
     Route::get('/stores', [CoordinatorStoreController::class, 'index'])->name('stores.index');
@@ -264,6 +304,40 @@ Route::middleware(['auth', 'role:auditor'])->prefix('auditor')->name('auditor.')
     Route::get('/verification', [EvidenceVerificationController::class, 'index'])->name('verification.index');
     Route::patch('/evidences/{evidence}/approve', [EvidenceVerificationController::class, 'approve'])->name('evidences.approve');
     Route::patch('/evidences/{evidence}/reject', [EvidenceVerificationController::class, 'reject'])->name('evidences.reject');
+});
+
+// ==========================================
+// SHARED AUDIT MODULE PAGES (ADMIN, COORDINATOR, AUDITOR)
+// ==========================================
+Route::middleware(['auth', 'role:admin|chief|coordinator|asmen|auditor'])->group(function () {
+    Route::get('/lhp', [LhpController::class, 'index'])->name('lhp.index');
+    Route::get('/lhp/export-excel', [LhpController::class, 'exportExcel'])->name('lhp.export-excel');
+    Route::get('/lhp/export-pdf', [LhpController::class, 'exportPdf'])->name('lhp.export-pdf');
+
+    Route::get('/bap', [BapController::class, 'index'])->name('bap.index');
+    Route::get('/bap/create', [BapController::class, 'create'])->name('bap.create');
+    Route::post('/bap', [BapController::class, 'store'])->name('bap.store');
+    Route::get('/bap/{bap}', [BapController::class, 'show'])->name('bap.show');
+    Route::get('/bap/{bap}/edit', [BapController::class, 'edit'])->name('bap.edit');
+    Route::put('/bap/{bap}', [BapController::class, 'update'])->name('bap.update');
+    Route::delete('/bap/{bap}', [BapController::class, 'destroy'])->name('bap.destroy');
+    Route::get('/bap/{bap}/export-pdf', [BapController::class, 'exportPdf'])->name('bap.export-pdf');
+
+    Route::get('/nomor-bap-audit', [BapNumberController::class, 'index'])->name('bap-numbers.index');
+    Route::get('/nomor-bap-audit/export-excel', [BapNumberController::class, 'exportExcel'])->name('bap-numbers.export-excel');
+    Route::post('/nomor-bap-audit', [BapNumberController::class, 'store'])->name('bap-numbers.store');
+    Route::put('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'update'])->name('bap-numbers.update');
+    Route::delete('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'destroy'])->name('bap-numbers.destroy');
+
+    Route::get('/form-ceklis-audit', [AuditChecklistController::class, 'index'])->name('audit-checklists.index');
+    Route::get('/form-ceklis-audit/create', [AuditChecklistController::class, 'create'])->name('audit-checklists.create');
+    Route::post('/form-ceklis-audit', [AuditChecklistController::class, 'store'])->name('audit-checklists.store');
+    Route::get('/form-ceklis-audit/{auditChecklist}', [AuditChecklistController::class, 'show'])->name('audit-checklists.show');
+    Route::get('/form-ceklis-audit/{auditChecklist}/edit', [AuditChecklistController::class, 'edit'])->name('audit-checklists.edit');
+    Route::put('/form-ceklis-audit/{auditChecklist}', [AuditChecklistController::class, 'update'])->name('audit-checklists.update');
+    Route::delete('/form-ceklis-audit/{auditChecklist}', [AuditChecklistController::class, 'destroy'])->name('audit-checklists.destroy');
+    Route::get('/form-ceklis-audit/{auditChecklist}/export-excel', [AuditChecklistController::class, 'exportExcel'])->name('audit-checklists.export-excel');
+    Route::get('/form-ceklis-audit/{auditChecklist}/export-pdf', [AuditChecklistController::class, 'exportPdf'])->name('audit-checklists.export-pdf');
 });
 
 require __DIR__ . '/auth.php';

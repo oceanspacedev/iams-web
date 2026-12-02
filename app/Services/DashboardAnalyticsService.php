@@ -1,0 +1,366 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Audit;
+use App\Models\AuditCategory;
+use App\Models\Finding;
+use App\Models\Store;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+
+class DashboardAnalyticsService
+{
+    public const UNSET_ENTITY = '__UNSET__';
+
+    /**
+     * Parse and sanitize dashboard filter inputs from the HTTP request.
+     *
+     * @return array{period: ?string, category_id: ?int, business_entity: ?string, status: ?string}
+     */
+    public function parseFilters(Request $request): array
+    {
+        $period = trim((string) $request->query('period', ''));
+        if (!preg_match('/^\d{4}-\d{2}$/', $period)) {
+            $period = null;
+        }
+
+        $categoryRaw = $request->query('category_id');
+        $categoryId = (is_numeric($categoryRaw) && (int) $categoryRaw > 0) ? (int) $categoryRaw : null;
+
+        $entity = trim((string) $request->query('business_entity', ''));
+        $businessEntity = $entity !== '' ? $entity : null;
+
+        $allowedStatuses = [
+            Finding::STATUS_OPEN,
+            Finding::STATUS_IN_PROGRESS,
+            Finding::STATUS_WAITING_VERIFICATION,
+            Finding::STATUS_VERIFIED,
+            Finding::STATUS_CLOSED,
+            'OVERDUE',
+            'UNCLOSED',
+        ];
+        $statusRaw = strtoupper(trim((string) $request->query('status', '')));
+        $status = in_array($statusRaw, $allowedStatuses, true) ? $statusRaw : null;
+
+        return [
+            'period'          => $period,
+            'category_id'     => $categoryId,
+            'business_entity' => $businessEntity,
+            'status'          => $status,
+        ];
+    }
+
+    /**
+     * Build the base Finding query matching period, category, business entity, and status filters.
+     *
+     * @param  array{period: ?string, category_id: ?int, business_entity: ?string, status: ?string}  $filters
+     */
+    public function findingQuery(array $filters, bool $applyStatus = true): Builder
+    {
+        $query = Finding::query();
+
+        if ($filters['period']) {
+            $start = Carbon::createFromFormat('Y-m-d', $filters['period'] . '-01')->startOfDay();
+            $end = $start->copy()->endOfMonth();
+            $query->whereHas('audit', fn ($q) => $q->whereBetween('audit_date', [$start->toDateString(), $end->toDateString()]));
+        }
+
+        if ($filters['category_id']) {
+            $catId = $filters['category_id'];
+            $query->where(function ($sub) use ($catId) {
+                $sub->where('findings.category_id', $catId)
+                    ->orWhereHas('audit', fn ($aq) => $aq->where('category_id', $catId));
+            });
+        }
+
+        if ($filters['business_entity']) {
+            $entity = $filters['business_entity'];
+            $query->whereHas('audit.store', function ($sq) use ($entity) {
+                if ($entity === self::UNSET_ENTITY) {
+                    $sq->whereNull('business_entity')->orWhere('business_entity', '');
+                } else {
+                    $sq->where(function ($eq) use ($entity) {
+                        $eq->where('business_entity', $entity)
+                            ->orWhere('business_entity', 'like', $entity . ',%')
+                            ->orWhere('business_entity', 'like', '%, ' . $entity)
+                            ->orWhere('business_entity', 'like', '%,' . $entity)
+                            ->orWhere('business_entity', 'like', '%, ' . $entity . ',%')
+                            ->orWhere('business_entity', 'like', '%,' . $entity . ',%');
+                    });
+                }
+            });
+        }
+
+        if ($applyStatus && $filters['status']) {
+            if ($filters['status'] === 'OVERDUE') {
+                $query->overdue();
+            } elseif ($filters['status'] === 'UNCLOSED') {
+                $query->where('findings.status', '!=', Finding::STATUS_CLOSED);
+            } else {
+                $query->where('findings.status', $filters['status']);
+            }
+        }
+
+        return $query;
+    }
+
+    /**
+     * Build the filtered Audit query matching period, category, and business entity.
+     *
+     * @param  array{period: ?string, category_id: ?int, business_entity: ?string, status: ?string}  $filters
+     */
+    public function auditQuery(array $filters): Builder
+    {
+        $query = Audit::query();
+
+        if ($filters['period']) {
+            $start = Carbon::createFromFormat('Y-m-d', $filters['period'] . '-01')->startOfDay();
+            $end = $start->copy()->endOfMonth();
+            $query->whereBetween('audit_date', [$start->toDateString(), $end->toDateString()]);
+        }
+
+        if ($filters['category_id']) {
+            $query->where('category_id', $filters['category_id']);
+        }
+
+        if ($filters['business_entity']) {
+            $entity = $filters['business_entity'];
+            $query->whereHas('store', function ($sq) use ($entity) {
+                if ($entity === self::UNSET_ENTITY) {
+                    $sq->whereNull('business_entity')->orWhere('business_entity', '');
+                } else {
+                    $sq->where(function ($eq) use ($entity) {
+                        $eq->where('business_entity', $entity)
+                            ->orWhere('business_entity', 'like', $entity . ',%')
+                            ->orWhere('business_entity', 'like', '%, ' . $entity)
+                            ->orWhere('business_entity', 'like', '%,' . $entity)
+                            ->orWhere('business_entity', 'like', '%, ' . $entity . ',%')
+                            ->orWhere('business_entity', 'like', '%,' . $entity . ',%');
+                    });
+                }
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * Build the full props payload for Admin and Coordinator executive dashboards.
+     */
+    public function dashboardPayload(Request $request): array
+    {
+        $filters = $this->parseFilters($request);
+
+        $auditBase = $this->auditQuery($filters);
+        $totalAudits = (clone $auditBase)->count();
+        $activeAudits = (clone $auditBase)->whereIn('status', ['PLANNED', 'IN_PROGRESS'])->count();
+
+        $findingBase = $this->findingQuery($filters, true);
+        $totalFindings = (clone $findingBase)->count();
+        $openFindings = (clone $findingBase)->where('findings.status', Finding::STATUS_OPEN)->count();
+        $inProgressFindings = (clone $findingBase)->where('findings.status', Finding::STATUS_IN_PROGRESS)->count();
+        $waitingVerification = (clone $findingBase)->where('findings.status', Finding::STATUS_WAITING_VERIFICATION)->count();
+        $verifiedFindings = (clone $findingBase)->where('findings.status', Finding::STATUS_VERIFIED)->count();
+        $closedFindings = (clone $findingBase)->where('findings.status', Finding::STATUS_CLOSED)->count();
+        $closedOnTime = (clone $findingBase)->closedOnTime()->count();
+        $closedOverdue = (clone $findingBase)->closedOverdue()->count();
+        $overdueFindings = (clone $findingBase)->overdue()->count();
+        $totalLossAmount = (float) ((clone $findingBase)->sum('loss_amount') ?? 0);
+        $totalSurplusAmount = (float) ((clone $findingBase)->sum('surplus_amount') ?? 0);
+        $closingRate = $totalFindings > 0 ? (int) round(($closedFindings / $totalFindings) * 100) : 0;
+
+        // Fetch filtered findings once for entity chart & follow-up list
+        $allFiltered = (clone $findingBase)
+            ->with(['audit.store', 'audit.category', 'category', 'actionPlan'])
+            ->orderByDesc('created_at')
+            ->get();
+
+        $today = now()->startOfDay();
+
+        // Group by Business Entity for the vertical bar diagram
+        // Note: When a specific business_entity is selected, keep other entities visible for easy switching
+        $entitySourceFindings = $filters['business_entity']
+            ? $this->findingQuery([...$filters, 'business_entity' => null], true)
+                ->with(['audit.store', 'actionPlan'])
+                ->get()
+            : $allFiltered;
+
+        $byEntity = $entitySourceFindings
+            ->groupBy(function (Finding $f) {
+                $entity = trim((string) ($f->audit?->store?->business_entity ?? ''));
+                return $entity !== '' ? $entity : 'Belum Diisi';
+            })
+            ->map(function ($items, string $entityName) use ($today) {
+                $open = 0;
+                $progress = 0;
+                $closed = 0;
+                $overdue = 0;
+
+                foreach ($items as $f) {
+                    if ($f->status === Finding::STATUS_CLOSED) {
+                        $closed++;
+                    } elseif ($f->status === Finding::STATUS_OPEN) {
+                        $open++;
+                    } else {
+                        $progress++;
+                    }
+
+                    if ($this->isFindingOverdue($f, $today)) {
+                        $overdue++;
+                    }
+                }
+
+                return [
+                    'name'     => $entityName,
+                    'value'    => $entityName === 'Belum Diisi' ? self::UNSET_ENTITY : $entityName,
+                    'total'    => $items->count(),
+                    'open'     => $open,
+                    'progress' => $progress,
+                    'closed'   => $closed,
+                    'overdue'  => $overdue,
+                ];
+            })
+            ->sortBy([['total', 'desc'], ['name', 'asc']])
+            ->values()
+            ->all();
+
+        // Findings list: when no status filter is chosen, prioritize actionable (non-closed) findings;
+        // when a status filter IS chosen (e.g. OPEN, CLOSED, OVERDUE), show those exact findings.
+        $listSource = $filters['status']
+            ? $allFiltered
+            : $allFiltered->filter(fn (Finding $f) => $f->status !== Finding::STATUS_CLOSED);
+
+        $followUpFindings = $listSource
+            ->map(function (Finding $f) use ($today) {
+                $deadline = $f->actionPlan?->deadline ? Carbon::parse($f->actionPlan->deadline)->startOfDay() : null;
+                $daysRemaining = $deadline ? (int) $today->diffInDays($deadline, false) : null;
+                $isOverdue = $this->isFindingOverdue($f, $today);
+                $entity = trim((string) ($f->audit?->store?->business_entity ?? ''));
+
+                return [
+                    'id'              => $f->id,
+                    'audit_id'        => $f->audit_id,
+                    'audit_number'    => $f->audit?->audit_number ?? '—',
+                    'audit_date'      => $f->audit?->audit_date?->format('d M Y') ?? '—',
+                    'store_name'      => $f->audit?->store?->name ?? '—',
+                    'business_entity' => $entity !== '' ? $entity : 'Belum Diisi',
+                    'category_name'   => $f->category?->name ?? $f->audit?->category?->name ?? '—',
+                    'finding'         => Str::limit($f->finding, 120),
+                    'severity'        => $f->severity,
+                    'status'          => $f->status,
+                    'deadline'        => $deadline?->format('d M Y'),
+                    'days_remaining'  => $daysRemaining,
+                    'is_overdue'      => $isOverdue,
+                    'loss_amount'     => (float) ($f->loss_amount ?? 0),
+                    'surplus_amount'  => (float) ($f->surplus_amount ?? 0),
+                ];
+            })
+            ->sortBy([
+                ['is_overdue', 'desc'],
+                fn ($a, $b) => ($a['days_remaining'] ?? 99999) <=> ($b['days_remaining'] ?? 99999),
+            ])
+            ->values()
+            ->all();
+
+        // Recent audits matching period/category/entity
+        $recentAudits = (clone $auditBase)
+            ->with(['store', 'auditor', 'category'])
+            ->withCount('findings')
+            ->orderByDesc('audit_date')
+            ->limit(5)
+            ->get()
+            ->map(fn ($audit) => [
+                'id'              => $audit->id,
+                'audit_number'    => $audit->audit_number,
+                'store'           => $audit->store?->name ?? '—',
+                'business_entity' => $audit->store?->business_entity ?: '—',
+                'category'        => $audit->category?->name ?? '—',
+                'auditor'         => $audit->auditor?->name ?? '—',
+                'audit_date'      => $audit->audit_date?->format('d M Y') ?? '—',
+                'status'          => $audit->status,
+                'findings_count'  => $audit->findings_count,
+            ])
+            ->all();
+
+        // Filter dropdown options (split comma-separated multi-select entities cleanly)
+        $rawEntities = Store::query()
+            ->whereNotNull('business_entity')
+            ->where('business_entity', '!=', '')
+            ->pluck('business_entity');
+
+        $entities = $rawEntities
+            ->flatMap(fn ($raw) => array_filter(array_map('trim', explode(',', (string) $raw))))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $hasUnsetEntity = Store::query()
+            ->where(fn ($q) => $q->whereNull('business_entity')->orWhere('business_entity', ''))
+            ->whereHas('audits.findings')
+            ->exists();
+
+        if ($hasUnsetEntity) {
+            $entities[] = ['value' => self::UNSET_ENTITY, 'label' => 'Belum Diisi'];
+        }
+
+        $entityOptions = collect($entities)->map(function ($item) {
+            if (is_array($item)) {
+                return $item;
+            }
+            return ['value' => $item, 'label' => $item];
+        })->all();
+
+        return [
+            'filters' => [
+                'period'          => $filters['period'] ?? '',
+                'category_id'     => $filters['category_id'] ? (string) $filters['category_id'] : '',
+                'business_entity' => $filters['business_entity'] ?? '',
+                'status'          => $filters['status'] ?? '',
+            ],
+            'filter_options' => [
+                'periods'    => FindingRecapExcelService::availablePeriods(),
+                'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+                'entities'   => $entityOptions,
+            ],
+            'stats' => [
+                'total_audits'         => $totalAudits,
+                'active_audits'        => $activeAudits,
+                'total_findings'       => $totalFindings,
+                'open_findings'        => $openFindings,
+                'in_progress_findings' => $inProgressFindings,
+                'waiting_verification' => $waitingVerification,
+                'verified_findings'    => $verifiedFindings,
+                'closed_findings'      => $closedFindings,
+                'closed_on_time'       => $closedOnTime,
+                'closed_overdue'       => $closedOverdue,
+                'overdue_findings'     => $overdueFindings,
+                'closing_rate'         => $closingRate,
+                'total_loss_amount'    => $totalLossAmount,
+                'total_surplus_amount' => $totalSurplusAmount,
+            ],
+            'by_entity'          => $byEntity,
+            'follow_up_findings' => $followUpFindings,
+            'recent_audits'      => $recentAudits,
+        ];
+    }
+
+    private function isFindingOverdue(Finding $f, Carbon $today): bool
+    {
+        if (in_array($f->status, [Finding::STATUS_CLOSED, Finding::STATUS_VERIFIED], true)) {
+            return false;
+        }
+        if ($f->severity === Finding::SEVERITY_CONTINUOUS) {
+            return false;
+        }
+        $ap = $f->actionPlan;
+        if (!$ap || !$ap->deadline || $ap->status === 'COMPLETED') {
+            return false;
+        }
+
+        return Carbon::parse($ap->deadline)->startOfDay()->lt($today);
+    }
+}

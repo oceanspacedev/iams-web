@@ -10,9 +10,11 @@ const props = defineProps({
     options: { type: Array, default: () => [] },
     placeholder: { type: String, default: 'Pilih' },
     searchPlaceholder: { type: String, default: 'Cari' },
-    size: { type: String, default: 'md' }, // md = h-10 (form), sm = h-9 (filter)
+    size: { type: String, default: 'md' }, // md = h-10, form = h-9 rounded-lg, sm = h-8 rounded
     disabled: { type: Boolean, default: false },
     invalid: { type: Boolean, default: false },
+    allowCustom: { type: Boolean, default: false },
+    clearable: { type: Boolean, default: false },
     id: { type: String, default: null },
     ariaLabel: { type: String, default: null },
 });
@@ -31,16 +33,42 @@ const panelStyle = ref({});
 const same = (a, b) => String(a ?? '') === String(b ?? '');
 
 const selected = computed(() => props.options.find((o) => same(o.value, props.modelValue)) || null);
+const hasValue = computed(() => String(props.modelValue ?? '').trim() !== '');
+const displayLabel = computed(() => {
+    if (selected.value) return selected.value.label;
+    if (props.allowCustom && hasValue.value) return String(props.modelValue);
+    return '';
+});
 
 const filtered = computed(() => {
     const q = query.value.toLowerCase().trim();
     if (!q) return props.options;
     const words = q.split(/\s+/);
     return props.options.filter((o) => {
-        const text = `${o.label} ${o.hint || ''}`.toLowerCase();
+        const text = `${o.label} ${o.hint || ''} ${o.value || ''}`.toLowerCase();
         return words.every((w) => text.includes(w));
     });
 });
+
+const canUseCustomQuery = computed(() => {
+    if (!props.allowCustom) return false;
+    const raw = query.value.trim();
+    if (!raw) return false;
+    return !props.options.some((o) => String(o.value).toLowerCase() === raw.toLowerCase());
+});
+
+const chooseCustom = () => {
+    const raw = query.value.trim();
+    if (!raw) return;
+    emit('update:modelValue', raw);
+    emit('change', raw);
+    close();
+};
+
+const clearValue = () => {
+    emit('update:modelValue', '');
+    emit('change', '');
+};
 
 watch(filtered, () => {
     activeIndex.value = 0;
@@ -120,7 +148,14 @@ const move = (step) => {
 const onSearchKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
-    else if (e.key === 'Enter') { e.preventDefault(); choose(filtered.value[activeIndex.value]); }
+    else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (filtered.value[activeIndex.value]) {
+            choose(filtered.value[activeIndex.value]);
+        } else if (canUseCustomQuery.value) {
+            chooseCustom();
+        }
+    }
     else if (e.key === 'Escape') { e.preventDefault(); close(); }
     else if (e.key === 'Tab') { close(false); }
 };
@@ -134,8 +169,12 @@ const onButtonKey = (e) => {
 
 onBeforeUnmount(() => close(false));
 
-const sizeClass = computed(() => (props.size === 'sm' ? 'h-8 text-xs rounded' : 'h-10 text-sm rounded-lg'));
-const panelTextClass = computed(() => (props.size === 'sm' ? 'text-xs' : 'text-sm'));
+const sizeClass = computed(() => {
+    if (props.size === 'sm') return 'h-8 text-xs rounded';
+    if (props.size === 'form') return 'h-9 text-xs rounded-lg';
+    return 'h-10 text-sm rounded-lg';
+});
+const panelTextClass = computed(() => (props.size === 'sm' || props.size === 'form' ? 'text-xs' : 'text-sm'));
 </script>
 
 <template>
@@ -148,9 +187,10 @@ const panelTextClass = computed(() => (props.size === 'sm' ? 'text-xs' : 'text-s
             :aria-label="ariaLabel"
             aria-haspopup="listbox"
             :aria-expanded="open"
-            class="flex w-full items-center border bg-white pl-3 pr-9 text-left shadow-sm transition-colors duration-150 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
+            class="flex w-full items-center border bg-white pl-3 text-left transition-colors duration-150 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
             :class="[
                 sizeClass,
+                clearable && displayLabel ? 'pr-14' : 'pr-9',
                 invalid
                     ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20'
                     : open
@@ -160,11 +200,24 @@ const panelTextClass = computed(() => (props.size === 'sm' ? 'text-xs' : 'text-s
             @click="open ? close() : openPanel()"
             @keydown="onButtonKey"
         >
-            <span class="truncate" :class="selected ? 'text-gray-900' : 'text-gray-500'">
-                {{ selected ? selected.label : placeholder }}
+            <span class="truncate" :class="displayLabel ? 'text-gray-900' : 'text-gray-500'">
+                {{ displayLabel || placeholder }}
             </span>
             <svg class="pointer-events-none absolute right-3 h-4 w-4 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m7 10 5 5 5-5" />
+            </svg>
+        </button>
+
+        <button
+            v-if="clearable && displayLabel && !disabled"
+            type="button"
+            title="Hapus pilihan"
+            aria-label="Hapus pilihan"
+            @click.stop="clearValue"
+            class="absolute right-8 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700 cursor-pointer"
+        >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18M6 6l12 12" />
             </svg>
         </button>
 
@@ -190,7 +243,7 @@ const panelTextClass = computed(() => (props.size === 'sm' ? 'text-xs' : 'text-s
                     />
                 </div>
                 <ul ref="list" role="listbox" class="max-h-64 overflow-y-auto py-1">
-                    <li v-if="filtered.length === 0" class="px-3 py-6 text-center text-gray-400" :class="panelTextClass">Tidak ada hasil</li>
+                    <li v-if="filtered.length === 0 && !canUseCustomQuery" class="px-3 py-6 text-center text-gray-400" :class="panelTextClass">Tidak ada hasil</li>
                     <li
                         v-for="(option, i) in filtered"
                         :key="String(option.value)"
@@ -211,6 +264,15 @@ const panelTextClass = computed(() => (props.size === 'sm' ? 'text-xs' : 'text-s
                             <span v-if="option.hint" class="block truncate text-xs text-gray-500">{{ option.hint }}</span>
                         </span>
                         <svg v-if="same(option.value, modelValue)" class="h-4 w-4 shrink-0 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+                    </li>
+                    <li
+                        v-if="canUseCustomQuery"
+                        role="option"
+                        class="flex cursor-pointer items-center gap-2 px-3 py-2 border-t border-gray-100 text-blue-600 hover:bg-blue-50 font-medium"
+                        :class="panelTextClass"
+                        @mousedown.prevent="chooseCustom"
+                    >
+                        <span>+ Gunakan "{{ query.trim() }}"</span>
                     </li>
                 </ul>
             </div>

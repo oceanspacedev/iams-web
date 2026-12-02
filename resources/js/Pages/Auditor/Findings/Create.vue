@@ -1,6 +1,6 @@
 <script setup>
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 
 const props = defineProps({
@@ -30,6 +30,7 @@ const currentPrefix = computed(() => {
 
 const form = useForm({
     category_id: props.audit.category_id || (props.categories.length > 0 ? props.categories[0].id : ''),
+    finding_topic: '',
     sop_id: '',
     finding: '',
     loss_amount: '',
@@ -37,6 +38,41 @@ const form = useForm({
     auditor_opinion: '',
     recommendation: '',
     severity: 'MINOR',
+});
+
+const selectedCategory = computed(() => {
+    return props.categories.find(c => Number(c.id) === Number(form.category_id)) || null;
+});
+
+const availableFindingTopics = computed(() => {
+    return Array.isArray(selectedCategory.value?.finding_topics) ? selectedCategory.value.finding_topics : [];
+});
+
+const topicMode = ref('preset');
+
+const selectedTopicOption = computed({
+    get: () => {
+        if (topicMode.value === 'custom') return '__CUSTOM__';
+        return availableFindingTopics.value.includes(form.finding_topic) ? form.finding_topic : '';
+    },
+    set: (val) => {
+        if (val === '__CUSTOM__') {
+            topicMode.value = 'custom';
+            if (availableFindingTopics.value.includes(form.finding_topic)) {
+                form.finding_topic = '';
+            }
+        } else {
+            topicMode.value = 'preset';
+            form.finding_topic = val;
+        }
+    },
+});
+
+watch(() => form.category_id, () => {
+    const topics = availableFindingTopics.value;
+    if (topicMode.value === 'preset' && !topics.includes(form.finding_topic)) {
+        form.finding_topic = '';
+    }
 });
 
 const submit = () => {
@@ -56,17 +92,21 @@ const submit = () => {
                 <span>/</span>
                 <span class="text-gray-900 font-medium">Buat Finding</span>
             </div>
-            <h1 class="text-xl font-semibold text-gray-900 tracking-tight">Tambah Temuan Audit (Finding)</h1>
-            <p class="text-xs text-gray-500 mt-1">Audit No: {{ audit.audit_number }} • Toko: {{ audit.store.name }}</p>
+            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Tambah Temuan Audit (Finding)</h1>
+            <p class="text-xs text-gray-500 mt-1">
+                Audit No: {{ audit.audit_number }}
+                <span v-if="audit.audit_type">• {{ audit.audit_type }}</span>
+                • Toko: {{ audit.store.name }}
+            </p>
         </div>
 
         <div class="bg-white rounded border border-gray-200 p-6 shadow-xs w-full">
             <form @submit.prevent="submit" class="space-y-6 text-xs">
-                <!-- Row 1: Category, SOP, Severity -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <!-- Row 1: Category & Kelompok Temuan -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div>
                         <label class="block font-medium text-gray-700 mb-1.5">
-                            Kategori Audit <span class="text-red-500">*</span>
+                            Kategori Audit (Divisi) <span class="text-red-500">*</span>
                         </label>
                         <select
                             v-model="form.category_id"
@@ -81,6 +121,43 @@ const submit = () => {
                         <div v-if="form.errors.category_id" class="text-red-600 text-[11px] mt-1">{{ form.errors.category_id }}</div>
                     </div>
 
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1.5">
+                            Kelompok / Item Temuan
+                            <span v-if="availableFindingTopics.length > 0" class="text-red-500">*</span>
+                        </label>
+                        <select
+                            v-model="selectedTopicOption"
+                            :required="availableFindingTopics.length > 0 && topicMode === 'preset'"
+                            class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                        >
+                            <option value="" disabled>
+                                {{ availableFindingTopics.length > 0
+                                    ? '-- Pilih Kelompok Temuan --'
+                                    : `-- Belum ada item master (${selectedCategory?.name || 'divisi ini'}) --` }}
+                            </option>
+                            <option v-for="topic in availableFindingTopics" :key="topic" :value="topic">
+                                {{ topic }}
+                            </option>
+                            <option value="__CUSTOM__">+ Lainnya (Ketik Manual)</option>
+                        </select>
+                        <input
+                            v-if="topicMode === 'custom'"
+                            v-model="form.finding_topic"
+                            type="text"
+                            :required="availableFindingTopics.length > 0"
+                            placeholder="Ketik nama kelompok temuan lainnya..."
+                            class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 mt-2"
+                        />
+                        <p v-if="availableFindingTopics.length === 0" class="text-[11px] text-amber-700 mt-1">
+                            Daftar pilihan untuk <strong>{{ selectedCategory?.name || 'divisi ini' }}</strong> belum diisi Admin di menu Master Data &rarr; Jenis &amp; Item Temuan.
+                        </p>
+                        <div v-if="form.errors.finding_topic" class="text-red-600 text-[11px] mt-1">{{ form.errors.finding_topic }}</div>
+                    </div>
+                </div>
+
+                <!-- Row 2: SOP & Severity -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div>
                         <label class="block font-medium text-gray-700 mb-1.5">
                             SOP / Surat Edaran Terkait

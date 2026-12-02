@@ -60,7 +60,7 @@ const deleteQualityFinding = () => {
                     <span>/</span>
                     <span class="text-gray-900 font-medium tabular-nums">#FQ-{{ String(qualityFinding.id).padStart(4, '0') }}</span>
                 </div>
-                <h1 class="text-xl font-semibold text-gray-900 tracking-tight">
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
                     Lembar Laporan Finding Quality
                 </h1>
             </div>
