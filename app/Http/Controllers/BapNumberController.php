@@ -138,12 +138,14 @@ class BapNumberController extends Controller
         $attachmentPath = $bapNumber->attachment_path;
         $attachmentName = $bapNumber->attachment_name;
 
-        if ($request->boolean('remove_attachment')) {
+        if ($request->boolean('remove_attachment') && !$request->hasFile('attachment')) {
+            PublicAssetHelper::delete($attachmentPath);
             $attachmentPath = null;
             $attachmentName = null;
         }
 
         if ($request->hasFile('attachment')) {
+            PublicAssetHelper::delete($attachmentPath);
             $file = $request->file('attachment');
             $attachmentPath = PublicAssetHelper::storeFile($file, 'bap-number-attachments');
             $attachmentName = $file->getClientOriginalName();

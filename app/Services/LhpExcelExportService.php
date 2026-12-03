@@ -46,6 +46,18 @@ class LhpExcelExportService
         $auditeeSign = $resolved['auditee_sign'];
         $entity = $resolved['entity'] ?? ($meta['entity'] ?? null);
         $logoPath = $resolved['entity_model']?->localLogoPath() ?? PublicAssetHelper::localPath($entity['logo_path'] ?? null);
+        $tempLogoPath = null;
+        if (!$logoPath && !empty($entity['logo_path'])) {
+            $logoBytes = PublicAssetHelper::readBytes($entity['logo_path']);
+            if ($logoBytes !== null) {
+                $ext = strtolower(pathinfo((string) $entity['logo_path'], PATHINFO_EXTENSION)) ?: 'png';
+                $tmp = tempnam(sys_get_temp_dir(), 'iams_logo_');
+                $tempLogoPath = $tmp . '.' . $ext;
+                @unlink($tmp);
+                file_put_contents($tempLogoPath, $logoBytes);
+                $logoPath = $tempLogoPath;
+            }
+        }
 
         $spreadsheet = new Spreadsheet();
         $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize(10);
@@ -71,6 +83,9 @@ class LhpExcelExportService
 
         $writer = new Xlsx($spreadsheet);
         $writer->save($xlsxPath);
+        if ($tempLogoPath) {
+            @unlink($tempLogoPath);
+        }
 
         return response()
             ->download($xlsxPath, $filename, [

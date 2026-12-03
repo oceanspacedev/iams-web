@@ -346,9 +346,11 @@ class StoreMasterController extends Controller
             ->orderBy('id')
             ->get()
             ->each(function (BusinessEntity $entity) use ($zip) {
-                $localPath = $entity->localLogoPath();
-                if ($localPath && is_file($localPath)) {
-                    $zip->addFile($localPath, 'logos/' . basename($localPath));
+                if ($entity->logo_path) {
+                    $bytes = PublicAssetHelper::readBytes($entity->logo_path);
+                    if ($bytes !== null) {
+                        $zip->addFromString('logos/' . basename($entity->logo_path), $bytes);
+                    }
                 }
             });
 
@@ -464,7 +466,7 @@ class StoreMasterController extends Controller
                     $slug = Str::slug($letterCode !== '' ? $letterCode : $name) ?: ('entity_' . time());
                     $fileName = "{$slug}.{$matchedImg['ext']}";
                     $storagePath = "business-entities/logos/{$fileName}";
-                    Storage::disk('public')->put($storagePath, $matchedImg['bytes']);
+                    PublicAssetHelper::putBytes($storagePath, $matchedImg['bytes']);
 
                     if ($existing?->logo_path && str_starts_with($existing->logo_path, 'business-entities/logos/') && $existing->logo_path !== $storagePath) {
                         PublicAssetHelper::delete($existing->logo_path);
