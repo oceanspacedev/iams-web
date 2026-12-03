@@ -26,13 +26,36 @@ const responsibles = computed(() =>
     (props.bap.responsibles || []).filter((r) => (r.name || '').trim() !== '')
 );
 
-const leftColCount = computed(() => Math.max(1, responsibles.value.length));
+const signers = computed(() => {
+    const picked = responsibles.value.filter((r) => r.sign !== false);
+    return picked.length ? picked : responsibles.value.slice(0, 1);
+});
 
-const formatRp = (val) => 'Rp. ' + Math.abs(Number(val || 0)).toLocaleString('id-ID') + ',-';
+const extraSignerRows = computed(() => {
+    const rest = signers.value.slice(3);
+    const rows = [];
+    for (let i = 0; i < rest.length; i += 3) {
+        rows.push(rest.slice(i, i + 3));
+    }
+    return rows;
+});
+
+const leftColCount = computed(() => Math.min(3, Math.max(1, signers.value.length)));
+
+const formatNumberId = (val) => {
+    const num = Number(val || 0);
+    const hasDecimal = Math.abs(num - Math.round(num)) > 0.001;
+    return Math.abs(num).toLocaleString('id-ID', {
+        minimumFractionDigits: hasDecimal ? 2 : 0,
+        maximumFractionDigits: hasDecimal ? 2 : 0,
+    });
+};
+
+const formatRp = (val) => `Rp. ${formatNumberId(val)},-`;
 
 const formatTableRp = (val) => {
     const num = Number(val || 0);
-    return `${num < 0 ? '-Rp ' : 'Rp '}${Math.abs(num).toLocaleString('id-ID')}`;
+    return `${num < 0 ? '-Rp ' : 'Rp '}${formatNumberId(num)}`;
 };
 
 const formatPct = (val) => {
@@ -40,8 +63,18 @@ const formatPct = (val) => {
     return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
 };
 
+const isRingkasTemplate = computed(() => props.bap.table_template === 'ringkas_kode');
+const diffCellClass = (val) => {
+    const n = Number(val || 0);
+    if (n > 0) return 'bg-green-100 text-green-900';
+    if (n < 0) return 'bg-red-100 text-red-900';
+    return '';
+};
 const groupSumDiff = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.diff || 0), 0);
-const groupSumTotal = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.total || 0), 0);
+const groupSumTotal = (rows) => Math.round((rows || []).reduce((acc, r) => acc + Number(r.total || 0), 0) * 100) / 100;
+const grandItemsTotal = computed(() =>
+    Math.round(itemGroups.value.reduce((acc, g) => acc + groupSumTotal(g.rows), 0) * 100) / 100
+);
 </script>
 
 <template>
@@ -85,21 +118,71 @@ const groupSumTotal = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.t
         <!-- Rincian Tabel Item Selisih per Grup (Hitam Putih Clean seperti Word) -->
         <div v-for="(group, gIdx) in itemGroups" :key="gIdx" class="space-y-1.5">
             <div class="font-bold uppercase text-black" :class="compact ? 'text-[10px]' : 'text-[11px]'">
-                {{ group.label || 'RINCIAN ITEM' }}
+                {{ gIdx + 1 }}. {{ group.label || 'RINCIAN ITEM' }}
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full border-collapse text-left bg-white text-black border border-black" :class="compact ? 'text-[9px]' : 'text-[10.5px]'">
+                <!-- Template 2: Ringkas Kode & Harga Pokok -->
+                <table v-if="isRingkasTemplate" class="w-full table-fixed border-collapse text-left bg-white text-black border border-black" :class="compact ? 'text-[9px]' : 'text-[10.5px]'">
+                    <colgroup>
+                        <col style="width: 11%;" />
+                        <col style="width: 13%;" />
+                        <col style="width: 34%;" />
+                        <col style="width: 15%;" />
+                        <col style="width: 12%;" />
+                        <col style="width: 15%;" />
+                    </colgroup>
                     <thead>
                         <tr>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white whitespace-nowrap">Kode Item</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white">Nama Barang</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white text-center">Imei</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white whitespace-nowrap">Tgl Create</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white text-right whitespace-nowrap">Saldo Akhir</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white text-right whitespace-nowrap">Saldo Real</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white text-right whitespace-nowrap">Selisih/Koreksi</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white text-right">Harga</th>
-                            <th class="px-1.5 py-1.5 border border-black font-bold bg-white text-right">TOTAL</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 whitespace-nowrap">Kode</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 whitespace-nowrap">Kode Item</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50">Nama Barang</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-right whitespace-nowrap">Harga Pokok</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-center whitespace-nowrap">Selisih/Koreksi</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-right">Harga</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="(row, rIdx) in group.rows" :key="rIdx">
+                            <td class="px-1.5 py-1 border border-black whitespace-nowrap">{{ row.unit_code || '-' }}</td>
+                            <td class="px-1.5 py-1 border border-black tabular-nums whitespace-nowrap">{{ row.item_code || '-' }}</td>
+                            <td class="px-1.5 py-1 border border-black">{{ row.item_name || '-' }}</td>
+                            <td class="px-1.5 py-1 border border-black text-right tabular-nums whitespace-nowrap">{{ formatTableRp(row.price || 0) }}</td>
+                            <td class="px-1.5 py-1 border border-black text-center font-bold tabular-nums" :class="diffCellClass(row.diff)">{{ row.diff ?? 0 }}</td>
+                            <td class="px-1.5 py-1 border border-black text-right font-bold tabular-nums whitespace-nowrap">{{ formatTableRp(row.total) }}</td>
+                        </tr>
+                        <tr class="font-bold bg-white">
+                            <td colspan="5" class="px-1.5 py-1.5 border border-black text-center">
+                                {{ groupSumTotal(group.rows) >= 0 ? `Total NBL ${group.label || ''}` : `Total NBH ${group.label || ''}` }}
+                            </td>
+                            <td class="px-1.5 py-1.5 border border-black text-right tabular-nums whitespace-nowrap">{{ formatTableRp(groupSumTotal(group.rows)) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <!-- Template 1: Stock Opname Lengkap -->
+                <table v-else class="w-full table-fixed border-collapse text-left bg-white text-black border border-black" :class="compact ? 'text-[9px]' : 'text-[10.5px]'">
+                    <colgroup>
+                        <col style="width: 11%;" />
+                        <col style="width: 24%;" />
+                        <col style="width: 7%;" />
+                        <col style="width: 10%;" />
+                        <col style="width: 7%;" />
+                        <col style="width: 7%;" />
+                        <col style="width: 10%;" />
+                        <col style="width: 11%;" />
+                        <col style="width: 13%;" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 whitespace-nowrap">Kode Item</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50">Nama Barang</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-center">Imei</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 whitespace-nowrap">Tgl Create</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-right whitespace-nowrap">Saldo Akhir</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-right whitespace-nowrap">Saldo Real</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-center whitespace-nowrap">Selisih/Koreksi</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-right whitespace-nowrap">Harga</th>
+                            <th class="px-1.5 py-1.5 border border-black font-bold bg-gray-50 text-right">Total</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -110,19 +193,39 @@ const groupSumTotal = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.t
                             <td class="px-1.5 py-1 border border-black text-right whitespace-nowrap">{{ row.created_date || '-' }}</td>
                             <td class="px-1.5 py-1 border border-black text-right tabular-nums">{{ row.system_stock ?? 0 }}</td>
                             <td class="px-1.5 py-1 border border-black text-right tabular-nums">{{ row.real_stock ?? 0 }}</td>
-                            <td class="px-1.5 py-1 border border-black text-right font-bold tabular-nums">{{ row.diff ?? 0 }}</td>
-                            <td class="px-1.5 py-1 border border-black text-right tabular-nums whitespace-nowrap">{{ Number(row.price || 0).toLocaleString('id-ID') }}</td>
+                            <td class="px-1.5 py-1 border border-black text-center font-bold tabular-nums" :class="diffCellClass(row.diff)">{{ row.diff ?? 0 }}</td>
+                            <td class="px-1.5 py-1 border border-black text-right tabular-nums whitespace-nowrap">{{ formatTableRp(row.price || 0) }}</td>
                             <td class="px-1.5 py-1 border border-black text-right font-bold tabular-nums whitespace-nowrap">{{ formatTableRp(row.total) }}</td>
                         </tr>
                         <tr class="font-bold bg-white">
-                            <td colspan="6" class="px-1.5 py-1.5 border border-black text-center">TOTAL NBH</td>
-                            <td class="px-1.5 py-1.5 border border-black text-right tabular-nums">{{ groupSumDiff(group.rows) }}</td>
+                            <td colspan="6" class="px-1.5 py-1.5 border border-black text-center uppercase">
+                                {{ groupSumTotal(group.rows) >= 0 ? `Total NBL ${group.label || ''}` : `Total NBH ${group.label || ''}` }}
+                            </td>
+                            <td class="px-1.5 py-1.5 border border-black text-center tabular-nums" :class="diffCellClass(groupSumDiff(group.rows))">{{ groupSumDiff(group.rows) }}</td>
                             <td class="px-1.5 py-1.5 border border-black"></td>
                             <td class="px-1.5 py-1.5 border border-black text-right tabular-nums whitespace-nowrap">{{ formatTableRp(groupSumTotal(group.rows)) }}</td>
                         </tr>
                     </tbody>
                 </table>
             </div>
+        </div>
+
+        <div v-if="itemGroups.length > 0" class="overflow-x-auto">
+            <table class="w-full border-collapse table-fixed bg-white text-black border border-black" :class="compact ? 'text-[9px]' : 'text-[10.5px]'">
+                <tbody>
+                    <tr class="font-bold">
+                        <td class="px-1.5 py-1.5 border border-black text-center uppercase">
+                            {{ grandItemsTotal >= 0 ? 'Total NBL' : 'Total NBH' }}
+                        </td>
+                        <td
+                            class="px-1.5 py-1.5 border border-black text-right tabular-nums whitespace-nowrap"
+                            :style="{ width: isRingkasTemplate ? '15%' : '13%' }"
+                        >
+                            {{ formatTableRp(grandItemsTotal) }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
 
         <!-- Klarifikasi NBH & Penanggung Jawab -->
@@ -155,13 +258,13 @@ const groupSumTotal = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.t
                     <tr>
                         <td
                             :colspan="leftColCount"
-                            class="align-bottom pb-1 text-gray-700"
+                            class="align-top pb-1 text-gray-700"
                             :class="compact ? 'text-[10px]' : 'text-[11px]'"
                         >
                             Disetujui Oleh,
                         </td>
                         <td
-                            class="align-bottom pb-1 text-gray-700 leading-snug"
+                            class="align-top pb-1 text-gray-700 leading-snug"
                             :class="compact ? 'text-[10px]' : 'text-[11px]'"
                         >
                             Mengetahui,<br />
@@ -169,9 +272,9 @@ const groupSumTotal = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.t
                         </td>
                     </tr>
                     <tr>
-                        <template v-if="responsibles.length > 0">
+                        <template v-if="signers.length > 0">
                             <td
-                                v-for="(person, idx) in responsibles"
+                                v-for="(person, idx) in signers.slice(0, 3)"
                                 :key="`sig-${idx}`"
                                 class="px-2 align-bottom"
                                 :style="{ width: `${100 / (leftColCount + 1)}%` }"
@@ -211,6 +314,27 @@ const groupSumTotal = (rows) => (rows || []).reduce((acc, r) => acc + Number(r.t
                             </div>
                             <div class="text-gray-600 mt-0.5" :class="compact ? 'text-[10px]' : 'text-[11px]'">
                                 {{ bap.auditor_position || 'Team Internal Audit' }}
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <table v-for="(extraRow, rIdx) in extraSignerRows" :key="`extra-sig-row-${rIdx}`" class="w-full text-center border-collapse">
+                <tbody>
+                    <tr>
+                        <td
+                            v-for="(person, idx) in extraRow"
+                            :key="`extra-sig-${rIdx}-${idx}`"
+                            class="px-2 align-bottom"
+                            :style="{ width: `${100 / extraRow.length}%` }"
+                        >
+                            <div :class="compact ? 'h-12' : 'h-16'"></div>
+                            <div class="w-4/5 mx-auto border-b border-gray-800 pb-0.5 font-bold text-gray-900">
+                                {{ person.name }}
+                            </div>
+                            <div class="text-gray-600 mt-0.5" :class="compact ? 'text-[10px]' : 'text-[11px]'">
+                                {{ person.position }}
                             </div>
                         </td>
                     </tr>

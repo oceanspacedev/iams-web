@@ -36,8 +36,31 @@ const customDocNumber = ref('');
 const customConclusion = ref('');
 const customAuditorSign = ref('');
 const customReviewerSign = ref('');
-const customAuditeeSign = ref('');
+const customAuditeeSigns = ref([{ role: 'Kepala Toko / Pimpinan Unit', name: '' }]);
 const customEntityId = ref(props.filters.business_entity_id ? String(props.filters.business_entity_id) : '');
+
+const addAuditeeSign = (presetRole = 'Kepala Gudang') => {
+    customAuditeeSigns.value.push({ role: presetRole, name: '' });
+};
+
+const removeAuditeeSign = (idx) => {
+    if (customAuditeeSigns.value.length > 1) {
+        customAuditeeSigns.value.splice(idx, 1);
+    }
+};
+
+const allApprovalSignatures = computed(() => {
+    const items = [
+        { roleLabel: 'Disusun Oleh (Tim Auditor),', name: customAuditorSign.value || '—' },
+        { roleLabel: 'Diperiksa Oleh (Koordinator Audit),', name: customReviewerSign.value || '—' },
+    ];
+    for (const s of customAuditeeSigns.value) {
+        const role = (s.role || '').trim() || 'Pimpinan Unit';
+        const roleLabel = /^(diketahui|diterima)/i.test(role) ? `${role.replace(/,+$/, '')},` : `Diketahui / Diterima Oleh (${role}),`;
+        items.push({ roleLabel, name: (s.name || '').trim() || '—' });
+    }
+    return items;
+});
 
 const hasCompiled = computed(() => Boolean(props.compiled && !props.compiled.empty));
 
@@ -49,7 +72,10 @@ const syncCustomFieldsFromCompiled = (data) => {
     customConclusion.value = data.default_conclusion || '';
     customAuditorSign.value = data.meta?.auditors_label || '';
     customReviewerSign.value = data.meta?.coordinator_name || '';
-    customAuditeeSign.value = data.meta?.auditee_pic || '';
+    customAuditeeSigns.value = [{
+        role: 'Kepala Toko / Pimpinan Unit',
+        name: data.meta?.auditee_pic || 'Kepala Toko / Pimpinan Unit',
+    }];
     customEntityId.value = data.meta?.entity?.id
         ? String(data.meta.entity.id)
         : (props.filters?.business_entity_id ? String(props.filters.business_entity_id) : '');
@@ -221,6 +247,10 @@ const selectedKopEntity = computed(() => {
 
 const buildExportUrl = (routeName) => {
     if (!hasCompiled.value) return '#';
+    const validSigns = customAuditeeSigns.value
+        .map((s) => ({ role: (s.role || '').trim(), name: (s.name || '').trim() }))
+        .filter((s) => s.role !== '' || s.name !== '');
+
     return route(routeName, {
         ...buildQueryParams(),
         business_entity_id: customEntityId.value || undefined,
@@ -228,7 +258,8 @@ const buildExportUrl = (routeName) => {
         conclusion: customConclusion.value,
         auditor_sign: customAuditorSign.value,
         reviewer_sign: customReviewerSign.value,
-        auditee_sign: customAuditeeSign.value,
+        auditee_sign: validSigns[0]?.name || '',
+        auditee_signs: validSigns.length ? JSON.stringify(validSigns) : undefined,
     });
 };
 
@@ -572,14 +603,86 @@ const storeTypeLabel = (type) => {
                             class="w-full h-9 rounded-lg border-gray-300 bg-white text-xs text-gray-800 focus:border-gray-500 focus:ring-gray-500"
                         />
                     </div>
-                    <div>
-                        <label for="lhp-auditee-sign" class="block text-[11px] font-medium text-gray-600 mb-1">Diterima Oleh (Pimpinan Unit)</label>
-                        <input
-                            id="lhp-auditee-sign"
-                            v-model="customAuditeeSign"
-                            type="text"
-                            class="w-full h-9 rounded-lg border-gray-300 bg-white text-xs text-gray-800 focus:border-gray-500 focus:ring-gray-500"
-                        />
+                </div>
+
+                <!-- Multi-Signer Pimpinan Unit (Kepala Toko / Kepala Gudang / Kepala Divisi) -->
+                <div class="rounded-lg border border-gray-200 bg-gray-50/70 p-3 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="text-[11px] font-semibold text-gray-800">
+                                Penandatangan Pimpinan Unit (Bisa &gt; 1: Kepala Toko / Kepala Gudang / Kepala Divisi)
+                            </div>
+                            <div class="text-[10px] text-gray-500">
+                                Untuk beban NBH banyak, cukup masukkan perwakilan pimpinan unit terkait di sini.
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <button
+                                type="button"
+                                @click="addAuditeeSign('Kepala Gudang')"
+                                class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                            >
+                                + Kepala Gudang
+                            </button>
+                            <button
+                                type="button"
+                                @click="addAuditeeSign('Kepala Divisi')"
+                                class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                            >
+                                + Kepala Divisi
+                            </button>
+                            <button
+                                type="button"
+                                @click="addAuditeeSign('Kepala Toko')"
+                                class="px-2.5 py-1 text-[11px] font-medium rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+                            >
+                                + Tambah Pimpinan
+                            </button>
+                        </div>
+                    </div>
+
+                    <datalist id="lhp-pimpinan-roles">
+                        <option value="Kepala Toko" />
+                        <option value="Kepala Gudang" />
+                        <option value="Kepala Divisi" />
+                        <option value="Pimpinan Unit" />
+                    </datalist>
+
+                    <div class="space-y-2">
+                        <div
+                            v-for="(signer, idx) in customAuditeeSigns"
+                            :key="idx"
+                            class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                        >
+                            <div class="sm:col-span-5">
+                                <input
+                                    v-model="signer.role"
+                                    type="text"
+                                    list="lhp-pimpinan-roles"
+                                    placeholder="Jabatan (mis. Kepala Toko / Kepala Gudang)"
+                                    class="w-full h-8 rounded-lg border-gray-300 bg-white text-xs text-gray-800 focus:border-gray-500 focus:ring-gray-500"
+                                />
+                            </div>
+                            <div class="sm:col-span-6">
+                                <input
+                                    v-model="signer.name"
+                                    type="text"
+                                    placeholder="Nama penandatangan..."
+                                    class="w-full h-8 rounded-lg border-gray-300 bg-white text-xs text-gray-800 focus:border-gray-500 focus:ring-gray-500"
+                                />
+                            </div>
+                            <div class="sm:col-span-1 flex justify-end">
+                                <button
+                                    v-if="customAuditeeSigns.length > 1"
+                                    type="button"
+                                    @click="removeAuditeeSign(idx)"
+                                    title="Hapus penandatangan"
+                                    class="px-2 py-1 text-gray-400 hover:text-red-600 cursor-pointer"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -945,26 +1048,15 @@ const storeTypeLabel = (type) => {
                             IV. Lembar Pengesahan
                         </h2>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-6 text-center text-xs pt-1">
-                            <div>
-                                <div class="text-[11px] text-gray-600">Disusun Oleh (Tim Auditor),</div>
+                        <div
+                            class="grid gap-6 text-center text-xs pt-1"
+                            :class="allApprovalSignatures.length >= 4 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'"
+                        >
+                            <div v-for="(sig, idx) in allApprovalSignatures" :key="idx">
+                                <div class="text-[11px] text-gray-600">{{ sig.roleLabel }}</div>
                                 <div class="h-20"></div>
                                 <div class="w-4/5 mx-auto border-b border-gray-400"></div>
-                                <div class="font-semibold text-gray-900 mt-1.5">{{ customAuditorSign }}</div>
-                            </div>
-
-                            <div>
-                                <div class="text-[11px] text-gray-600">Diperiksa Oleh (Koordinator Audit),</div>
-                                <div class="h-20"></div>
-                                <div class="w-4/5 mx-auto border-b border-gray-400"></div>
-                                <div class="font-semibold text-gray-900 mt-1.5">{{ customReviewerSign }}</div>
-                            </div>
-
-                            <div>
-                                <div class="text-[11px] text-gray-600">Diketahui / Diterima Oleh (Pimpinan Unit),</div>
-                                <div class="h-20"></div>
-                                <div class="w-4/5 mx-auto border-b border-gray-400"></div>
-                                <div class="font-semibold text-gray-900 mt-1.5">{{ customAuditeeSign }}</div>
+                                <div class="font-semibold text-gray-900 mt-1.5">{{ sig.name }}</div>
                             </div>
                         </div>
                     </section>

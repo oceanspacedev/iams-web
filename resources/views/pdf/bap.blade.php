@@ -140,7 +140,7 @@
         }
 
         .items-table th {
-            background-color: #ffffff;
+            background-color: #f9fafb;
             color: #000000;
             font-size: 7.6pt;
             font-weight: bold;
@@ -148,6 +148,16 @@
             border: 1px solid #000000;
             text-align: left;
             vertical-align: middle;
+        }
+
+        .diff-pos {
+            background-color: #dcfce7 !important;
+            color: #14532d !important;
+        }
+
+        .diff-neg {
+            background-color: #fee2e2 !important;
+            color: #7f1d1d !important;
         }
 
         .items-table td {
@@ -250,9 +260,24 @@
 </head>
 <body>
     @php
-        $formatRp = fn ($val) => 'Rp. ' . number_format(abs((float) $val), 0, ',', '.') . ',-';
-        $formatTableRp = fn ($val) => ((float) $val < 0 ? '-Rp ' : 'Rp ') . number_format(abs((float) $val), 0, ',', '.');
-        $respCount = count($responsibles);
+        $formatIdrNum = function ($val): string {
+            $num = (float) $val;
+            $hasDecimal = abs($num - round($num)) > 0.001;
+            return number_format(abs($num), $hasDecimal ? 2 : 0, ',', '.');
+        };
+        $formatRp = fn ($val) => 'Rp. ' . $formatIdrNum($val) . ',-';
+        $formatTableRp = fn ($val) => ((float) $val < 0 ? '-Rp ' : 'Rp ') . $formatIdrNum($val);
+        $isRingkasTemplate = ($bap->table_template ?? 'stock_opname') === 'ringkas_kode';
+        $diffClass = fn ($val) => (int) $val > 0 ? 'diff-pos' : ((int) $val < 0 ? 'diff-neg' : '');
+        $grandItemsTotal = collect($itemGroups)->sum(fn ($g) => collect($g['rows'] ?? [])->sum('total'));
+        $hasAnyItemRows = collect($itemGroups)->contains(fn ($g) => !empty($g['rows']));
+        $pickedSigners = array_values(array_filter($responsibles, fn ($r) => ($r['sign'] ?? true) !== false));
+        if (empty($pickedSigners) && !empty($responsibles)) {
+            $pickedSigners = [$responsibles[0]];
+        }
+        $primarySigners = array_slice($pickedSigners, 0, 3);
+        $extraSignerChunks = array_chunk(array_slice($pickedSigners, 3), 3);
+        $respCount = count($primarySigners);
         $leftCols = max(1, $respCount);
         $totalSignCols = $leftCols + 1;
         $colWidth = round(100 / $totalSignCols, 2);
@@ -281,52 +306,96 @@
     @endif
 
     <!-- Rincian Tabel Barang Selisih -->
-    @foreach($itemGroups as $group)
+    @foreach($itemGroups as $gIdx => $group)
         @php
             $rows = $group['rows'] ?? [];
             $sumDiff = collect($rows)->sum('diff');
-            $sumTotal = collect($rows)->sum('total');
+            $sumTotal = round((float) collect($rows)->sum('total'), 2);
+            $groupLabel = $group['label'] ?? 'RINCIAN ITEM';
+            $totalTitle = $sumTotal >= 0 ? "Total NBL {$groupLabel}" : "Total NBH {$groupLabel}";
         @endphp
         @if(!empty($rows))
-            <div class="group-label">{{ $group['label'] ?? 'RINCIAN ITEM' }}</div>
-            <table class="items-table">
-                <thead>
-                    <tr>
-                        <th style="width: 10%;" class="nowrap">Kode Item</th>
-                        <th style="width: 28%;">Nama Barang</th>
-                        <th style="width: 5%;" class="text-center">Imei</th>
-                        <th style="width: 10%;" class="nowrap">Tgl Create</th>
-                        <th style="width: 8%;" class="text-right">Saldo<br>Akhir</th>
-                        <th style="width: 7%;" class="text-right">Saldo<br>Real</th>
-                        <th style="width: 9%;" class="text-right">Selisih /<br>Koreksi</th>
-                        <th style="width: 9%;" class="text-right">Harga</th>
-                        <th style="width: 14%;" class="text-right">TOTAL</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($rows as $row)
+            <div class="group-label">{{ $gIdx + 1 }}. {{ $groupLabel }}</div>
+            @if($isRingkasTemplate)
+                <table class="items-table">
+                    <thead>
                         <tr>
-                            <td class="nowrap">{{ $row['item_code'] ?? '-' }}</td>
-                            <td>{{ $row['item_name'] ?? '-' }}</td>
-                            <td class="text-center">{{ $row['imei'] ?? '-' }}</td>
-                            <td class="text-right nowrap">{{ $row['created_date'] ?? '-' }}</td>
-                            <td class="text-right">{{ $row['system_stock'] ?? 0 }}</td>
-                            <td class="text-right">{{ $row['real_stock'] ?? 0 }}</td>
-                            <td class="text-right bold">{{ $row['diff'] ?? 0 }}</td>
-                            <td class="text-right nowrap">{{ number_format((float) ($row['price'] ?? 0), 0, ',', '.') }}</td>
-                            <td class="text-right bold nowrap">{{ $formatTableRp($row['total'] ?? 0) }}</td>
+                            <th style="width: 11%;" class="nowrap">Kode</th>
+                            <th style="width: 13%;" class="nowrap">Kode Item</th>
+                            <th style="width: 34%;">Nama Barang</th>
+                            <th style="width: 15%;" class="text-right nowrap">Harga Pokok</th>
+                            <th style="width: 12%;" class="text-center">Selisih/<br>Koreksi</th>
+                            <th style="width: 15%;" class="text-right">Harga</th>
                         </tr>
-                    @endforeach
-                    <tr class="items-total-row">
-                        <td colspan="6" class="text-center">TOTAL NBH</td>
-                        <td class="text-right">{{ $sumDiff }}</td>
-                        <td></td>
-                        <td class="text-right nowrap">{{ $formatTableRp($sumTotal) }}</td>
-                    </tr>
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach($rows as $row)
+                            @php $d = (int) ($row['diff'] ?? 0); @endphp
+                            <tr>
+                                <td class="nowrap">{{ !empty($row['unit_code']) ? $row['unit_code'] : '-' }}</td>
+                                <td class="nowrap">{{ $row['item_code'] ?? '-' }}</td>
+                                <td>{{ $row['item_name'] ?? '-' }}</td>
+                                <td class="text-right nowrap">{{ $formatTableRp($row['price'] ?? 0) }}</td>
+                                <td class="text-center bold {{ $diffClass($d) }}">{{ $d }}</td>
+                                <td class="text-right bold nowrap">{{ $formatTableRp($row['total'] ?? 0) }}</td>
+                            </tr>
+                        @endforeach
+                        <tr class="items-total-row">
+                            <td colspan="5" class="text-center">{{ $totalTitle }}</td>
+                            <td class="text-right nowrap">{{ $formatTableRp($sumTotal) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            @else
+                <table class="items-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 10%;" class="nowrap">Kode Item</th>
+                            <th style="width: 26%;">Nama Barang</th>
+                            <th style="width: 7%;" class="text-center">Imei</th>
+                            <th style="width: 10%;" class="nowrap">Tgl Create</th>
+                            <th style="width: 7%;" class="text-right">Saldo<br>Akhir</th>
+                            <th style="width: 7%;" class="text-right">Saldo<br>Real</th>
+                            <th style="width: 9%;" class="text-center">Selisih/<br>Koreksi</th>
+                            <th style="width: 11%;" class="text-right">Harga</th>
+                            <th style="width: 13%;" class="text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($rows as $row)
+                            @php $d = (int) ($row['diff'] ?? 0); @endphp
+                            <tr>
+                                <td class="nowrap">{{ $row['item_code'] ?? '-' }}</td>
+                                <td>{{ $row['item_name'] ?? '-' }}</td>
+                                <td class="text-center">{{ $row['imei'] ?? '-' }}</td>
+                                <td class="text-right nowrap">{{ $row['created_date'] ?? '-' }}</td>
+                                <td class="text-right">{{ $row['system_stock'] ?? 0 }}</td>
+                                <td class="text-right">{{ $row['real_stock'] ?? 0 }}</td>
+                                <td class="text-center bold {{ $diffClass($d) }}">{{ $d }}</td>
+                                <td class="text-right nowrap">{{ $formatTableRp($row['price'] ?? 0) }}</td>
+                                <td class="text-right bold nowrap">{{ $formatTableRp($row['total'] ?? 0) }}</td>
+                            </tr>
+                        @endforeach
+                        <tr class="items-total-row">
+                            <td colspan="6" class="text-center">{{ strtoupper($totalTitle) }}</td>
+                            <td class="text-center {{ $diffClass($sumDiff) }}">{{ $sumDiff }}</td>
+                            <td></td>
+                            <td class="text-right nowrap">{{ $formatTableRp($sumTotal) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            @endif
         @endif
     @endforeach
+
+    @if($hasAnyItemRows)
+        <table class="items-table" style="margin-top: -2px;">
+            <tr class="items-total-row">
+                <td class="text-center">{{ $grandItemsTotal >= 0 ? 'TOTAL NBL' : 'TOTAL NBH' }}</td>
+                <td class="text-right nowrap" style="width: {{ $isRingkasTemplate ? '15%' : '13%' }};">{{ $formatTableRp($grandItemsTotal) }}</td>
+            </tr>
+        </table>
+    @endif
 
     <!-- Klarifikasi NBH & Tanggung Jawab -->
     @if((float) $bap->total_loss > 0)
@@ -354,17 +423,17 @@
         <div class="sign-date">{{ $bap->city }}, {{ $formattedDate }}</div>
         <table class="sign-table">
             <tr>
-                <td colspan="{{ $leftCols }}" class="sign-group-title">
+                <td colspan="{{ $leftCols }}" class="sign-group-title" style="vertical-align: top;">
                     Disetujui Oleh,
                 </td>
-                <td class="sign-group-title" style="width: {{ $colWidth }}%;">
+                <td class="sign-group-title" style="width: {{ $colWidth }}%; vertical-align: top;">
                     Mengetahui,<br>
                     <strong>{{ $entityName }}</strong>
                 </td>
             </tr>
             <tr>
                 @if($respCount > 0)
-                    @foreach($responsibles as $person)
+                    @foreach($primarySigners as $person)
                         <td style="width: {{ $colWidth }}%;">
                             <div class="sign-space"></div>
                             <div class="sign-name-wrap">{{ $person['name'] }}</div>
@@ -390,6 +459,21 @@
                 </td>
             </tr>
         </table>
+
+        @foreach($extraSignerChunks as $chunk)
+            @php $chunkWidth = round(100 / count($chunk), 2); @endphp
+            <table class="sign-table" style="margin-top: 8px;">
+                <tr>
+                    @foreach($chunk as $person)
+                        <td style="width: {{ $chunkWidth }}%;">
+                            <div class="sign-space"></div>
+                            <div class="sign-name-wrap">{{ $person['name'] }}</div>
+                            <div class="sign-pos">{{ $person['position'] ?? '' }}</div>
+                        </td>
+                    @endforeach
+                </tr>
+            </table>
+        @endforeach
     </div>
 </body>
 </html>

@@ -25,6 +25,7 @@ class Bap extends Model
         'city',
         'intro_text',
         'finding_text',
+        'table_template',
         'item_groups',
         'total_loss',
         'responsibles',

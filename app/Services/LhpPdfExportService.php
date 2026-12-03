@@ -33,6 +33,7 @@ class LhpPdfExportService
             'auditorSign'    => $resolved['auditor_sign'],
             'reviewerSign'   => $resolved['reviewer_sign'],
             'auditeeSign'    => $resolved['auditee_sign'],
+            'auditeeSigns'   => $resolved['auditee_signs'] ?? [['role' => 'Pimpinan Unit', 'name' => $resolved['auditee_sign']]],
             'entityName'     => $entityName,
             'entityAddress'  => $entityAddress,
             'entityPhone'    => $entityPhone,

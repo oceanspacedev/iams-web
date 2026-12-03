@@ -147,6 +147,7 @@ class BapController extends Controller
             'city'                   => $data['city'],
             'intro_text'             => $data['intro_text'],
             'finding_text'           => $data['finding_text'],
+            'table_template'         => $data['table_template'],
             'item_groups'            => $data['item_groups'],
             'total_loss'             => $data['total_loss'],
             'responsibles'           => $data['responsibles'],
@@ -217,6 +218,7 @@ class BapController extends Controller
             'city'                   => $data['city'],
             'intro_text'             => $data['intro_text'],
             'finding_text'           => $data['finding_text'],
+            'table_template'         => $data['table_template'],
             'item_groups'            => $data['item_groups'],
             'total_loss'             => $data['total_loss'],
             'responsibles'           => $data['responsibles'],
@@ -384,6 +386,9 @@ class BapController extends Controller
             'city'               => trim((string) $request->input('city', '')),
             'intro_text'         => trim((string) $request->input('intro_text', '')),
             'finding_text'       => trim((string) $request->input('finding_text', '')) ?: null,
+            'table_template'     => in_array($request->input('table_template'), ['stock_opname', 'ringkas_kode'], true)
+                ? $request->input('table_template')
+                : 'stock_opname',
             'auditor_name'       => trim((string) $request->input('auditor_name', '')),
             'auditor_position'   => trim((string) $request->input('auditor_position', '')) ?: 'Team Internal Audit',
             'item_groups'        => is_array($rawGroups) ? $rawGroups : [],
@@ -401,6 +406,7 @@ class BapController extends Controller
             'city'               => ['required', 'string', 'max:100'],
             'intro_text'         => ['required', 'string'],
             'finding_text'       => ['nullable', 'string'],
+            'table_template'     => ['required', 'in:stock_opname,ringkas_kode'],
             'total_loss'         => ['required', 'numeric', 'min:0'],
             'item_groups'        => ['nullable', 'array'],
             'responsibles'       => ['nullable', 'array'],
@@ -421,7 +427,8 @@ class BapController extends Controller
 
         // Normalize item_groups with deterministic diff & total calculations
         $normalizedGroups = [];
-        $itemsLossTotal = 0;
+        $itemsLossTotal = 0.0;
+        $itemsNetTotal = 0.0;
 
         foreach (($validated['item_groups'] ?? []) as $group) {
             if (!is_array($group)) {
@@ -439,17 +446,22 @@ class BapController extends Controller
                     continue;
                 }
 
-                $sysStock = (int) ($row['system_stock'] ?? 0);
-                $realStock = (int) ($row['real_stock'] ?? 0);
-                $diff = $realStock - $sysStock;
-                $price = max(0, (float) ($row['price'] ?? 0));
-                $rowTotal = $diff * $price;
+                $isRingkas = $validated['table_template'] === 'ringkas_kode';
+                $sysStock = $isRingkas ? 0 : (int) ($row['system_stock'] ?? 0);
+                $realStock = $isRingkas ? 0 : (int) ($row['real_stock'] ?? 0);
+                $diff = ($isRingkas || ($sysStock === 0 && $realStock === 0 && isset($row['diff']) && is_numeric($row['diff'])))
+                    ? (int) ($row['diff'] ?? 0)
+                    : ($realStock - $sysStock);
+                $price = max(0, round((float) ($row['price'] ?? 0), 2));
+                $rowTotal = round($diff * $price, 2);
 
+                $itemsNetTotal += $rowTotal;
                 if ($rowTotal < 0) {
                     $itemsLossTotal += abs($rowTotal);
                 }
 
                 $rows[] = [
+                    'unit_code'    => trim((string) ($row['unit_code'] ?? '')),
                     'item_code'    => $itemCode ?: '-',
                     'item_name'    => $itemName ?: '-',
                     'imei'         => trim((string) ($row['imei'] ?? '')) ?: '-',
@@ -470,9 +482,9 @@ class BapController extends Controller
             }
         }
 
-        $totalLoss = (float) $validated['total_loss'];
-        if ($totalLoss <= 0 && $itemsLossTotal > 0) {
-            $totalLoss = $itemsLossTotal;
+        $totalLoss = round((float) $validated['total_loss'], 2);
+        if ($totalLoss <= 0) {
+            $totalLoss = $itemsNetTotal < 0 ? round(abs($itemsNetTotal), 2) : round($itemsLossTotal, 2);
         }
 
         // Normalize responsibles & calculate Rp shares cleanly
@@ -486,13 +498,14 @@ class BapController extends Controller
                 continue;
             }
             $pct = max(0, min(100, (float) ($person['percentage'] ?? 0)));
-            $amount = round(($totalLoss * $pct) / 100);
+            $amount = round(($totalLoss * $pct) / 100, 2);
 
             $normalizedResponsibles[] = [
                 'name'       => $name,
                 'position'   => trim((string) ($person['position'] ?? '')) ?: 'Staff Toko',
                 'percentage' => $pct,
                 'amount'     => $amount,
+                'sign'       => array_key_exists('sign', $person) ? (bool) $person['sign'] : true,
             ];
         }
 
@@ -523,6 +536,7 @@ class BapController extends Controller
             'city'                  => $bap->city,
             'intro_text'            => $bap->intro_text,
             'finding_text'          => $bap->finding_text,
+            'table_template'        => $bap->table_template ?: 'stock_opname',
             'item_groups'           => $bap->item_groups ?? [],
             'total_loss'            => (float) $bap->total_loss,
             'responsibles'          => $bap->responsibles ?? [],

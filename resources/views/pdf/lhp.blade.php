@@ -472,28 +472,38 @@
         <div class="conclusion-box">{{ $conclusion }}</div>
 
         <div class="section-heading">IV. Lembar Pengesahan</div>
-        <table class="sig-table">
-            <tr>
-                <td>
-                    <div class="sig-role">Disusun Oleh (Tim Auditor),</div>
-                    <div class="sig-space"></div>
-                    <div class="sig-line"></div>
-                    <div class="sig-name">{{ $auditorSign }}</div>
-                </td>
-                <td>
-                    <div class="sig-role">Diperiksa Oleh (Koordinator Audit),</div>
-                    <div class="sig-space"></div>
-                    <div class="sig-line"></div>
-                    <div class="sig-name">{{ $reviewerSign }}</div>
-                </td>
-                <td>
-                    <div class="sig-role">Diketahui / Diterima Oleh (Pimpinan Unit),</div>
-                    <div class="sig-space"></div>
-                    <div class="sig-line"></div>
-                    <div class="sig-name">{{ $auditeeSign }}</div>
-                </td>
-            </tr>
-        </table>
+        @php
+            $sigEntries = [
+                ['role' => 'Disusun Oleh (Tim Auditor),', 'name' => $auditorSign],
+                ['role' => 'Diperiksa Oleh (Koordinator Audit),', 'name' => $reviewerSign],
+            ];
+            foreach (($auditeeSigns ?? [['role' => 'Pimpinan Unit', 'name' => $auditeeSign]]) as $auditeeEntry) {
+                $rLabel = trim((string) ($auditeeEntry['role'] ?? 'Pimpinan Unit')) ?: 'Pimpinan Unit';
+                $formattedRole = (stripos($rLabel, 'diketahui') === 0 || stripos($rLabel, 'diterima') === 0)
+                    ? $rLabel
+                    : "Diketahui / Diterima Oleh ({$rLabel}),";
+                $sigEntries[] = [
+                    'role' => $formattedRole,
+                    'name' => (string) ($auditeeEntry['name'] ?? ''),
+                ];
+            }
+            $sigChunks = array_chunk($sigEntries, 4);
+        @endphp
+        @foreach($sigChunks as $chunk)
+            <table class="sig-table" style="margin-bottom: {{ !$loop->last ? '10px' : '0' }};">
+                <tr>
+                    @php $colPct = round(100 / count($chunk), 2); @endphp
+                    @foreach($chunk as $entry)
+                        <td style="width: {{ $colPct }}%;">
+                            <div class="sig-role">{{ $entry['role'] }}</div>
+                            <div class="sig-space"></div>
+                            <div class="sig-line"></div>
+                            <div class="sig-name">{{ $entry['name'] }}</div>
+                        </td>
+                    @endforeach
+                </tr>
+            </table>
+        @endforeach
     </div>
 </body>
 </html>

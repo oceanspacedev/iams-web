@@ -184,6 +184,7 @@ const activeDonutSegment = computed(
 
 // Vertical Bar Chart per Business Entity
 const hoveredEntity = ref(null);
+const entityScrollContainer = ref(null);
 
 const entityChartMax = computed(() => {
     const rawMax = Math.max(...(props.by_entity || []).map((e) => Number(e.total || 0)), 1);
@@ -203,7 +204,20 @@ const entityYTicks = computed(() => {
     return Array.from({ length: intervals + 1 }, (_, i) => Math.round(max - step * i));
 });
 
-const useAngledLabels = computed(() => (props.by_entity || []).length > 6);
+const needsEntityHorizontalScroll = computed(() => (props.by_entity || []).length > 8);
+
+const entityVerticalMinWidth = computed(() => {
+    const count = (props.by_entity || []).length;
+    return count > 8 ? `${count * 76}px` : '100%';
+});
+
+const scrollEntityChart = (direction) => {
+    if (!entityScrollContainer.value) return;
+    entityScrollContainer.value.scrollBy({
+        left: direction * 280,
+        behavior: 'smooth',
+    });
+};
 
 const selectedEntityLabel = computed(() => {
     if (!localFilters.value.business_entity) return '';
@@ -244,12 +258,12 @@ const deadlineMeta = (f) => {
 
 <template>
     <!-- Header -->
-    <div class="mb-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div class="mb-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>
             <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
                 Enterprise Audit Dashboard
             </h1>
-            <p class="text-xs text-gray-500 mt-1">
+            <p class="text-xs text-gray-500 mt-0.5">
                 Ringkasan temuan per badan usaha, kategori audit, dan progres tindak lanjut
             </p>
         </div>
@@ -265,7 +279,7 @@ const deadlineMeta = (f) => {
     </div>
 
     <!-- Compact Single-Row Filter & Export Toolbar -->
-    <div class="mb-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+    <div class="mb-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
         <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <select
                 id="dash-filter-period"
@@ -345,28 +359,28 @@ const deadlineMeta = (f) => {
     </div>
 
     <!-- KPI Summary Grid (All 8 cards in 1 single row on laptop/desktop 100% zoom) -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 xl:gap-2.5 2xl:gap-3 mb-4 sm:mb-5 w-full">
-        <div class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border border-gray-200 flex flex-col justify-between min-w-0">
+    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 xl:gap-2.5 mb-3.5 w-full">
+        <div class="bg-white p-2.5 xl:p-3 rounded border border-gray-200 flex flex-col justify-between min-w-0">
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">Total Audits</div>
-            <div class="h-6 xl:h-7 flex items-center text-lg xl:text-xl 2xl:text-2xl font-bold text-gray-900 mt-1 tabular-nums leading-none">{{ stats.total_audits }}</div>
-            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1.5 truncate tabular-nums">{{ stats.active_audits }} aktif</div>
+            <div class="h-6 flex items-center text-lg xl:text-xl font-bold text-gray-900 mt-0.5 tabular-nums leading-none">{{ stats.total_audits }}</div>
+            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1 truncate tabular-nums">{{ stats.active_audits }} aktif</div>
         </div>
 
-        <div class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border border-gray-200 flex flex-col justify-between min-w-0">
+        <div class="bg-white p-2.5 xl:p-3 rounded border border-gray-200 flex flex-col justify-between min-w-0">
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">Total Findings</div>
-            <div class="h-6 xl:h-7 flex items-center text-lg xl:text-xl 2xl:text-2xl font-bold text-gray-900 mt-1 tabular-nums leading-none">{{ stats.total_findings }}</div>
-            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1.5 truncate tabular-nums">{{ stats.closing_rate }}% closed</div>
+            <div class="h-6 flex items-center text-lg xl:text-xl font-bold text-gray-900 mt-0.5 tabular-nums leading-none">{{ stats.total_findings }}</div>
+            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1 truncate tabular-nums">{{ stats.closing_rate }}% closed</div>
         </div>
 
         <button
             type="button"
             @click="toggleStatusFilter('OPEN')"
-            class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
+            class="bg-white p-2.5 xl:p-3 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
             :class="localFilters.status === 'OPEN' ? 'border-blue-500 ring-1 ring-blue-200' : 'border-gray-200 hover:border-gray-300'"
         >
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">Open</div>
-            <div class="h-6 xl:h-7 flex items-center text-lg xl:text-xl 2xl:text-2xl font-bold text-gray-900 mt-1 tabular-nums leading-none">{{ stats.open_findings }}</div>
-            <div class="text-[9.5px] xl:text-[10px] mt-1.5 truncate tabular-nums" :class="stats.overdue_findings > 0 ? 'text-red-600 font-medium' : 'text-gray-400'">
+            <div class="h-6 flex items-center text-lg xl:text-xl font-bold text-gray-900 mt-0.5 tabular-nums leading-none">{{ stats.open_findings }}</div>
+            <div class="text-[9.5px] xl:text-[10px] mt-1 truncate tabular-nums" :class="stats.overdue_findings > 0 ? 'text-red-600 font-medium' : 'text-gray-400'">
                 {{ stats.overdue_findings }} overdue
             </div>
         </button>
@@ -374,61 +388,61 @@ const deadlineMeta = (f) => {
         <button
             type="button"
             @click="toggleStatusFilter('IN_PROGRESS')"
-            class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
+            class="bg-white p-2.5 xl:p-3 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
             :class="localFilters.status === 'IN_PROGRESS' ? 'border-blue-500 ring-1 ring-blue-200' : 'border-gray-200 hover:border-gray-300'"
         >
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">In Progress</div>
-            <div class="h-6 xl:h-7 flex items-center text-lg xl:text-xl 2xl:text-2xl font-bold text-gray-900 mt-1 tabular-nums leading-none">{{ stats.in_progress_findings }}</div>
-            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1.5 truncate">Sedang berjalan</div>
+            <div class="h-6 flex items-center text-lg xl:text-xl font-bold text-gray-900 mt-0.5 tabular-nums leading-none">{{ stats.in_progress_findings }}</div>
+            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1 truncate">Berjalan</div>
         </button>
 
         <button
             type="button"
             @click="toggleStatusFilter('WAITING_VERIFICATION')"
-            class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
+            class="bg-white p-2.5 xl:p-3 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
             :class="localFilters.status === 'WAITING_VERIFICATION' ? 'border-blue-500 ring-1 ring-blue-200' : 'border-gray-200 hover:border-gray-300'"
         >
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">Waiting Verify</div>
-            <div class="h-6 xl:h-7 flex items-center text-lg xl:text-xl 2xl:text-2xl font-bold text-gray-900 mt-1 tabular-nums leading-none">{{ stats.waiting_verification }}</div>
-            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1.5 truncate">Menunggu cek</div>
+            <div class="h-6 flex items-center text-lg xl:text-xl font-bold text-gray-900 mt-0.5 tabular-nums leading-none">{{ stats.waiting_verification }}</div>
+            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1 truncate">Menunggu cek</div>
         </button>
 
         <button
             type="button"
             @click="toggleStatusFilter('CLOSED')"
-            class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
+            class="bg-white p-2.5 xl:p-3 rounded border flex flex-col justify-between items-stretch text-left min-w-0 transition-colors cursor-pointer"
             :class="localFilters.status === 'CLOSED' ? 'border-blue-500 ring-1 ring-blue-200' : 'border-gray-200 hover:border-gray-300'"
         >
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">Closed (All)</div>
-            <div class="h-6 xl:h-7 flex items-center text-lg xl:text-xl 2xl:text-2xl font-bold text-gray-900 mt-1 tabular-nums leading-none">{{ stats.closed_findings }}</div>
-            <div class="text-[9px] xl:text-[9.5px] 2xl:text-[10px] text-gray-400 mt-1.5 truncate tabular-nums tracking-tight" :title="`On Time: ${stats.closed_on_time ?? 0} | Overdue: ${stats.closed_overdue ?? 0}`">
-                On time {{ stats.closed_on_time ?? 0 }} · Overdue {{ stats.closed_overdue ?? 0 }}
+            <div class="h-6 flex items-center text-lg xl:text-xl font-bold text-gray-900 mt-0.5 tabular-nums leading-none">{{ stats.closed_findings }}</div>
+            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1 truncate tabular-nums tracking-tight" :title="`On Time: ${stats.closed_on_time ?? 0} | Overdue: ${stats.closed_overdue ?? 0}`">
+                Tepat {{ stats.closed_on_time ?? 0 }} · Telat {{ stats.closed_overdue ?? 0 }}
             </div>
         </button>
 
-        <div class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border border-gray-200 flex flex-col justify-between min-w-0" :title="`Nilai Barang Hilang: ${formatRupiah(stats.total_loss_amount)}`">
+        <div class="bg-white p-2.5 xl:p-3 rounded border border-gray-200 flex flex-col justify-between min-w-0" :title="`Nilai Barang Hilang: ${formatRupiah(stats.total_loss_amount)}`">
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">Total NBH</div>
-            <div class="h-6 xl:h-7 flex items-center mt-1 min-w-0">
-                <span class="block w-full text-[11px] xl:text-[12px] 2xl:text-[13px] font-bold text-gray-900 tracking-tight truncate tabular-nums leading-none">{{ formatRupiah(stats.total_loss_amount) }}</span>
+            <div class="h-6 flex items-center mt-0.5 min-w-0">
+                <span class="block w-full text-[11px] xl:text-[12.5px] font-bold text-gray-900 tracking-tight truncate tabular-nums leading-none">{{ formatRupiah(stats.total_loss_amount) }}</span>
             </div>
-            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1.5 truncate">Nilai Barang Hilang</div>
+            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1 truncate">Barang Hilang</div>
         </div>
 
-        <div class="bg-white p-2.5 xl:p-3 2xl:p-3.5 rounded border border-gray-200 flex flex-col justify-between min-w-0" :title="`Nilai Barang Lebih: ${formatRupiah(stats.total_surplus_amount)}`">
+        <div class="bg-white p-2.5 xl:p-3 rounded border border-gray-200 flex flex-col justify-between min-w-0" :title="`Nilai Barang Lebih: ${formatRupiah(stats.total_surplus_amount)}`">
             <div class="text-[9.5px] xl:text-[10px] font-medium text-gray-500 uppercase tracking-wide truncate">Total NBL</div>
-            <div class="h-6 xl:h-7 flex items-center mt-1 min-w-0">
-                <span class="block w-full text-[11px] xl:text-[12px] 2xl:text-[13px] font-bold text-gray-900 tracking-tight truncate tabular-nums leading-none">{{ formatRupiah(stats.total_surplus_amount) }}</span>
+            <div class="h-6 flex items-center mt-0.5 min-w-0">
+                <span class="block w-full text-[11px] xl:text-[12.5px] font-bold text-gray-900 tracking-tight truncate tabular-nums leading-none">{{ formatRupiah(stats.total_surplus_amount) }}</span>
             </div>
-            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1.5 truncate">Nilai Barang Lebih</div>
+            <div class="text-[9.5px] xl:text-[10px] text-gray-400 mt-1 truncate">Barang Lebih</div>
         </div>
     </div>
 
-    <!-- Diagrams Row (4:8 asymmetric proportion matching reference layout) -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 mb-5">
+    <!-- Diagrams Row (4:8 asymmetric proportion calibrated cleanly for 100% viewport) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4">
         <!-- Left: Status Donut Diagram -->
-        <section class="lg:col-span-4 bg-white rounded border border-gray-200 p-5 shadow-2xs flex flex-col justify-between">
+        <section class="lg:col-span-4 bg-white rounded border border-gray-200 p-4 shadow-2xs flex flex-col justify-between">
             <div>
-                <div class="flex items-center justify-between gap-2 mb-4">
+                <div class="flex items-center justify-between gap-2 mb-2.5">
                     <div>
                         <h2 class="text-sm font-semibold text-gray-900">Status Temuan</h2>
                         <p class="text-[11px] text-gray-500">Proporsi penyelesaian temuan</p>
@@ -439,7 +453,7 @@ const deadlineMeta = (f) => {
                 </div>
 
                 <!-- Compact Horizontal Legend -->
-                <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 mb-5 text-xs">
+                <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 mb-3 text-[11px]">
                     <button
                         v-for="seg in donutSegments"
                         :key="seg.key"
@@ -457,8 +471,8 @@ const deadlineMeta = (f) => {
                 </div>
 
                 <!-- Crisp SVG Donut Chart -->
-                <div class="flex items-center justify-center py-2">
-                    <div class="relative h-44 w-44">
+                <div class="flex items-center justify-center py-1">
+                    <div class="relative h-36 w-36">
                         <svg viewBox="0 0 140 140" class="h-full w-full -rotate-90" aria-label="Diagram status temuan">
                             <circle
                                 cx="70"
@@ -491,10 +505,10 @@ const deadlineMeta = (f) => {
                             class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3 transition-all duration-300"
                             :class="chartsReady ? 'opacity-100 scale-100' : 'opacity-0 scale-95'"
                         >
-                            <span class="text-2xl font-bold text-gray-900 leading-none tabular-nums">
+                            <span class="text-xl font-bold text-gray-900 leading-none tabular-nums">
                                 {{ activeDonutSegment ? activeDonutSegment.percent + '%' : stats.closing_rate + '%' }}
                             </span>
-                            <span class="mt-1 text-[11px] text-gray-500">
+                            <span class="mt-1 text-[10.5px] text-gray-500">
                                 {{ activeDonutSegment ? `${activeDonutSegment.label} (${activeDonutSegment.count})` : 'Closing Rate' }}
                             </span>
                         </div>
@@ -502,16 +516,16 @@ const deadlineMeta = (f) => {
                 </div>
             </div>
 
-            <div class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
+            <div class="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
                 <span>On Time: <strong class="text-gray-800 tabular-nums">{{ stats.closed_on_time }}</strong></span>
                 <span>Overdue Closed: <strong class="text-gray-800 tabular-nums">{{ stats.closed_overdue }}</strong></span>
             </div>
         </section>
 
         <!-- Right: Vertical Bar Diagram per Business Entity -->
-        <section class="lg:col-span-8 bg-white rounded border border-gray-200 p-5 shadow-2xs flex flex-col justify-between">
+        <section class="lg:col-span-8 bg-white rounded border border-gray-200 p-4 shadow-2xs flex flex-col justify-between">
             <div>
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div>
                         <h2 class="text-sm font-semibold text-gray-900">Jumlah Temuan per Badan Usaha</h2>
                         <p class="text-[11px] text-gray-500">Diurutkan terbanyak · klik batang untuk filter badan usaha</p>
@@ -526,124 +540,141 @@ const deadlineMeta = (f) => {
                             <span>{{ selectedEntityLabel }}</span>
                             <span aria-hidden="true">×</span>
                         </button>
-                        <span class="inline-flex items-center gap-1.5 text-[11px] text-gray-500">
+                        <div v-if="needsEntityHorizontalScroll" class="inline-flex items-center gap-1">
+                            <button
+                                type="button"
+                                @click="scrollEntityChart(-1)"
+                                title="Geser kiri"
+                                class="h-6 w-6 inline-flex items-center justify-center rounded border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 text-xs cursor-pointer"
+                            >
+                                ‹
+                            </button>
+                            <button
+                                type="button"
+                                @click="scrollEntityChart(1)"
+                                title="Geser kanan"
+                                class="h-6 w-6 inline-flex items-center justify-center rounded border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 text-xs cursor-pointer"
+                            >
+                                ›
+                            </button>
+                        </div>
+                        <span class="inline-flex items-center gap-1.5 text-[11px] text-gray-500 pl-1">
                             <span class="h-2.5 w-2.5 rounded-sm bg-blue-600"></span>
                             Total Temuan
                         </span>
                     </div>
                 </div>
 
-                <!-- Vertical Bar Chart (Full width, no horizontal scroll) -->
-                <div v-if="by_entity.length" class="w-full overflow-visible">
-                    <div class="flex w-full gap-3 pt-12 pb-1">
-                        <!-- Y-Axis Ticks -->
-                        <div class="flex h-52 w-8 shrink-0 flex-col justify-between text-right text-[11px] tabular-nums text-gray-400 select-none">
+                <!-- Vertical Bar Chart (Sticky Y-Axis + Clean Horizontal Scroll with Readable Labels) -->
+                <div v-if="by_entity.length" class="w-full">
+                    <div class="flex w-full gap-2 pb-1">
+                        <!-- Sticky Y-Axis Ticks -->
+                        <div class="flex h-40 w-7 shrink-0 flex-col justify-between text-right text-[10.5px] tabular-nums text-gray-400 select-none mt-7">
                             <span v-for="tick in entityYTicks" :key="'ytick-' + tick" class="leading-none">
                                 {{ tick }}
                             </span>
                         </div>
 
-                        <!-- Plot Area & X-Axis -->
-                        <div class="flex-1 min-w-0">
-                            <div class="relative h-52 border-b border-l border-gray-200">
-                                <!-- Horizontal Gridlines -->
-                                <div class="pointer-events-none absolute inset-0 flex flex-col justify-between">
-                                    <div
-                                        v-for="(tick, idx) in entityYTicks"
-                                        :key="'ygrid-' + tick"
-                                        class="w-full"
-                                        :class="idx === entityYTicks.length - 1 ? '' : 'border-t border-gray-100'"
-                                    ></div>
-                                </div>
-
-                                <!-- Vertical Bars -->
-                                <div class="relative z-10 flex h-full items-end gap-1.5 sm:gap-3 px-2 sm:px-4">
-                                    <div
-                                        v-for="(item, idx) in by_entity"
-                                        :key="item.name"
-                                        class="group relative flex h-full flex-1 min-w-0 items-end justify-center cursor-pointer"
-                                        @mouseenter="hoveredEntity = item.name"
-                                        @mouseleave="hoveredEntity = null"
-                                        @click="toggleEntityFilter(item.value)"
-                                    >
-                                        <!-- Bar -->
+                        <!-- Horizontally Scrollable Plot Area & Full X-Axis Labels -->
+                        <div ref="entityScrollContainer" class="entity-chart-scroll flex-1 min-w-0 overflow-x-auto pb-1.5">
+                            <div class="pt-7" :style="{ minWidth: entityVerticalMinWidth }">
+                                <div class="relative h-40 border-b border-l border-gray-200">
+                                    <!-- Horizontal Gridlines -->
+                                    <div class="pointer-events-none absolute inset-0 flex flex-col justify-between">
                                         <div
-                                            class="chart-bar relative w-full max-w-[46px] rounded-t"
-                                            :class="[
-                                                localFilters.business_entity === item.value
-                                                    ? 'bg-blue-700'
-                                                    : 'bg-blue-600 group-hover:bg-blue-700',
-                                                hoveredEntity && hoveredEntity !== item.name ? 'opacity-35' : 'opacity-100'
-                                            ]"
-                                            :style="{
-                                                height: chartsReady ? Math.max((item.total / entityChartMax) * 100, 3) + '%' : '0%',
-                                                transitionDelay: !barIntroDone ? `${idx * 55}ms` : '0ms',
-                                            }"
-                                        >
-                                            <!-- Value directly above bar -->
-                                            <span
-                                                v-if="hoveredEntity !== item.name"
-                                                class="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold tabular-nums text-gray-700 transition-opacity duration-300"
-                                                :class="chartsReady ? 'opacity-100' : 'opacity-0'"
-                                            >
-                                                {{ item.total }}
-                                            </span>
+                                            v-for="(tick, idx) in entityYTicks"
+                                            :key="'ygrid-' + tick"
+                                            class="w-full"
+                                            :class="idx === entityYTicks.length - 1 ? '' : 'border-t border-gray-100'"
+                                        ></div>
+                                    </div>
 
-                                            <!-- Floating Dark Tooltip on Hover (edge-aware, never clips) -->
+                                    <!-- Vertical Bars -->
+                                    <div class="relative z-10 flex h-full items-end gap-1.5 px-2">
+                                        <div
+                                            v-for="(item, idx) in by_entity"
+                                            :key="item.name"
+                                            class="group relative flex h-full flex-1 min-w-0 items-end justify-center cursor-pointer"
+                                            @mouseenter="hoveredEntity = item.name"
+                                            @mouseleave="hoveredEntity = null"
+                                            @click="toggleEntityFilter(item.value)"
+                                        >
+                                            <!-- Bar -->
                                             <div
-                                                v-if="hoveredEntity === item.name"
-                                                class="pointer-events-none absolute bottom-full z-30 mb-2 whitespace-nowrap rounded-md bg-gray-900 px-3 py-2 text-left text-[11px] text-white shadow-lg"
+                                                class="chart-bar relative w-7 sm:w-8 rounded-t"
                                                 :class="[
-                                                    idx === by_entity.length - 1 && by_entity.length > 1
-                                                        ? 'right-0 chart-tooltip-edge'
-                                                        : idx === 0 && by_entity.length > 2
-                                                        ? 'left-0 chart-tooltip-edge'
-                                                        : 'left-1/2 chart-tooltip-center'
+                                                    localFilters.business_entity === item.value
+                                                        ? 'bg-blue-700'
+                                                        : 'bg-blue-600 group-hover:bg-blue-700',
+                                                    hoveredEntity && hoveredEntity !== item.name ? 'opacity-35' : 'opacity-100'
                                                 ]"
+                                                :style="{
+                                                    height: chartsReady ? Math.max((item.total / entityChartMax) * 100, 3) + '%' : '0%',
+                                                    transitionDelay: !barIntroDone ? `${idx * 35}ms` : '0ms',
+                                                }"
                                             >
-                                                <div class="font-semibold text-white">{{ item.name }}</div>
-                                                <div class="mt-0.5 text-gray-300 tabular-nums">
-                                                    Total <strong class="text-white">{{ item.total }}</strong> · Open {{ item.open }} · Progress {{ item.progress }} · Closed {{ item.closed }}
+                                                <!-- Value directly above bar -->
+                                                <span
+                                                    v-if="hoveredEntity !== item.name || (item.total / entityChartMax) >= 0.72"
+                                                    class="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10.5px] font-semibold tabular-nums text-gray-700 transition-opacity duration-300"
+                                                    :class="chartsReady ? 'opacity-100' : 'opacity-0'"
+                                                >
+                                                    {{ item.total }}
+                                                </span>
+
+                                                <!-- Floating Dark Tooltip on Hover (edge-aware & height-aware, never clips) -->
+                                                <div
+                                                    v-if="hoveredEntity === item.name"
+                                                    class="pointer-events-none absolute z-30 whitespace-nowrap rounded-md bg-gray-900 px-2.5 py-1.5 text-left text-[11px] text-white shadow-lg"
+                                                    :class="[
+                                                        (item.total / entityChartMax) >= 0.72 ? 'top-2' : 'bottom-full mb-1.5',
+                                                        idx === by_entity.length - 1 && by_entity.length > 1
+                                                            ? 'right-0 chart-tooltip-edge'
+                                                            : idx === 0 && by_entity.length > 2
+                                                            ? 'left-0 chart-tooltip-edge'
+                                                            : 'left-1/2 chart-tooltip-center'
+                                                    ]"
+                                                >
+                                                    <div class="font-semibold text-white">{{ item.name }}</div>
+                                                    <div class="mt-0.5 text-gray-300 tabular-nums">
+                                                        Total <strong class="text-white">{{ item.total }}</strong> · Open {{ item.open }} · Progress {{ item.progress }} · Closed {{ item.closed }}
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
-                            </div>
 
-                            <!-- X-Axis Entity Labels -->
-                            <div
-                                class="mt-2.5 flex gap-1.5 sm:gap-3 px-2 sm:px-4"
-                                :class="useAngledLabels ? 'pb-6' : 'pb-1'"
-                            >
-                                <button
-                                    v-for="item in by_entity"
-                                    :key="'xlabel-' + item.name"
-                                    type="button"
-                                    @click="toggleEntityFilter(item.value)"
-                                    @mouseenter="hoveredEntity = item.name"
-                                    @mouseleave="hoveredEntity = null"
-                                    class="flex-1 min-w-0 text-center cursor-pointer px-0.5"
-                                    :title="`${item.name} (${item.total} temuan)`"
-                                >
-                                    <span
-                                        class="block truncate text-[11px] font-medium transition-colors"
-                                        :class="[
-                                            localFilters.business_entity === item.value || hoveredEntity === item.name
-                                                ? 'text-blue-700 font-semibold'
-                                                : 'text-gray-600',
-                                            useAngledLabels ? '-rotate-25 origin-top-right' : ''
-                                        ]"
+                                <!-- X-Axis Centered Multi-Line Entity Labels -->
+                                <div class="mt-1.5 flex items-start gap-1.5 px-2 pb-1">
+                                    <button
+                                        v-for="item in by_entity"
+                                        :key="'xlabel-' + item.name"
+                                        type="button"
+                                        @click="toggleEntityFilter(item.value)"
+                                        @mouseenter="hoveredEntity = item.name"
+                                        @mouseleave="hoveredEntity = null"
+                                        class="flex-1 min-w-0 text-center cursor-pointer px-0.5"
+                                        :title="`${item.name} (${item.total} temuan)`"
                                     >
-                                        {{ item.name }}
-                                    </span>
-                                </button>
+                                        <span
+                                            class="block text-[10px] leading-[1.22] break-words transition-colors"
+                                            :class="
+                                                localFilters.business_entity === item.value || hoveredEntity === item.name
+                                                    ? 'text-blue-700 font-semibold'
+                                                    : 'text-gray-600 font-medium'
+                                            "
+                                        >
+                                            {{ item.name }}
+                                        </span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div v-else class="py-16 text-center text-xs text-gray-400">
+                <div v-else class="py-12 text-center text-xs text-gray-400">
                     Belum ada data temuan untuk filter yang dipilih.
                 </div>
             </div>
@@ -890,6 +921,7 @@ const deadlineMeta = (f) => {
 .chart-bar {
     transition:
         height 680ms cubic-bezier(0.22, 1, 0.36, 1),
+        width 680ms cubic-bezier(0.22, 1, 0.36, 1),
         background-color 180ms ease,
         opacity 180ms ease;
 }
@@ -923,6 +955,28 @@ const deadlineMeta = (f) => {
         opacity: 1;
         transform: translateY(0);
     }
+}
+
+.entity-chart-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #d1d5db transparent;
+}
+
+.entity-chart-scroll::-webkit-scrollbar {
+    height: 6px;
+}
+
+.entity-chart-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.entity-chart-scroll::-webkit-scrollbar-thumb {
+    background-color: #d1d5db;
+    border-radius: 9999px;
+}
+
+.entity-chart-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: #9ca3af;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -72,6 +72,7 @@ const form = useForm({
     city: props.bap?.city || 'Cirebon',
     intro_text: props.bap?.intro_text || `Pada hari ini ${formatIndoDate(initialDate, true)} Internal audit telah melakukan pemeriksaan atas Inventory stock ...`,
     finding_text: props.bap?.finding_text || '',
+    table_template: props.bap?.table_template || 'stock_opname',
     total_loss: props.bap?.total_loss ?? 0,
     auditor_name: props.bap?.auditor_name || props.defaultAuditorName || '',
     auditor_position: props.bap?.auditor_position || 'Team Internal Audit',
@@ -92,8 +93,9 @@ const responsibles = ref(
             name: r.name || '',
             position: r.position || '',
             percentage: Number(r.percentage || 0),
+            sign: r.sign !== false,
         }))
-        : [{ name: '', position: 'Retail Store Head', percentage: 100 }]
+        : [{ name: '', position: 'Kepala Toko', percentage: 100, sign: true }]
 );
 
 const signaturePreviewUrl = ref(props.bap?.auditor_signature_url || null);
@@ -115,11 +117,97 @@ if (!isEdit.value && !form.number) {
     generateNumber();
 }
 
+const GROUP_CATEGORY_PRESETS = ['PKP', 'ONLINE', 'KOREKSI', 'PLUS MINUS', 'WRITE OFF'];
+
+const TABLE_TEMPLATE_OPTIONS = [
+    {
+        value: 'stock_opname',
+        shortLabel: '1. Stock Opname Lengkap',
+        columnsSummary: 'Kode Item · Nama Barang · IMEI · Tgl Create · Saldo Akhir · Saldo Real · Selisih · Harga · Total',
+    },
+    {
+        value: 'ringkas_kode',
+        shortLabel: '2. Ringkas Kode & Harga Pokok',
+        columnsSummary: 'Kode · Kode Item · Nama Barang · Harga Pokok · Selisih/Koreksi · Harga',
+    },
+];
+
+const selectedTemplateOption = computed(
+    () => TABLE_TEMPLATE_OPTIONS.find((t) => t.value === form.table_template) || TABLE_TEMPLATE_OPTIONS[0]
+);
+
 const subjectPresets = [
     'HASIL PEMERIKSAAN INVENTORY STOCK',
+    'HASIL PEMERIKSAAN STOCK GUDANG & ONLINE',
+    'HASIL PEMERIKSAAN KOREKSI & PLUS MINUS',
+    'BERITA ACARA WRITE OFF BARANG',
     'HASIL PEMERIKSAAN CASH OPNAME',
-    'HASIL PEMERIKSAAN ASET TOKO',
 ];
+
+const unitNameForTemplate = () => {
+    const store = (props.options.stores || []).find((s) => String(s.id) === form.store_id);
+    if (store) return `${store.name.toUpperCase()}${store.regional ? ' – ' + store.regional : ''}`;
+    const cleaned = (form.location_label || '').replace(/^PADA\s+(TOKO|GUDANG|UNIT)\s+/i, '').trim();
+    return cleaned || 'UNIT TERKAIT';
+};
+
+const contentTemplates = computed(() => {
+    const dateFull = formatIndoDate(form.bap_date, true);
+    const unit = unitNameForTemplate();
+    const shortUnit = unit.split(' – ')[0];
+
+    return [
+        {
+            key: 'inventory_nbh',
+            label: 'Inventory Stock (NBH)',
+            subject: 'HASIL PEMERIKSAAN INVENTORY STOCK',
+            intro: `Pada hari ini ${dateFull} Internal Audit telah melakukan pemeriksaan atas Inventory Stock ${unit}.`,
+            finding: `Dari hasil pemeriksaan terhadap stock HP, KP, VF, & Accessories pada ${shortUnit} terdapat ketidaksesuaian antara data pada catatan di sistem CSA dengan fisik.`,
+            defaultGroup: 'PKP',
+        },
+        {
+            key: 'pkp_online',
+            label: 'PKP & Online',
+            subject: 'HASIL PEMERIKSAAN INVENTORY STOCK PKP & ONLINE',
+            intro: `Pada hari ini ${dateFull} Internal Audit telah melakukan pemeriksaan atas Stock PKP dan Stock Online pada ${unit}.`,
+            finding: `Dari hasil pemeriksaan fisik dan pencocokan mutasi gudang serta stok online pada ${shortUnit} ditemukan selisih antara data sistem dan fisik dengan rincian sebagai berikut:`,
+            defaultGroup: 'PKP',
+        },
+        {
+            key: 'koreksi_plus_minus',
+            label: 'Koreksi / Plus Minus',
+            subject: 'HASIL PEMERIKSAAN KOREKSI & PLUS MINUS STOCK',
+            intro: `Pada hari ini ${dateFull} Internal Audit telah melakukan pemeriksaan dan verifikasi selisih lebih/kurang (Plus Minus) atas stok ${unit}.`,
+            finding: `Berdasarkan hasil pengecekan fisik ulang dan penelusuran histori transaksi pada ${shortUnit}, perlu dilakukan koreksi stok sistem agar sesuai kondisi fisik aktual:`,
+            defaultGroup: 'KOREKSI',
+        },
+        {
+            key: 'write_off',
+            label: 'Write Off Barang',
+            subject: 'BERITA ACARA WRITE OFF INVENTORY STOCK',
+            intro: `Pada hari ini ${dateFull} Internal Audit bersama manajemen unit telah melakukan pemeriksaan terhadap barang rusak/usang/tidak layak jual pada ${unit}.`,
+            finding: `Dari hasil pemeriksaan fisik terhadap item tersebut pada ${shortUnit}, item dinyatakan layak untuk diajukan proses Write Off sesuai rincian di bawah ini:`,
+            defaultGroup: 'WRITE OFF',
+        },
+        {
+            key: 'cash_opname',
+            label: 'Cash Opname (Kas)',
+            subject: 'HASIL PEMERIKSAAN CASH OPNAME',
+            intro: `Pada hari ini ${dateFull} Internal Audit telah melakukan Cash Opname atas brankas, kas kasir, dan mutasi setoran pada ${unit}.`,
+            finding: `Berdasarkan hasil perhitungan fisik uang tunai dan pencocokan laporan penjualan harian pada ${shortUnit}, terdapat selisih kas sebagai berikut:`,
+            defaultGroup: null,
+        },
+    ];
+});
+
+const applyContentTemplate = (tpl) => {
+    form.subject = tpl.subject;
+    form.intro_text = tpl.intro;
+    form.finding_text = tpl.finding;
+    if (tpl.defaultGroup && itemGroups.value.length === 0) {
+        addItemGroup(tpl.defaultGroup);
+    }
+};
 
 const storeOptions = computed(() =>
     (props.options.stores || []).map((s) => ({
@@ -193,22 +281,35 @@ watch(
 );
 
 // Item Groups Management
+const emptyItemRow = () => ({
+    unit_code: '',
+    item_code: '',
+    item_name: '',
+    imei: '-',
+    created_date: '',
+    system_stock: 0,
+    real_stock: 0,
+    diff: 0,
+    price: 0,
+    total: 0,
+});
+
+const isCustomGroupLabel = (label) => !GROUP_CATEGORY_PRESETS.includes(String(label || '').toUpperCase());
+
+const setGroupCategory = (group, category) => {
+    if (category === 'CUSTOM') {
+        if (!isCustomGroupLabel(group.label)) {
+            group.label = '';
+        }
+    } else {
+        group.label = category;
+    }
+};
+
 const addItemGroup = (label = 'PKP') => {
     itemGroups.value.push({
         label,
-        rows: [
-            {
-                item_code: '',
-                item_name: '',
-                imei: '-',
-                created_date: '',
-                system_stock: 0,
-                real_stock: 0,
-                diff: 0,
-                price: 0,
-                total: 0,
-            },
-        ],
+        rows: [emptyItemRow()],
     });
 };
 
@@ -217,17 +318,7 @@ const removeItemGroup = (gIdx) => {
 };
 
 const addItemRow = (gIdx) => {
-    itemGroups.value[gIdx].rows.push({
-        item_code: '',
-        item_name: '',
-        imei: '-',
-        created_date: '',
-        system_stock: 0,
-        real_stock: 0,
-        diff: 0,
-        price: 0,
-        total: 0,
-    });
+    itemGroups.value[gIdx].rows.push(emptyItemRow());
 };
 
 const removeItemRow = (gIdx, rIdx) => {
@@ -239,10 +330,40 @@ const recalcRow = (row) => {
     const real = Number(row.real_stock || 0);
     const price = Math.max(0, Number(row.price || 0));
     row.diff = real - sys;
-    row.total = row.diff * price;
+    row.total = Math.round(row.diff * price * 100) / 100;
 };
 
+const recalcRowFromDiff = (row) => {
+    const diff = Number(row.diff || 0);
+    const price = Math.max(0, Number(row.price || 0));
+    row.system_stock = 0;
+    row.real_stock = 0;
+    row.total = Math.round(diff * price * 100) / 100;
+};
+
+const recalcRowPriceOnly = (row) => {
+    const diff = Number(row.diff || 0);
+    const price = Math.max(0, Number(row.price || 0));
+    row.total = Math.round(diff * price * 100) / 100;
+};
+
+const groupSubtotal = (group) =>
+    Math.round((group.rows || []).reduce((acc, r) => acc + Number(r.total || 0), 0) * 100) / 100;
+
+const computedItemsNetTotal = computed(() => {
+    let sum = 0;
+    for (const g of itemGroups.value) {
+        for (const r of g.rows) {
+            sum += Number(r.total || 0);
+        }
+    }
+    return Math.round(sum * 100) / 100;
+});
+
 const computedItemsLoss = computed(() => {
+    if (computedItemsNetTotal.value < 0) {
+        return Math.abs(computedItemsNetTotal.value);
+    }
     let sum = 0;
     for (const g of itemGroups.value) {
         for (const r of g.rows) {
@@ -251,7 +372,7 @@ const computedItemsLoss = computed(() => {
             }
         }
     }
-    return sum;
+    return Math.round(sum * 100) / 100;
 });
 
 const applyItemsLossToTotal = () => {
@@ -261,7 +382,20 @@ const applyItemsLossToTotal = () => {
 // Responsibles Management
 const addResponsible = () => {
     const remaining = Math.max(0, 100 - totalPercentage.value);
-    responsibles.value.push({ name: '', position: '', percentage: remaining });
+    responsibles.value.push({ name: '', position: '', percentage: remaining, sign: true });
+};
+
+const keepLeadershipSignersOnly = () => {
+    const pattern = /(kepala|gudang|divisi|head|pimpinan|manager|spv|supervisor)/i;
+    let anyMatched = false;
+    responsibles.value.forEach((r) => {
+        const isLeader = pattern.test(r.position || '');
+        r.sign = isLeader;
+        if (isLeader) anyMatched = true;
+    });
+    if (!anyMatched && responsibles.value.length > 0) {
+        responsibles.value[0].sign = true;
+    }
 };
 
 const removeResponsible = (idx) => {
@@ -275,7 +409,7 @@ const totalPercentage = computed(() =>
 const computedResponsibles = computed(() =>
     responsibles.value.map((r) => ({
         ...r,
-        amount: Math.round((Number(form.total_loss || 0) * Number(r.percentage || 0)) / 100),
+        amount: Math.round(((Number(form.total_loss || 0) * Number(r.percentage || 0)) / 100) * 100) / 100,
     }))
 );
 
@@ -309,6 +443,7 @@ const livePreviewBap = computed(() => ({
     city: form.city,
     intro_text: form.intro_text,
     finding_text: form.finding_text,
+    table_template: form.table_template,
     item_groups: itemGroups.value,
     total_loss: Number(form.total_loss || 0),
     responsibles: computedResponsibles.value,
@@ -335,7 +470,15 @@ const submit = () => {
     });
 };
 
-const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+const formatRp = (val) => {
+    const num = Number(val || 0);
+    const hasDecimal = Math.abs(num - Math.round(num)) > 0.001;
+    const formatted = Math.abs(num).toLocaleString('id-ID', {
+        minimumFractionDigits: hasDecimal ? 2 : 0,
+        maximumFractionDigits: hasDecimal ? 2 : 0,
+    });
+    return `${num < 0 ? '-Rp ' : 'Rp '}${formatted}`;
+};
 </script>
 
 <template>
@@ -561,8 +704,24 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
 
                     <!-- 3. Narasi Berita Acara -->
                     <div class="bg-white rounded-lg border border-gray-200 p-4 sm:p-5 space-y-3.5 text-xs">
-                        <div class="text-xs font-semibold text-gray-900 border-b border-gray-100 pb-2">
-                            3. Narasi Berita Acara
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2">
+                            <span class="text-xs font-semibold text-gray-900">3. Narasi Berita Acara</span>
+                            <span class="text-[11px] text-gray-500">Pilih template isi cepat atau ubah manual</span>
+                        </div>
+
+                        <div>
+                            <div class="text-[11px] font-medium text-gray-600 mb-1.5">Template Isi BAP:</div>
+                            <div class="flex flex-wrap gap-1.5">
+                                <button
+                                    v-for="tpl in contentTemplates"
+                                    :key="tpl.key"
+                                    type="button"
+                                    @click="applyContentTemplate(tpl)"
+                                    class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-200 bg-gray-50 text-gray-700 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition-colors cursor-pointer"
+                                >
+                                    {{ tpl.label }}
+                                </button>
+                            </div>
                         </div>
 
                         <div>
@@ -593,117 +752,245 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                     </div>
 
                     <!-- 4. Rincian Item Selisih (Opsional) -->
-                    <div class="bg-white rounded-lg border border-gray-200 p-4 sm:p-5 space-y-3.5 text-xs">
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2">
+                    <div class="bg-white rounded-lg border border-gray-200 p-4 sm:p-5 space-y-4 text-xs">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-gray-100 pb-3">
                             <div>
-                                <div class="text-xs font-semibold text-gray-900">4. Rincian Item Selisih (Opsional)</div>
-                                <p class="text-[11px] text-gray-500">Tambahkan tabel rincian barang (mis. grup PKP / Non-PKP) bila diperlukan.</p>
+                                <div class="text-xs font-semibold text-gray-900">4. Rincian Item Pemeriksaan (Opsional)</div>
+                                <p class="text-[11px] text-gray-500 mt-0.5">
+                                    Kolom: {{ selectedTemplateOption.columnsSummary }}
+                                </p>
                             </div>
+
+                            <!-- Compact Segmented Template Toggle -->
+                            <div class="inline-flex p-0.5 bg-gray-100 rounded-lg border border-gray-200/80 shrink-0 self-start sm:self-center">
+                                <button
+                                    v-for="tplOpt in TABLE_TEMPLATE_OPTIONS"
+                                    :key="tplOpt.value"
+                                    type="button"
+                                    @click="form.table_template = tplOpt.value"
+                                    class="px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer whitespace-nowrap"
+                                    :class="
+                                        form.table_template === tplOpt.value
+                                            ? 'bg-white text-gray-900 shadow-2xs'
+                                            : 'text-gray-500 hover:text-gray-800'
+                                    "
+                                >
+                                    {{ tplOpt.shortLabel }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-[11px] text-gray-500 mr-1">Tambah Grup:</span>
+                            <button
+                                v-for="cat in GROUP_CATEGORY_PRESETS"
+                                :key="cat"
+                                type="button"
+                                @click="addItemGroup(cat)"
+                                class="px-2.5 py-1 text-[11px] font-medium rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors cursor-pointer"
+                            >
+                                + {{ cat }}
+                            </button>
                             <button
                                 type="button"
-                                @click="addItemGroup(itemGroups.length === 0 ? 'PKP' : 'NON PKP')"
-                                class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                @click="addItemGroup('LAINNYA')"
+                                class="px-2.5 py-1 text-[11px] font-medium rounded-md border border-dashed border-gray-300 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
                             >
-                                + Tambah Grup Item
+                                + Lainnya (Manual)
                             </button>
                         </div>
 
-                        <div v-if="itemGroups.length === 0" class="text-[11px] text-gray-400 italic">
-                            Belum ada rincian tabel item. Klik "+ Tambah Grup Item" jika ingin melampirkan tabel barang hilang.
+                        <div v-if="itemGroups.length === 0" class="rounded-md border border-dashed border-gray-200 bg-gray-50/50 px-3 py-2.5 text-[11px] text-gray-500">
+                            Belum ada grup tabel item. Pilih salah satu kategori di atas jika ingin melampirkan rincian barang.
                         </div>
 
                         <div
                             v-for="(group, gIdx) in itemGroups"
                             :key="gIdx"
-                            class="border border-gray-200 rounded-lg p-3 space-y-2.5 bg-gray-50/40"
+                            class="border border-gray-200 rounded-lg overflow-hidden bg-white"
                         >
-                            <div class="flex items-center justify-between gap-2">
-                                <input
-                                    v-model="group.label"
-                                    type="text"
-                                    placeholder="Label Grup (mis. PKP)"
-                                    class="w-48 h-8 rounded border-gray-300 bg-white text-xs font-semibold uppercase"
-                                />
-                                <div class="flex items-center gap-2">
+                            <!-- Group Header -->
+                            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gray-50 border-b border-gray-200">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-xs font-semibold text-gray-700">{{ gIdx + 1 }}.</span>
+                                    <select
+                                        :value="isCustomGroupLabel(group.label) ? 'CUSTOM' : group.label"
+                                        @change="setGroupCategory(group, $event.target.value)"
+                                        class="h-7 rounded-md border-gray-300 bg-white text-[11px] font-semibold text-gray-800 py-0 pr-7"
+                                    >
+                                        <option v-for="cat in GROUP_CATEGORY_PRESETS" :key="cat" :value="cat">
+                                            {{ cat }}
+                                        </option>
+                                        <option value="CUSTOM">LAINNYA (Manual)</option>
+                                    </select>
+                                    <input
+                                        v-if="isCustomGroupLabel(group.label)"
+                                        v-model="group.label"
+                                        type="text"
+                                        placeholder="Ketik nama grup..."
+                                        class="w-40 h-7 rounded-md border-gray-300 bg-white text-[11px] font-semibold uppercase"
+                                    />
+                                </div>
+                                <div class="flex items-center gap-3">
                                     <button
                                         type="button"
                                         @click="addItemRow(gIdx)"
-                                        class="text-[11px] font-medium text-gray-700 hover:text-black underline cursor-pointer"
+                                        class="text-[11px] font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
                                     >
-                                        + Baris
+                                        + Tambah Baris
                                     </button>
                                     <button
                                         type="button"
                                         @click="removeItemGroup(gIdx)"
-                                        class="text-[11px] text-red-600 hover:text-red-800 cursor-pointer"
+                                        class="text-[11px] font-medium text-gray-400 hover:text-red-600 cursor-pointer"
                                     >
                                         Hapus Grup
                                     </button>
                                 </div>
                             </div>
 
-                            <div class="overflow-x-auto">
-                                <table class="w-full text-[11px] border-collapse">
-                                    <thead>
-                                        <tr class="text-gray-500 border-b border-gray-200">
-                                            <th class="py-1 pr-1.5 text-left font-medium w-24">Kode</th>
-                                            <th class="py-1 pr-1.5 text-left font-medium">Nama Barang</th>
-                                            <th class="py-1 pr-1.5 text-left font-medium w-16">IMEI</th>
-                                            <th class="py-1 pr-1.5 text-left font-medium w-24">Tgl Create</th>
-                                            <th class="py-1 pr-1.5 text-right font-medium w-14">Sistem</th>
-                                            <th class="py-1 pr-1.5 text-right font-medium w-14">Real</th>
-                                            <th class="py-1 pr-1.5 text-right font-medium w-12">Selisih</th>
-                                            <th class="py-1 pr-1.5 text-right font-medium w-24">Harga</th>
-                                            <th class="py-1 text-right font-medium w-24">Total</th>
-                                            <th class="py-1 w-6"></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="divide-y divide-gray-100">
-                                        <tr v-for="(row, rIdx) in group.rows" :key="rIdx">
-                                            <td class="py-1 pr-1"><input v-model="row.item_code" type="text" class="w-full h-7 px-1.5 text-[11px] rounded border-gray-300 bg-white" /></td>
-                                            <td class="py-1 pr-1"><input v-model="row.item_name" type="text" class="w-full h-7 px-1.5 text-[11px] rounded border-gray-300 bg-white" /></td>
-                                            <td class="py-1 pr-1"><input v-model="row.imei" type="text" class="w-full h-7 px-1.5 text-[11px] rounded border-gray-300 bg-white" /></td>
-                                            <td class="py-1 pr-1"><input v-model="row.created_date" type="text" placeholder="31-May-25" class="w-full h-7 px-1.5 text-[11px] rounded border-gray-300 bg-white" /></td>
-                                            <td class="py-1 pr-1"><input v-model.number="row.system_stock" type="number" @input="recalcRow(row)" class="w-full h-7 px-1.5 text-right text-[11px] rounded border-gray-300 bg-white" /></td>
-                                            <td class="py-1 pr-1"><input v-model.number="row.real_stock" type="number" @input="recalcRow(row)" class="w-full h-7 px-1.5 text-right text-[11px] rounded border-gray-300 bg-white" /></td>
-                                            <td class="py-1 pr-1 text-right font-semibold text-gray-800 tabular-nums">{{ row.diff }}</td>
-                                            <td class="py-1 pr-1"><input v-model.number="row.price" type="number" min="0" @input="recalcRow(row)" class="w-full h-7 px-1.5 text-right text-[11px] rounded border-gray-300 bg-white" /></td>
-                                            <td class="py-1 text-right font-semibold text-gray-800 tabular-nums whitespace-nowrap">{{ formatRp(row.total) }}</td>
-                                            <td class="py-1 pl-1 text-center">
-                                                <button type="button" @click="removeItemRow(gIdx, rIdx)" class="text-gray-400 hover:text-red-600 cursor-pointer">✕</button>
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
+                            <!-- Template 1 Rows: Clean 2-Row Structured Card Grid (No Horizontal Overflow) -->
+                            <div v-if="form.table_template === 'stock_opname'" class="divide-y divide-gray-100">
+                                <div v-for="(row, rIdx) in group.rows" :key="rIdx" class="p-3 space-y-2 hover:bg-gray-50/40">
+                                    <div class="grid grid-cols-12 gap-2 items-end">
+                                        <div class="col-span-4 sm:col-span-3">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5">Kode Item</label>
+                                            <input v-model="row.item_code" type="text" placeholder="29020368" class="w-full h-8 px-2 text-[11px] rounded-md border-gray-300 bg-white" />
+                                        </div>
+                                        <div class="col-span-8 sm:col-span-5">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5">Nama Barang</label>
+                                            <input v-model="row.item_name" type="text" placeholder="Nama produk..." class="w-full h-8 px-2 text-[11px] rounded-md border-gray-300 bg-white" />
+                                        </div>
+                                        <div class="col-span-6 sm:col-span-2">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5">IMEI</label>
+                                            <input v-model="row.imei" type="text" placeholder="-" class="w-full h-8 px-2 text-[11px] rounded-md border-gray-300 bg-white" />
+                                        </div>
+                                        <div class="col-span-6 sm:col-span-2">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5">Tgl Create</label>
+                                            <input v-model="row.created_date" type="text" placeholder="31-May-25" class="w-full h-8 px-2 text-[11px] rounded-md border-gray-300 bg-white" />
+                                        </div>
+                                    </div>
+
+                                    <div class="grid grid-cols-12 gap-2 items-end">
+                                        <div class="col-span-4 sm:col-span-2">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5 text-right">Saldo Akhir</label>
+                                            <input v-model.number="row.system_stock" type="number" @input="recalcRow(row)" class="w-full h-8 px-2 text-right text-[11px] rounded-md border-gray-300 bg-white tabular-nums" />
+                                        </div>
+                                        <div class="col-span-4 sm:col-span-2">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5 text-right">Saldo Real</label>
+                                            <input v-model.number="row.real_stock" type="number" @input="recalcRow(row)" class="w-full h-8 px-2 text-right text-[11px] rounded-md border-gray-300 bg-white tabular-nums" />
+                                        </div>
+                                        <div class="col-span-4 sm:col-span-2">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5 text-right">Selisih</label>
+                                            <input v-model.number="row.diff" type="number" @input="recalcRowFromDiff(row)" class="w-full h-8 px-2 text-right font-semibold text-[11px] rounded-md border-gray-300 bg-white tabular-nums" />
+                                        </div>
+                                        <div class="col-span-6 sm:col-span-3">
+                                            <label class="block text-[10px] font-medium text-gray-500 mb-0.5 text-right">Harga Satuan (Rp)</label>
+                                            <input v-model.number="row.price" type="number" min="0" step="0.01" @input="recalcRowPriceOnly(row)" class="w-full h-8 px-2 text-right text-[11px] rounded-md border-gray-300 bg-white tabular-nums" />
+                                        </div>
+                                        <div class="col-span-6 sm:col-span-3 flex items-center justify-between gap-2 h-8 pl-1">
+                                            <div class="text-right flex-1">
+                                                <div class="text-[10px] text-gray-400 leading-none">Total</div>
+                                                <div class="text-[11px] font-semibold text-gray-900 tabular-nums whitespace-nowrap mt-0.5">{{ formatRp(row.total) }}</div>
+                                            </div>
+                                            <button type="button" @click="removeItemRow(gIdx, rIdx)" title="Hapus baris" class="p-1 text-gray-400 hover:text-red-600 cursor-pointer">✕</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Template 2 Rows: Clean Proportional Grid (Zero Horizontal Overflow) -->
+                            <div v-else class="divide-y divide-gray-100">
+                                <div class="hidden sm:grid grid-cols-12 gap-2 px-3 py-1.5 bg-gray-50/60 text-[10px] font-medium text-gray-500 border-b border-gray-100">
+                                    <div class="col-span-2">Kode</div>
+                                    <div class="col-span-2">Kode Item</div>
+                                    <div class="col-span-3">Nama Barang</div>
+                                    <div class="col-span-2 text-right">Harga Pokok</div>
+                                    <div class="col-span-1 text-right">Selisih</div>
+                                    <div class="col-span-2 text-right">Harga</div>
+                                </div>
+                                <div v-for="(row, rIdx) in group.rows" :key="rIdx" class="p-2.5 sm:px-3 sm:py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center hover:bg-gray-50/40">
+                                    <div class="sm:col-span-2">
+                                        <label class="sm:hidden block text-[10px] text-gray-500 mb-0.5">Kode</label>
+                                        <input v-model="row.unit_code" type="text" placeholder="TPRM" class="w-full h-8 px-2 text-[11px] rounded-md border-gray-300 bg-white" />
+                                    </div>
+                                    <div class="sm:col-span-2">
+                                        <label class="sm:hidden block text-[10px] text-gray-500 mb-0.5">Kode Item</label>
+                                        <input v-model="row.item_code" type="text" placeholder="29020368" class="w-full h-8 px-2 text-[11px] rounded-md border-gray-300 bg-white tabular-nums" />
+                                    </div>
+                                    <div class="sm:col-span-3">
+                                        <label class="sm:hidden block text-[10px] text-gray-500 mb-0.5">Nama Barang</label>
+                                        <input v-model="row.item_name" type="text" placeholder="Nama barang..." class="w-full h-8 px-2 text-[11px] rounded-md border-gray-300 bg-white" />
+                                    </div>
+                                    <div class="sm:col-span-2">
+                                        <label class="sm:hidden block text-[10px] text-gray-500 mb-0.5">Harga Pokok</label>
+                                        <input v-model.number="row.price" type="number" min="0" step="0.01" @input="recalcRowFromDiff(row)" class="w-full h-8 px-2 text-right text-[11px] rounded-md border-gray-300 bg-white tabular-nums" />
+                                    </div>
+                                    <div class="sm:col-span-1">
+                                        <label class="sm:hidden block text-[10px] text-gray-500 mb-0.5">Selisih/Koreksi</label>
+                                        <input v-model.number="row.diff" type="number" @input="recalcRowFromDiff(row)" class="w-full h-8 px-1.5 text-right font-semibold text-[11px] rounded-md border-gray-300 bg-white tabular-nums" />
+                                    </div>
+                                    <div class="sm:col-span-2 flex items-center justify-end gap-1.5">
+                                        <span class="text-[11px] font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ formatRp(row.total) }}</span>
+                                        <button type="button" @click="removeItemRow(gIdx, rIdx)" title="Hapus baris" class="p-1 text-gray-400 hover:text-red-600 cursor-pointer">✕</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Group Footer -->
+                            <div class="flex items-center justify-between px-3 py-2 bg-gray-50/70 border-t border-gray-200 text-[11px] text-gray-700">
+                                <span class="font-medium">{{ groupSubtotal(group) >= 0 ? `Total NBL ${group.label || 'Grup'}` : `Total NBH ${group.label || 'Grup'}` }}</span>
+                                <span class="font-semibold text-gray-900 tabular-nums">{{ formatRp(groupSubtotal(group)) }}</span>
                             </div>
                         </div>
 
-                        <div v-if="computedItemsLoss > 0" class="flex items-center justify-between pt-1 text-[11px]">
+                        <div v-if="itemGroups.length > 0" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
                             <span class="text-gray-600">
-                                Total NBH dari tabel rincian: <strong class="text-gray-900">{{ formatRp(computedItemsLoss) }}</strong>
+                                {{ computedItemsNetTotal >= 0 ? 'Total NBL Keseluruhan' : 'Total NBH Keseluruhan' }}:
+                                <strong class="text-gray-900 tabular-nums">{{ formatRp(computedItemsNetTotal) }}</strong>
                             </span>
                             <button
+                                v-if="computedItemsLoss > 0"
                                 type="button"
                                 @click="applyItemsLossToTotal"
-                                class="text-gray-800 font-medium underline hover:text-black cursor-pointer"
+                                class="text-blue-600 hover:text-blue-800 font-medium underline cursor-pointer"
                             >
-                                Gunakan ke Total NBH ↓
+                                Gunakan {{ formatRp(computedItemsLoss) }} ke Total NBH ↓
                             </button>
                         </div>
                     </div>
 
                     <!-- 5. Nilai Barang Hilang & Penanggung Jawab -->
                     <div class="bg-white rounded-lg border border-gray-200 p-4 sm:p-5 space-y-3.5 text-xs">
-                        <div class="flex items-center justify-between border-b border-gray-100 pb-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2">
                             <span class="text-xs font-semibold text-gray-900">5. Nilai Barang Hilang &amp; Penanggung Jawab</span>
-                            <button
-                                type="button"
-                                @click="addResponsible"
-                                class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
-                            >
-                                + Tambah Penanggung Jawab
-                            </button>
+                            <div class="flex items-center gap-1.5">
+                                <button
+                                    v-if="responsibles.length > 1"
+                                    type="button"
+                                    @click="keepLeadershipSignersOnly"
+                                    class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                    title="Centang TTD hanya untuk Kepala Toko / Kepala Gudang / Kepala Divisi"
+                                >
+                                    Hanya TTD Pimpinan
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="addResponsible"
+                                    class="px-2.5 py-1 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                >
+                                    + Tambah Penanggung Jawab
+                                </button>
+                            </div>
                         </div>
+
+                        <datalist id="bap-signer-positions">
+                            <option value="Kepala Toko" />
+                            <option value="Kepala Gudang" />
+                            <option value="Kepala Divisi" />
+                            <option value="Retail Store Head" />
+                            <option value="Staff" />
+                        </datalist>
 
                         <div class="max-w-xs">
                             <label for="bap-loss" class="block text-[11px] font-medium text-gray-600 mb-1">
@@ -714,7 +1001,7 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                                 v-model.number="form.total_loss"
                                 type="number"
                                 min="0"
-                                step="1"
+                                step="0.01"
                                 class="w-full h-9 rounded-lg border-gray-300 bg-white text-xs text-gray-900 font-medium focus:border-gray-500 focus:ring-gray-500"
                             />
                         </div>
@@ -725,7 +1012,7 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                                 :key="idx"
                                 class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
                             >
-                                <div class="sm:col-span-4">
+                                <div class="sm:col-span-3">
                                     <input
                                         v-model="person.name"
                                         type="text"
@@ -737,7 +1024,8 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                                     <input
                                         v-model="person.position"
                                         type="text"
-                                        placeholder="Jabatan (mis. Retail Store Head)"
+                                        list="bap-signer-positions"
+                                        placeholder="Jabatan (mis. Kepala Toko / Kepala Gudang)"
                                         class="w-full h-8 rounded border-gray-300 bg-white text-xs"
                                     />
                                 </div>
@@ -752,15 +1040,23 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                                     />
                                     <span class="text-gray-500">%</span>
                                 </div>
-                                <div class="sm:col-span-2 flex items-center justify-between gap-1 text-[11px]">
+                                <div class="sm:col-span-3 flex items-center justify-between gap-2 text-[11px]">
                                     <span class="font-medium text-gray-800 tabular-nums truncate">
                                         {{ formatRp(computedResponsibles[idx]?.amount || 0) }}
                                     </span>
+                                    <label class="inline-flex items-center gap-1 text-gray-600 cursor-pointer shrink-0" title="Tampilkan di kolom tanda tangan Disetujui Oleh">
+                                        <input
+                                            v-model="person.sign"
+                                            type="checkbox"
+                                            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                        />
+                                        <span>TTD</span>
+                                    </label>
                                     <button
                                         v-if="responsibles.length > 1"
                                         type="button"
                                         @click="removeResponsible(idx)"
-                                        class="text-gray-400 hover:text-red-600 cursor-pointer"
+                                        class="text-gray-400 hover:text-red-600 cursor-pointer shrink-0"
                                     >
                                         ✕
                                     </button>
@@ -768,7 +1064,7 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                             </div>
 
                             <div class="flex items-center justify-between pt-1 text-[11px] text-gray-500">
-                                <span>Daftar ini otomatis masuk ke kolom tanda tangan <strong>Disetujui Oleh</strong>.</span>
+                                <span>Hanya baris bertanda <strong>TTD</strong> (cukup Kepala Toko / Gudang / Divisi) yang dicetak di kolom tanda tangan.</span>
                                 <span :class="Math.abs(totalPercentage - 100) < 0.01 ? 'text-gray-800 font-semibold' : 'text-red-600 font-semibold'">
                                     Total: {{ totalPercentage }}%
                                 </span>

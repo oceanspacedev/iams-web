@@ -573,12 +573,39 @@ class LhpCompilerService
             ?? $this->positiveInt($meta['entity']['id'] ?? null);
         $entityModel = $entityId ? BusinessEntity::active()->find($entityId) : null;
 
+        $auditeeSign = ($overrides['auditee_sign'] ?? '') !== '' ? $overrides['auditee_sign'] : $meta['auditee_pic'];
+
+        $rawSigns = $overrides['auditee_signs'] ?? null;
+        if (is_string($rawSigns)) {
+            $decoded = json_decode($rawSigns, true);
+            $rawSigns = is_array($decoded) ? $decoded : null;
+        }
+
+        $auditeeSigns = [];
+        if (is_array($rawSigns)) {
+            foreach ($rawSigns as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $name = trim((string) ($item['name'] ?? ''));
+                $role = trim((string) ($item['role'] ?? 'Pimpinan Unit')) ?: 'Pimpinan Unit';
+                if ($name !== '' || $role !== '') {
+                    $auditeeSigns[] = ['role' => $role, 'name' => $name !== '' ? $name : ' '];
+                }
+            }
+        }
+
+        if (empty($auditeeSigns)) {
+            $auditeeSigns = [['role' => 'Pimpinan Unit', 'name' => $auditeeSign]];
+        }
+
         return [
             'document_number' => ($overrides['document_number'] ?? '') !== '' ? $overrides['document_number'] : $meta['document_number'],
             'conclusion'      => ($overrides['conclusion'] ?? '') !== '' ? $overrides['conclusion'] : $compiled['default_conclusion'],
             'auditor_sign'    => ($overrides['auditor_sign'] ?? '') !== '' ? $overrides['auditor_sign'] : $meta['auditors_label'],
             'reviewer_sign'   => ($overrides['reviewer_sign'] ?? '') !== '' ? $overrides['reviewer_sign'] : $meta['coordinator_name'],
-            'auditee_sign'    => ($overrides['auditee_sign'] ?? '') !== '' ? $overrides['auditee_sign'] : $meta['auditee_pic'],
+            'auditee_sign'    => $auditeeSigns[0]['name'],
+            'auditee_signs'   => $auditeeSigns,
             'entity'          => $entityModel?->toLetterheadArray() ?? ($meta['entity'] ?? null),
             'entity_model'    => $entityModel,
         ];

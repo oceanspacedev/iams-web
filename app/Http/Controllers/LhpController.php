@@ -63,6 +63,7 @@ class LhpController extends Controller
             'auditor_sign'       => trim((string) $request->query('auditor_sign', '')),
             'reviewer_sign'      => trim((string) $request->query('reviewer_sign', '')),
             'auditee_sign'       => trim((string) $request->query('auditee_sign', '')),
+            'auditee_signs'      => $request->query('auditee_signs'),
             'business_entity_id' => $request->query('business_entity_id'),
         ];
 

@@ -43,7 +43,7 @@ class LhpExcelExportService
         $conclusion = $resolved['conclusion'];
         $auditorSign = $resolved['auditor_sign'];
         $reviewerSign = $resolved['reviewer_sign'];
-        $auditeeSign = $resolved['auditee_sign'];
+        $auditeeSigns = $resolved['auditee_signs'] ?? [['role' => 'Pimpinan Unit', 'name' => $resolved['auditee_sign']]];
         $entity = $resolved['entity'] ?? ($meta['entity'] ?? null);
         $logoPath = $resolved['entity_model']?->localLogoPath() ?? PublicAssetHelper::localPath($entity['logo_path'] ?? null);
         $tempLogoPath = null;
@@ -73,7 +73,7 @@ class LhpExcelExportService
         $row = $this->writeSummarySection($sheet, $row, $summary);
         $row = $this->writeFindingsMatrix($sheet, $row, $groups);
         $row = $this->writeConclusionSection($sheet, $row, $conclusion);
-        $this->writeSignatureSection($sheet, $row, $auditorSign, $reviewerSign, $auditeeSign);
+        $this->writeSignatureSection($sheet, $row, $auditorSign, $reviewerSign, $auditeeSigns);
 
         $filename = $this->compiler->exportFilename($meta['store']['name'] ?? 'Unit', $docNumber, 'xlsx');
 
@@ -450,50 +450,69 @@ class LhpExcelExportService
         int $row,
         string $auditorSign,
         string $reviewerSign,
-        string $auditeeSign
+        array $auditeeSigns
     ): void {
         $row = $this->writeSectionHeading($sheet, $row, 'IV. LEMBAR PENGESAHAN');
 
-        $boxes = [
-            ['A', 'D', 'Disusun Oleh (Tim Auditor)', $auditorSign],
-            ['E', 'I', 'Diperiksa Oleh (Koordinator Audit)', $reviewerSign],
-            ['J', 'M', 'Diketahui / Diterima Oleh (Pimpinan Unit)', $auditeeSign],
+        $allBoxes = [
+            ['Disusun Oleh (Tim Auditor)', $auditorSign],
+            ['Diperiksa Oleh (Koordinator Audit)', $reviewerSign],
         ];
-
-        $roleRow = $row;
-        $spaceRow = $row + 1;
-        $nameRow = $row + 2;
-
-        foreach ($boxes as [$c1, $c2, $roleLabel, $name]) {
-            $sheet->mergeCells("{$c1}{$roleRow}:{$c2}{$roleRow}");
-            $sheet->mergeCells("{$c1}{$spaceRow}:{$c2}{$spaceRow}");
-            $sheet->mergeCells("{$c1}{$nameRow}:{$c2}{$nameRow}");
-
-            $sheet->setCellValue("{$c1}{$roleRow}", $roleLabel);
-            $sheet->setCellValue("{$c1}{$nameRow}", $name);
-
-            $sheet->getStyle("{$c1}{$roleRow}:{$c2}{$roleRow}")->applyFromArray([
-                'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 9, 'color' => ['argb' => 'FF' . self::TEXT_MUTED]],
-                'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF' . self::SLATE_BG]],
-                'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
-                'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]]],
-            ]);
-            $sheet->getStyle("{$c1}{$spaceRow}:{$c2}{$spaceRow}")->applyFromArray([
-                'borders' => [
-                    'left'  => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]],
-                    'right' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]],
-                ],
-            ]);
-            $sheet->getStyle("{$c1}{$nameRow}:{$c2}{$nameRow}")->applyFromArray([
-                'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 9, 'color' => ['argb' => 'FF' . self::TEXT_DARK]],
-                'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
-                'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]]],
-            ]);
+        foreach ($auditeeSigns as $entry) {
+            $role = trim((string) ($entry['role'] ?? 'Pimpinan Unit')) ?: 'Pimpinan Unit';
+            $roleLabel = (stripos($role, 'diketahui') === 0 || stripos($role, 'diterima') === 0)
+                ? $role
+                : "Diketahui / Diterima ({$role})";
+            $allBoxes[] = [$roleLabel, (string) ($entry['name'] ?? '')];
         }
 
-        $sheet->getRowDimension($roleRow)->setRowHeight(20);
-        $sheet->getRowDimension($spaceRow)->setRowHeight(44);
-        $sheet->getRowDimension($nameRow)->setRowHeight(22);
+        $spanMap = [
+            1 => [['A', 'M']],
+            2 => [['A', 'F'], ['G', 'M']],
+            3 => [['A', 'D'], ['E', 'I'], ['J', 'M']],
+            4 => [['A', 'C'], ['D', 'F'], ['G', 'I'], ['J', 'M']],
+        ];
+
+        foreach (array_chunk($allBoxes, 4) as $chunk) {
+            $spans = $spanMap[count($chunk)];
+            $roleRow = $row;
+            $spaceRow = $row + 1;
+            $nameRow = $row + 2;
+
+            foreach ($chunk as $i => [$roleLabel, $name]) {
+                [$c1, $c2] = $spans[$i];
+                $sheet->mergeCells("{$c1}{$roleRow}:{$c2}{$roleRow}");
+                $sheet->mergeCells("{$c1}{$spaceRow}:{$c2}{$spaceRow}");
+                $sheet->mergeCells("{$c1}{$nameRow}:{$c2}{$nameRow}");
+
+                $sheet->setCellValue("{$c1}{$roleRow}", $roleLabel);
+                $sheet->setCellValue("{$c1}{$nameRow}", $name);
+
+                $sheet->getStyle("{$c1}{$roleRow}:{$c2}{$roleRow}")->applyFromArray([
+                    'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 9, 'color' => ['argb' => 'FF' . self::TEXT_MUTED]],
+                    'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF' . self::SLATE_BG]],
+                    'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
+                    'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]]],
+                ]);
+                $sheet->getStyle("{$c1}{$spaceRow}:{$c2}{$spaceRow}")->applyFromArray([
+                    'borders' => [
+                        'left'  => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]],
+                        'right' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]],
+                    ],
+                ]);
+                $sheet->getStyle("{$c1}{$nameRow}:{$c2}{$nameRow}")->applyFromArray([
+                    'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 9, 'color' => ['argb' => 'FF' . self::TEXT_DARK]],
+                    'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
+                    'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_LIGHT]]],
+                ]);
+            }
+
+            $sheet->getRowDimension($roleRow)->setRowHeight(20);
+            $sheet->getRowDimension($spaceRow)->setRowHeight(44);
+            $sheet->getRowDimension($nameRow)->setRowHeight(22);
+
+            $row += 4;
+        }
     }
 
     private function writeSectionHeading(Worksheet $sheet, int $row, string $title): int
