@@ -38,6 +38,8 @@ class AuditDocumentController extends Controller
             'uploaded_by'   => $request->user()->id,
         ]);
 
+        $audit->recordActingAuditor($request->user());
+
         return back()->with('success', 'Data saved! Dokumen ' . $validated['document_type'] . ' bertanda tangan berhasil diunggah.');
     }
 

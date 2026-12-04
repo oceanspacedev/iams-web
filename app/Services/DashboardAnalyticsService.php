@@ -18,12 +18,36 @@ class DashboardAnalyticsService
     /**
      * Parse and sanitize dashboard filter inputs from the HTTP request.
      *
-     * @return array{period: ?string, category_id: ?int, business_entity: ?string, status: ?string}
+     * @return array{period: ?string, month: ?int, year: ?int, category_id: ?int, business_entity: ?string, status: ?string}
      */
     public function parseFilters(Request $request): array
     {
         $period = trim((string) $request->query('period', ''));
         if (!preg_match('/^\d{4}-\d{2}$/', $period)) {
+            $period = null;
+        }
+
+        $monthRaw = $request->query('month');
+        $month = (is_numeric($monthRaw) && (int) $monthRaw >= 1 && (int) $monthRaw <= 12)
+            ? (int) $monthRaw
+            : null;
+
+        $yearRaw = $request->query('year');
+        $year = (is_numeric($yearRaw) && (int) $yearRaw >= 2000 && (int) $yearRaw <= 2100)
+            ? (int) $yearRaw
+            : null;
+
+        if ($period !== null && $month === null && $year === null) {
+            [$pYear, $pMonth] = array_map('intval', explode('-', $period));
+            if ($pMonth >= 1 && $pMonth <= 12) {
+                $year = $pYear;
+                $month = $pMonth;
+            }
+        }
+
+        if ($year !== null && $month !== null) {
+            $period = sprintf('%04d-%02d', $year, $month);
+        } else {
             $period = null;
         }
 
@@ -39,6 +63,7 @@ class DashboardAnalyticsService
             Finding::STATUS_WAITING_VERIFICATION,
             Finding::STATUS_VERIFIED,
             Finding::STATUS_CLOSED,
+            'REVIEW',
             'OVERDUE',
             'UNCLOSED',
         ];
@@ -47,6 +72,8 @@ class DashboardAnalyticsService
 
         return [
             'period'          => $period,
+            'month'           => $month,
+            'year'            => $year,
             'category_id'     => $categoryId,
             'business_entity' => $businessEntity,
             'status'          => $status,
@@ -54,18 +81,16 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Build the base Finding query matching period, category, business entity, and status filters.
+     * Build the base Finding query matching period/month/year, category, business entity, and status filters.
      *
-     * @param  array{period: ?string, category_id: ?int, business_entity: ?string, status: ?string}  $filters
+     * @param  array{period: ?string, month?: ?int, year?: ?int, category_id: ?int, business_entity: ?string, status: ?string}  $filters
      */
     public function findingQuery(array $filters, bool $applyStatus = true): Builder
     {
         $query = Finding::query();
 
-        if ($filters['period']) {
-            $start = Carbon::createFromFormat('Y-m-d', $filters['period'] . '-01')->startOfDay();
-            $end = $start->copy()->endOfMonth();
-            $query->whereHas('audit', fn ($q) => $q->whereBetween('audit_date', [$start->toDateString(), $end->toDateString()]));
+        if (!empty($filters['period']) || !empty($filters['year']) || !empty($filters['month'])) {
+            $query->whereHas('audit', fn ($q) => $this->applyDateFilter($q, $filters));
         }
 
         if ($filters['category_id']) {
@@ -99,6 +124,14 @@ class DashboardAnalyticsService
                 $query->overdue();
             } elseif ($filters['status'] === 'UNCLOSED') {
                 $query->where('findings.status', '!=', Finding::STATUS_CLOSED);
+            } elseif ($filters['status'] === 'REVIEW') {
+                $query->where(function ($rq) {
+                    $rq->where('findings.status', Finding::STATUS_WAITING_VERIFICATION)
+                        ->orWhere(function ($sq) {
+                            $sq->where('findings.is_severity_locked', false)
+                                ->where('findings.status', '!=', Finding::STATUS_CLOSED);
+                        });
+                });
             } else {
                 $query->where('findings.status', $filters['status']);
             }
@@ -108,19 +141,15 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Build the filtered Audit query matching period, category, and business entity.
+     * Build the filtered Audit query matching period/month/year, category, and business entity.
      *
-     * @param  array{period: ?string, category_id: ?int, business_entity: ?string, status: ?string}  $filters
+     * @param  array{period: ?string, month?: ?int, year?: ?int, category_id: ?int, business_entity: ?string, status: ?string}  $filters
      */
     public function auditQuery(array $filters): Builder
     {
         $query = Audit::query();
 
-        if ($filters['period']) {
-            $start = Carbon::createFromFormat('Y-m-d', $filters['period'] . '-01')->startOfDay();
-            $end = $start->copy()->endOfMonth();
-            $query->whereBetween('audit_date', [$start->toDateString(), $end->toDateString()]);
-        }
+        $this->applyDateFilter($query, $filters);
 
         if ($filters['category_id']) {
             $query->where('category_id', $filters['category_id']);
@@ -249,8 +278,9 @@ class DashboardAnalyticsService
                     'business_entity' => $entity !== '' ? $entity : 'Belum Diisi',
                     'category_name'   => $f->category?->name ?? $f->audit?->category?->name ?? '—',
                     'finding'         => Str::limit($f->finding, 120),
-                    'severity'        => $f->severity,
-                    'status'          => $f->status,
+                    'severity'           => $f->severity,
+                    'is_severity_locked' => (bool) $f->is_severity_locked,
+                    'status'             => $f->status,
                     'deadline'        => $deadline?->format('d M Y'),
                     'days_remaining'  => $daysRemaining,
                     'is_overdue'      => $isOverdue,
@@ -314,15 +344,28 @@ class DashboardAnalyticsService
             return ['value' => $item, 'label' => $item];
         })->all();
 
+        $availableYears = Audit::query()
+            ->whereNotNull('audit_date')
+            ->pluck('audit_date')
+            ->map(fn ($d) => (int) Carbon::parse($d)->format('Y'))
+            ->push((int) now()->format('Y'))
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
         return [
             'filters' => [
                 'period'          => $filters['period'] ?? '',
+                'month'           => $filters['month'] ? (string) $filters['month'] : '',
+                'year'            => $filters['year'] ? (string) $filters['year'] : '',
                 'category_id'     => $filters['category_id'] ? (string) $filters['category_id'] : '',
                 'business_entity' => $filters['business_entity'] ?? '',
                 'status'          => $filters['status'] ?? '',
             ],
             'filter_options' => [
                 'periods'    => FindingRecapExcelService::availablePeriods(),
+                'years'      => $availableYears,
                 'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
                 'entities'   => $entityOptions,
             ],
@@ -348,12 +391,30 @@ class DashboardAnalyticsService
         ];
     }
 
+    private function applyDateFilter(Builder $query, array $filters): void
+    {
+        if (!empty($filters['period'])) {
+            $start = Carbon::createFromFormat('Y-m-d', $filters['period'] . '-01')->startOfDay();
+            $end = $start->copy()->endOfMonth();
+            $query->whereBetween('audit_date', [$start->toDateString(), $end->toDateString()]);
+            return;
+        }
+
+        if (!empty($filters['year'])) {
+            $query->whereYear('audit_date', (int) $filters['year']);
+        }
+
+        if (!empty($filters['month'])) {
+            $query->whereMonth('audit_date', (int) $filters['month']);
+        }
+    }
+
     private function isFindingOverdue(Finding $f, Carbon $today): bool
     {
         if (in_array($f->status, [Finding::STATUS_CLOSED, Finding::STATUS_VERIFIED], true)) {
             return false;
         }
-        if ($f->severity === Finding::SEVERITY_CONTINUOUS) {
+        if ($f->isWithoutDeadline()) {
             return false;
         }
         $ap = $f->actionPlan;

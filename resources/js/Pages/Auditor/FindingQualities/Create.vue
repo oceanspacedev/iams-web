@@ -208,6 +208,7 @@ const submit = () => {
                                 v-model="form.impact_amount"
                                 type="number"
                                 min="0"
+                                step="0.01"
                                 placeholder="0"
                                 class="w-full pl-9 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 tabular-nums"
                             />

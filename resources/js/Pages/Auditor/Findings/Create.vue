@@ -2,6 +2,7 @@
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import OperationalFindingMatrix from '@/Components/OperationalFindingMatrix.vue';
 
 const props = defineProps({
     audit: {
@@ -16,11 +17,25 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    findingTemplates: {
+        type: Array,
+        default: () => [],
+    },
+    defaultTemplateKey: {
+        type: String,
+        default: null,
+    },
+    existingFindings: {
+        type: Array,
+        default: () => [],
+    },
     routePrefix: {
         type: String,
         default: '',
     },
 });
+
+const inputMode = ref(props.defaultTemplateKey ? 'template' : 'single');
 
 const currentPrefix = computed(() => {
     if (props.routePrefix) return props.routePrefix;
@@ -84,23 +99,63 @@ const submit = () => {
     <AppLayout title="Buat Finding Baru">
         <Head :title="`Tambah Finding - ${audit.audit_number}`" />
 
-        <div class="mb-6">
-            <div class="flex items-center gap-2 text-xs text-gray-500 mb-1">
-                <Link :href="route(`${currentPrefix}audits.index`)" class="hover:text-blue-600">Audits</Link>
-                <span>/</span>
-                <Link :href="route(`${currentPrefix}audits.show`, audit.id)" class="hover:text-blue-600">{{ audit.audit_number }}</Link>
-                <span>/</span>
-                <span class="text-gray-900 font-medium">Buat Finding</span>
+        <div class="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+            <div>
+                <div class="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                    <Link :href="route(`${currentPrefix}audits.index`)" class="hover:text-blue-600">Audits</Link>
+                    <span>/</span>
+                    <Link :href="route(`${currentPrefix}audits.show`, audit.id)" class="hover:text-blue-600">{{ audit.audit_number }}</Link>
+                    <span>/</span>
+                    <span class="text-gray-900 font-medium">Buat Finding</span>
+                </div>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Tambah Temuan Audit (Finding)</h1>
+                <p class="text-xs text-gray-500 mt-1">
+                    Audit No: {{ audit.audit_number }}
+                    <span v-if="audit.audit_type">• {{ audit.audit_type }}</span>
+                    • Toko: {{ audit.store.name }}
+                </p>
             </div>
-            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Tambah Temuan Audit (Finding)</h1>
-            <p class="text-xs text-gray-500 mt-1">
-                Audit No: {{ audit.audit_number }}
-                <span v-if="audit.audit_type">• {{ audit.audit_type }}</span>
-                • Toko: {{ audit.store.name }}
-            </p>
+
+            <div class="inline-flex rounded-md border border-gray-200 bg-white p-0.5 text-xs shadow-2xs self-start sm:self-auto">
+                <button
+                    type="button"
+                    @click="inputMode = 'template'"
+                    class="px-3 py-1.5 rounded font-medium transition-colors cursor-pointer"
+                    :class="
+                        inputMode === 'template'
+                            ? 'bg-slate-800 text-white'
+                            : 'text-gray-600 hover:text-gray-900'
+                    "
+                >
+                    Template Checklist (Operasional &amp; Virtual)
+                </button>
+                <button
+                    type="button"
+                    @click="inputMode = 'single'"
+                    class="px-3 py-1.5 rounded font-medium transition-colors cursor-pointer"
+                    :class="
+                        inputMode === 'single'
+                            ? 'bg-slate-800 text-white'
+                            : 'text-gray-600 hover:text-gray-900'
+                    "
+                >
+                    Input Satuan
+                </button>
+            </div>
         </div>
 
-        <div class="bg-white rounded border border-gray-200 p-6 shadow-xs w-full">
+        <OperationalFindingMatrix
+            v-if="inputMode === 'template' && findingTemplates.length > 0"
+            :audit="audit"
+            :categories="categories"
+            :sops="sops"
+            :finding-templates="findingTemplates"
+            :default-template-key="defaultTemplateKey"
+            :existing-findings="existingFindings"
+            :current-prefix="currentPrefix"
+        />
+
+        <div v-else class="bg-white rounded border border-gray-200 p-6 shadow-xs w-full">
             <form @submit.prevent="submit" class="space-y-6 text-xs">
                 <!-- Row 1: Category & Kelompok Temuan -->
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -187,13 +242,14 @@ const submit = () => {
                             <option value="MEDIUM">Medium (Timeline SLA: 8 - 14 hari)</option>
                             <option value="MAJOR">Major (Timeline SLA: 15 - 30 hari)</option>
                             <option value="CONTINUOUS">Continuous (Dalam Monitoring)</option>
+                            <option value="KESESUAIAN">Kesesuaian (Tidak Ada Temuan)</option>
                         </select>
                         <div v-if="form.errors.severity" class="text-red-600 text-[11px] mt-1">{{ form.errors.severity }}</div>
                     </div>
                 </div>
 
                 <!-- Severity SLA Info Guide -->
-                <div class="bg-gray-50/80 border border-gray-200 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
+                <div class="bg-gray-50/80 border border-gray-200 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center text-xs">
                     <!-- Minor Card -->
                     <button
                         type="button"
@@ -257,6 +313,22 @@ const submit = () => {
                         </div>
                         <div class="text-[11px] text-purple-700/90 mt-0.5 font-medium">Monitoring</div>
                     </button>
+
+                    <!-- Kesesuaian Card -->
+                    <button
+                        type="button"
+                        @click="form.severity = 'KESESUAIAN'"
+                        class="col-span-2 sm:col-span-1 p-2.5 rounded-lg border text-center transition-all cursor-pointer select-none"
+                        :class="form.severity === 'KESESUAIAN'
+                            ? 'bg-sky-100 border-sky-500 ring-2 ring-sky-400 text-sky-950 font-bold shadow-xs'
+                            : 'bg-sky-50/70 border-sky-200 text-sky-800 hover:bg-sky-100/60 hover:border-sky-300'"
+                    >
+                        <div class="text-xs font-semibold flex items-center justify-center gap-1">
+                            <span>Kesesuaian</span>
+                            <span v-if="form.severity === 'KESESUAIAN'" class="text-sky-700 text-[11px]">✓</span>
+                        </div>
+                        <div class="text-[11px] text-sky-700/90 mt-0.5 font-medium">Tidak Ada Temuan</div>
+                    </button>
                 </div>
 
                 <!-- Row 2: NBH (Nilai Barang Hilang) & NBL (Nilai Barang Lebih) -->
@@ -271,6 +343,7 @@ const submit = () => {
                                 v-model="form.loss_amount"
                                 type="number"
                                 min="0"
+                                step="0.01"
                                 placeholder="0"
                                 class="w-full pl-9 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                             />
@@ -287,6 +360,7 @@ const submit = () => {
                                 v-model="form.surplus_amount"
                                 type="number"
                                 min="0"
+                                step="0.01"
                                 placeholder="0"
                                 class="w-full pl-9 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                             />

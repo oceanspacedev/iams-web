@@ -52,6 +52,14 @@ class Finding extends Model
     const SEVERITY_MEDIUM     = 'MEDIUM';
     const SEVERITY_MAJOR      = 'MAJOR';
     const SEVERITY_CONTINUOUS = 'CONTINUOUS';
+    const SEVERITY_KESESUAIAN = 'KESESUAIAN';
+
+    const NON_SLA_SEVERITIES = [
+        self::SEVERITY_CONTINUOUS,
+        self::SEVERITY_KESESUAIAN,
+    ];
+
+    const VALIDATION_RULE_SEVERITY = 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS,KESESUAIAN';
 
     // Legacy fallback
     const SEVERITY_CRITICAL    = 'CRITICAL';
@@ -83,6 +91,12 @@ class Finding extends Model
                 'label'    => 'Continuous',
                 'timeline' => 'Dalam Monitoring',
                 'badge'    => 'bg-purple-100 text-purple-800 border-purple-300',
+            ],
+            self::SEVERITY_KESESUAIAN => [
+                'id'       => self::SEVERITY_KESESUAIAN,
+                'label'    => 'Kesesuaian',
+                'timeline' => 'Tidak Ada Temuan',
+                'badge'    => 'bg-sky-100 text-sky-800 border-sky-300',
             ],
         ];
     }
@@ -146,7 +160,7 @@ class Finding extends Model
 
     public function scopeOverdue($query)
     {
-        return $query->where('severity', '!=', self::SEVERITY_CONTINUOUS)
+        return $query->whereNotIn('severity', self::NON_SLA_SEVERITIES)
             ->whereHas('actionPlan', function ($q) {
                 $q->where('deadline', '<', now()->toDateString())
                   ->where('status', '!=', 'COMPLETED');
@@ -157,7 +171,7 @@ class Finding extends Model
     {
         return $query->where('status', self::STATUS_CLOSED)
             ->where(function ($q) {
-                $q->where('severity', self::SEVERITY_CONTINUOUS)
+                $q->whereIn('severity', self::NON_SLA_SEVERITIES)
                   ->orWhereDoesntHave('actionPlan')
                   ->orWhereHas('actionPlan', function ($ap) {
                       $ap->whereNull('deadline')
@@ -169,7 +183,7 @@ class Finding extends Model
     public function scopeClosedOverdue($query)
     {
         return $query->where('status', self::STATUS_CLOSED)
-            ->where('severity', '!=', self::SEVERITY_CONTINUOUS)
+            ->whereNotIn('severity', self::NON_SLA_SEVERITIES)
             ->whereHas('actionPlan', function ($ap) {
                 $ap->whereNotNull('deadline')
                    ->whereRaw('DATE(findings.updated_at) > action_plans.deadline');
@@ -182,6 +196,16 @@ class Finding extends Model
         return $this->severity === self::SEVERITY_CONTINUOUS;
     }
 
+    public function isKesesuaian(): bool
+    {
+        return $this->severity === self::SEVERITY_KESESUAIAN;
+    }
+
+    public function isWithoutDeadline(): bool
+    {
+        return in_array($this->severity, self::NON_SLA_SEVERITIES, true);
+    }
+
     public function isCloseable(): bool
     {
         return $this->status !== self::STATUS_CLOSED;
@@ -190,5 +214,19 @@ class Finding extends Model
     public function canUploadEvidence(): bool
     {
         return $this->status !== self::STATUS_CLOSED;
+    }
+
+    public static function hasDecimalCents(mixed $amount): bool
+    {
+        return ((int) round(abs((float) ($amount ?? 0)) * 100) % 100) !== 0;
+    }
+
+    public static function formatRupiah(mixed $amount, bool $withPrefix = true): string
+    {
+        $num = (float) ($amount ?? 0);
+        $decimals = self::hasDecimalCents($num) ? 2 : 0;
+        $formatted = number_format($num, $decimals, ',', '.');
+
+        return $withPrefix ? "Rp {$formatted}" : $formatted;
     }
 }

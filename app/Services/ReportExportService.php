@@ -112,8 +112,8 @@ class ReportExportService
                 echo '<td class="center">' . htmlspecialchars($statusSeverity) . '</td>';
                 echo '<td>' . htmlspecialchars($reviewer) . '</td>';
                 echo '<td>' . htmlspecialchars($f->severity_notes ?? '-') . '</td>';
-                echo '<td class="number">' . number_format((float) $f->loss_amount, 0, ',', '.') . '</td>';
-                echo '<td class="number">' . number_format((float) $f->surplus_amount, 0, ',', '.') . '</td>';
+                echo '<td class="number">' . \App\Models\Finding::formatRupiah($f->loss_amount, false) . '</td>';
+                echo '<td class="number">' . \App\Models\Finding::formatRupiah($f->surplus_amount, false) . '</td>';
                 echo '<td>' . nl2br(htmlspecialchars($f->finding)) . '</td>';
                 echo '<td>' . nl2br(htmlspecialchars($f->auditor_opinion ?? '-')) . '</td>';
                 echo '<td>' . nl2br(htmlspecialchars($f->recommendation ?? '-')) . '</td>';
@@ -214,8 +214,8 @@ class ReportExportService
                 echo '<td class="center font-bold">' . $allFindings->count() . '</td>';
                 echo '<td class="center">' . $openCount . '</td>';
                 echo '<td class="center">' . $closedCount . '</td>';
-                echo '<td class="number font-bold">' . number_format($totalLoss, 0, ',', '.') . '</td>';
-                echo '<td class="number font-bold">' . number_format($totalSurplus, 0, ',', '.') . '</td>';
+                echo '<td class="number font-bold">' . \App\Models\Finding::formatRupiah($totalLoss, false) . '</td>';
+                echo '<td class="number font-bold">' . \App\Models\Finding::formatRupiah($totalSurplus, false) . '</td>';
                 echo '</tr>';
             }
 
@@ -224,8 +224,8 @@ class ReportExportService
             echo '<td class="center">' . $grandTotalAudits . '</td>';
             echo '<td class="center">' . $grandTotalFindings . '</td>';
             echo '<td colspan="2"></td>';
-            echo '<td class="number" style="color: #991b1b;">' . number_format($grandTotalLoss, 0, ',', '.') . '</td>';
-            echo '<td class="number" style="color: #1E3A8A;">' . number_format($grandTotalSurplus, 0, ',', '.') . '</td>';
+            echo '<td class="number" style="color: #991b1b;">' . \App\Models\Finding::formatRupiah($grandTotalLoss, false) . '</td>';
+            echo '<td class="number" style="color: #1E3A8A;">' . \App\Models\Finding::formatRupiah($grandTotalSurplus, false) . '</td>';
             echo '</tr>';
 
             echo '</table>';
@@ -288,6 +288,7 @@ class ReportExportService
                 'MEDIUM'     => 'Medium (8 - 14 hari)',
                 'MINOR'      => 'Minor (3 - 7 hari)',
                 'CONTINUOUS' => 'Continuous (Dalam Monitoring)',
+                'KESESUAIAN' => 'Kesesuaian (Tidak Ada Temuan)',
             ];
             foreach ($exportSeverities as $sevKey => $sevLabel) {
                 $count = match ($sevKey) {
@@ -295,6 +296,7 @@ class ReportExportService
                     'MEDIUM'     => $baseFindingQuery()->where('severity', 'MEDIUM')->count(),
                     'MINOR'      => $baseFindingQuery()->whereIn('severity', ['MINOR', 'OBSERVATION'])->count(),
                     'CONTINUOUS' => $baseFindingQuery()->where('severity', 'CONTINUOUS')->count(),
+                    'KESESUAIAN' => $baseFindingQuery()->where('severity', 'KESESUAIAN')->count(),
                 };
                 echo '<tr>';
                 echo '<td>' . $sevLabel . '</td>';
@@ -336,11 +338,11 @@ class ReportExportService
             echo '<tr><td colspan="2" class="header-section">4. TOTAL NBH (NILAI BARANG HILANG) & NBL (NILAI BARANG LEBIH)</td></tr>';
             echo '<tr>';
             echo '<td>Total NBH Nasional (Rp)</td>';
-            echo '<td class="number" style="color: #991b1b; font-size: 11pt;">Rp ' . number_format((float) $baseFindingQuery()->sum('loss_amount'), 0, ',', '.') . '</td>';
+            echo '<td class="number" style="color: #991b1b; font-size: 11pt;">' . \App\Models\Finding::formatRupiah($baseFindingQuery()->sum('loss_amount')) . '</td>';
             echo '</tr>';
             echo '<tr>';
             echo '<td>Total NBL Nasional (Rp)</td>';
-            echo '<td class="number" style="color: #1E3A8A; font-size: 11pt;">Rp ' . number_format((float) $baseFindingQuery()->sum('surplus_amount'), 0, ',', '.') . '</td>';
+            echo '<td class="number" style="color: #1E3A8A; font-size: 11pt;">' . \App\Models\Finding::formatRupiah($baseFindingQuery()->sum('surplus_amount')) . '</td>';
             echo '</tr>';
 
             echo '</table>';

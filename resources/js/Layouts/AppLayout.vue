@@ -32,7 +32,34 @@ const isPageLoading = ref(false);
 const isCollapsed = ref(false);
 const userDropdownOpen = ref(false);
 const notificationsOpen = ref(false);
-const notifications = computed(() => page.props.notifications || { count: 0, items: [] });
+const notifications = computed(() => page.props.notifications || {
+    count: 0,
+    db_unread_count: 0,
+    pending_users_count: 0,
+    items: [],
+});
+
+const openNotification = (item) => {
+    notificationsOpen.value = false;
+    if (item.db_id) {
+        router.post(route('notifications.read', item.db_id), { redirect: item.url }, {
+            preserveScroll: true,
+        });
+        return;
+    }
+    router.visit(item.url);
+};
+
+const markAllNotificationsRead = () => {
+    router.post(route('notifications.read-all'), {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (!notifications.value.pending_users_count) {
+                notificationsOpen.value = false;
+            }
+        },
+    });
+};
 
 // Close dropdown when clicking outside
 const toggleUserDropdown = () => {
@@ -651,7 +678,7 @@ const logout = () => {
                         :title="isCollapsed ? 'My Audits' : ''"
                         class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
                         :class="[
-                            route().current('auditor.audits.*') || route().current('auditor.findings.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                            route().current('auditor.audits.*') || route().current('auditor.findings.create') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
                             isCollapsed ? 'justify-center px-2' : ''
                         ]"
                     >
@@ -659,6 +686,22 @@ const logout = () => {
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
                         </svg>
                         <span v-if="!isCollapsed" class="truncate">My Audits</span>
+                    </Link>
+
+                    <Link
+                        v-if="isMenuVisible('findings')"
+                        :href="route('auditor.findings.index')"
+                        :title="isCollapsed ? 'Findings' : ''"
+                        class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                        :class="[
+                            route().current('auditor.findings.index') || route().current('auditor.findings.show') || route().current('auditor.findings.edit') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                            isCollapsed ? 'justify-center px-2' : ''
+                        ]"
+                    >
+                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <span v-if="!isCollapsed" class="truncate">Findings</span>
                     </Link>
 
                     <Link
@@ -807,6 +850,7 @@ const logout = () => {
                     <template v-if="isAuditor">
                         <Link :href="route('auditor.dashboard')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Dashboard</Link>
                         <Link v-if="isMenuVisible('audits')" :href="route('auditor.audits.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">My Audits</Link>
+                        <Link v-if="isMenuVisible('findings')" :href="route('auditor.findings.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Findings</Link>
                         <Link v-if="isMenuVisible('finding_quality')" :href="route('auditor.finding-qualities.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Finding Quality</Link>
                         <SidebarAuditModuleLinks mobile />
                         <Link v-if="isMenuVisible('bap_numbers')" :href="route('bap-numbers.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Nomor BAP Audit</Link>
@@ -905,41 +949,54 @@ const logout = () => {
                             v-if="notificationsOpen"
                             class="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50 text-xs"
                         >
-                            <div class="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between">
-                                <div class="font-semibold text-gray-900">Notifikasi</div>
-                                <span
-                                    v-if="notifications.count > 0"
-                                    class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800"
+                            <div class="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <div class="font-semibold text-gray-900">Notifikasi</div>
+                                    <span
+                                        v-if="notifications.count > 0"
+                                        class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100 tabular-nums"
+                                    >
+                                        {{ notifications.count }} Baru
+                                    </span>
+                                </div>
+                                <button
+                                    v-if="notifications.db_unread_count > 0"
+                                    type="button"
+                                    @click="markAllNotificationsRead"
+                                    class="text-[11px] font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
                                 >
-                                    {{ notifications.count }} Pendaftar Baru
-                                </span>
+                                    Tandai dibaca
+                                </button>
                             </div>
 
                             <div class="max-h-72 overflow-y-auto divide-y divide-gray-100">
                                 <template v-if="notifications.items && notifications.items.length > 0">
-                                    <Link
+                                    <button
                                         v-for="item in notifications.items"
                                         :key="item.id"
-                                        :href="item.url"
-                                        @click="notificationsOpen = false"
-                                        class="block px-3.5 py-2.5 hover:bg-slate-50 transition-colors"
+                                        type="button"
+                                        @click="openNotification(item)"
+                                        class="w-full text-left block px-3.5 py-2.5 hover:bg-slate-50 transition-colors cursor-pointer"
                                     >
                                         <div class="flex items-start gap-2.5">
-                                            <span class="w-2 h-2 rounded-full bg-blue-600 mt-1.5 shrink-0"></span>
+                                            <span
+                                                class="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                                                :class="item.kind === 'user_pending' ? 'bg-amber-500' : 'bg-blue-600'"
+                                            ></span>
                                             <div class="flex-1 min-w-0">
                                                 <div class="font-medium text-gray-900 truncate">{{ item.title }}</div>
                                                 <div class="text-[11px] text-gray-600 mt-0.5 leading-snug">{{ item.message }}</div>
                                                 <div class="text-[10px] text-gray-400 mt-1 tabular-nums">{{ item.time }}</div>
                                             </div>
                                         </div>
-                                    </Link>
+                                    </button>
                                 </template>
                                 <div v-else class="px-4 py-6 text-center text-gray-400 text-xs">
                                     Tidak ada notifikasi baru
                                 </div>
                             </div>
 
-                            <div v-if="notifications.count > 0" class="p-2 border-t border-gray-100 bg-slate-50 rounded-b-lg">
+                            <div v-if="notifications.pending_users_count > 0" class="p-2 border-t border-gray-100 bg-slate-50 rounded-b-lg">
                                 <Link
                                     :href="route('admin.users.index', { status: 'pending' })"
                                     @click="notificationsOpen = false"

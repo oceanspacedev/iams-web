@@ -41,12 +41,12 @@ class ActionPlan extends Model
     {
         return $query->where('deadline', '<', now()->toDateString())
                      ->where('status', '!=', 'COMPLETED')
-                     ->whereHas('finding', fn ($q) => $q->where('severity', '!=', Finding::SEVERITY_CONTINUOUS));
+                     ->whereHas('finding', fn ($q) => $q->whereNotIn('severity', Finding::NON_SLA_SEVERITIES));
     }
 
     public function isOverdue(): bool
     {
-        if ($this->finding && $this->finding->severity === Finding::SEVERITY_CONTINUOUS) {
+        if ($this->finding && $this->finding->isWithoutDeadline()) {
             return false;
         }
         return $this->deadline && $this->deadline->isPast() && $this->status !== 'COMPLETED';

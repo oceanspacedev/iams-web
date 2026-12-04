@@ -108,7 +108,7 @@ class AuditController extends Controller
             'audit_type'         => 'nullable|string|max:100',
             'store_id'           => 'nullable|exists:stores,id',
             'custom_store_name'  => 'nullable|string|max:255',
-            'auditor_ids'        => 'required|array|min:1|max:5',
+            'auditor_ids'        => 'nullable|array|max:5',
             'auditor_ids.*'      => 'exists:users,id',
             'audit_date'         => 'required|date',
             'audit_time'         => 'nullable|string',
@@ -137,7 +137,8 @@ class AuditController extends Controller
             return back()->withErrors(['store_id' => 'Silakan pilih toko yang ada atau ketik nama toko / badan usaha baru.'])->withInput();
         }
 
-        $leadAuditorId = $validated['auditor_ids'][0];
+        $auditorIds = array_values(array_unique(array_map('intval', array_filter($validated['auditor_ids'] ?? []))));
+        $leadAuditorId = $auditorIds[0] ?? null;
 
         $audit = Audit::create([
             'audit_number' => $validated['audit_number'],
@@ -153,14 +154,19 @@ class AuditController extends Controller
             'notes'        => $validated['notes'] ?? null,
         ]);
 
-        $audit->auditors()->sync($validated['auditor_ids']);
+        $audit->auditors()->sync($auditorIds);
 
         // Auto calculate notification schedules
         $audit->syncNotificationSchedules();
 
         WhatsAppService::notifyAuditScheduled($audit);
+        \App\Notifications\AuditScheduledNotification::dispatchForAudit($audit, $request->user());
 
-        return redirect()->route('coordinator.audits.show', $audit)->with('success', 'Data saved! Audit berhasil dijadwalkan dengan ' . count($validated['auditor_ids']) . ' auditor.');
+        $msg = count($auditorIds) > 0
+            ? 'Data saved! Audit berhasil dijadwalkan dengan ' . count($auditorIds) . ' auditor.'
+            : 'Data saved! Audit berhasil dijadwalkan (auditor akan terisi otomatis saat ada pembaruan/unggah).';
+
+        return redirect()->route('coordinator.audits.show', $audit)->with('success', $msg);
     }
 
     public function show(Audit $audit): Response
@@ -296,7 +302,7 @@ class AuditController extends Controller
             'audit_type'         => 'nullable|string|max:100',
             'store_id'           => 'nullable|exists:stores,id',
             'custom_store_name'  => 'nullable|string|max:255',
-            'auditor_ids'        => 'required|array|min:1|max:5',
+            'auditor_ids'        => 'nullable|array|max:5',
             'auditor_ids.*'      => 'exists:users,id',
             'audit_date'         => 'required|date',
             'audit_time'         => 'nullable|string',
@@ -324,7 +330,11 @@ class AuditController extends Controller
             $storeId = $audit->store_id;
         }
 
-        $leadAuditorId = $validated['auditor_ids'][0];
+        $auditorIds = array_values(array_unique(array_map('intval', array_filter($validated['auditor_ids'] ?? []))));
+        if (empty($auditorIds) && $request->user()) {
+            $auditorIds = [$request->user()->id];
+        }
+        $leadAuditorId = $auditorIds[0] ?? null;
 
         $audit->update([
             'audit_number' => $validated['audit_number'],
@@ -340,7 +350,7 @@ class AuditController extends Controller
             'notes'        => $validated['notes'] ?? null,
         ]);
 
-        $audit->auditors()->sync($validated['auditor_ids']);
+        $audit->auditors()->sync($auditorIds);
 
         // Resync schedules with updated audit_date
         $audit->syncNotificationSchedules();

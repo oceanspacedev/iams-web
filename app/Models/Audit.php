@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Audit extends Model
@@ -73,13 +74,42 @@ class Audit extends Model
         return $this->hasMany(AuditNotification::class);
     }
 
+    public function closureRequests(): HasMany
+    {
+        return $this->hasMany(AuditClosureRequest::class);
+    }
+
+    public function latestClosureRequest(): HasOne
+    {
+        return $this->hasOne(AuditClosureRequest::class)->latestOfMany();
+    }
+
     // Scopes
     public function scopeForAuditor($query, int $userId)
     {
         return $query->where(function ($q) use ($userId) {
             $q->where('auditor_id', $userId)
-              ->orWhereHas('auditors', fn ($sub) => $sub->where('users.id', $userId));
+              ->orWhereHas('auditors', fn ($sub) => $sub->where('users.id', $userId))
+              ->orWhere(fn ($unassigned) => $unassigned->whereNull('auditor_id')->whereDoesntHave('auditors'));
         });
+    }
+
+    /**
+     * Automatically assign the latest acting user (uploader/updater) as active auditor on duty,
+     * while preserving any previously added team auditors.
+     */
+    public function recordActingAuditor(?User $actor): void
+    {
+        if (!$actor) {
+            return;
+        }
+
+        if ((int) $this->auditor_id !== (int) $actor->id) {
+            $this->auditor_id = $actor->id;
+            $this->save();
+        }
+
+        $this->auditors()->syncWithoutDetaching([$actor->id]);
     }
 
     public function scopeForStore($query, int $storeId)

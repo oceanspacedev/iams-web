@@ -8,6 +8,9 @@ use App\Models\AuditCategory;
 use App\Models\Finding;
 use App\Models\FindingFollowUp;
 use App\Models\Sop;
+use App\Models\Store;
+use App\Services\FindingBatchSaveService;
+use App\Services\FindingRecapExcelService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -15,15 +18,79 @@ use Inertia\Response;
 
 class FindingController extends Controller
 {
-    public function create(Request $request, Audit $audit): Response
+    public function index(Request $request): Response
+    {
+        $userId = (int) $request->user()->id;
+
+        $findings = Finding::with(['audit.store', 'audit.auditor', 'category', 'actionPlan'])
+            ->whereHas('audit', fn ($q) => $q->forAuditor($userId))
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->get()
+            ->map(fn ($f) => [
+                'id'              => $f->id,
+                'audit_id'        => $f->audit_id,
+                'audit_number'    => $f->audit?->audit_number ?? '—',
+                'store'           => $f->audit?->store?->name ?? '—',
+                'store_id'        => $f->audit?->store_id,
+                'period'          => $f->audit?->audit_date?->format('Y-m'),
+                'auditor'         => $f->audit?->auditor?->name ?? 'Belum ditugaskan',
+                'category'        => $f->category?->name ?? '—',
+                'finding_topic'   => $f->finding_topic,
+                'audit_type'      => $f->audit?->audit_type,
+                'finding'         => $f->finding,
+                'loss_amount'     => $f->loss_amount,
+                'surplus_amount'  => $f->surplus_amount,
+                'severity'        => $f->severity,
+                'status'          => $f->status,
+                'has_action_plan' => (bool) $f->actionPlan?->action_plan,
+                'action_plan_pic' => $f->actionPlan?->pic,
+                'action_plan_due' => $f->actionPlan?->deadline?->format('d M Y'),
+                'created_at'      => $f->created_at?->format('d M Y') ?? '—',
+            ]);
+
+        $audits = Audit::forAuditor($userId)
+            ->with(['store:id,code,name', 'category:id,name'])
+            ->orderBy('id', 'desc')
+            ->get(['id', 'audit_number', 'store_id', 'category_id', 'audit_date', 'status'])
+            ->map(fn ($a) => [
+                'id'           => $a->id,
+                'audit_number' => $a->audit_number,
+                'store'        => $a->store?->name ?? '—',
+                'store_code'   => $a->store?->code ?? '',
+                'category'     => $a->category?->name ?? '—',
+                'audit_date'   => $a->audit_date?->format('d M Y') ?? '—',
+            ]);
+
+        $stores = Store::whereIn('id', Audit::forAuditor($userId)->select('store_id'))
+            ->orderBy('name')
+            ->get(['id', 'code', 'name']);
+
+        return Inertia::render('Auditor/Findings/Index', [
+            'findings'   => $findings,
+            'audits'     => $audits,
+            'categories' => AuditCategory::active()->get(['id', 'name']),
+            'stores'     => $stores,
+            'periods'    => FindingRecapExcelService::availablePeriods(),
+        ]);
+    }
+
+    public function create(Request $request, Audit $audit, FindingBatchSaveService $batchService): Response
     {
         $this->authorize('view', $audit);
 
-        return Inertia::render('Auditor/Findings/Create', [
-            'audit'      => $audit->load(['store', 'category'])->only(['id', 'audit_number', 'audit_type', 'store', 'category', 'category_id']),
-            'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
-            'sops'       => Sop::active()->orderBy('code')->get(['id', 'code', 'title']),
-        ]);
+        return Inertia::render('Auditor/Findings/Create', $batchService->createProps($audit));
+    }
+
+    public function storeBatch(Request $request, Audit $audit, FindingBatchSaveService $batchService): RedirectResponse
+    {
+        $this->authorize('view', $audit);
+        $this->authorize('create', Finding::class);
+
+        $result = $batchService->handleBatchStore($request, $audit, $request->user());
+
+        return redirect()->route('auditor.audits.show', $audit)
+            ->with('success', "Checklist temuan berhasil disimpan ({$result['created']} baru, {$result['updated']} diperbarui).");
     }
 
     public function store(Request $request, Audit $audit): RedirectResponse
@@ -40,7 +107,7 @@ class FindingController extends Controller
             'surplus_amount'  => 'nullable|numeric|min:0',
             'auditor_opinion' => 'nullable|string',
             'recommendation'  => 'required|string',
-            'severity'        => 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS',
+            'severity'        => Finding::VALIDATION_RULE_SEVERITY,
         ]);
 
         $validated['finding_topic'] = filled($validated['finding_topic'] ?? null)
@@ -59,6 +126,7 @@ class FindingController extends Controller
 
         // Create empty FindingFollowUp record
         $finding->followUp()->create([]);
+        $audit->recordActingAuditor($request->user());
 
         try {
             \App\Services\WhatsAppService::notifyFindingCreated($finding);
@@ -176,7 +244,7 @@ class FindingController extends Controller
 
         // Only validate severity if it has not been locked by Coordinator
         if (!$finding->is_severity_locked) {
-            $rules['severity'] = 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS';
+            $rules['severity'] = Finding::VALIDATION_RULE_SEVERITY;
         }
 
         $validated = $request->validate($rules);

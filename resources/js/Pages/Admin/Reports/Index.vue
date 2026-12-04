@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
@@ -113,15 +114,6 @@ const setCategory = (catId) => {
     handleCategoryChange();
 };
 
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
-
 // Robust calculations to ensure counts are always accurate
 const totalFindingsCount = computed(() => {
     const fromSev = Object.values(props.by_severity || {}).reduce((a, b) => a + b, 0);
@@ -150,6 +142,7 @@ const severityColors = {
     MEDIUM: '#f59e0b',
     MINOR: '#10b981',
     CONTINUOUS: '#8b5cf6',
+    KESESUAIAN: '#0284c7',
     CRITICAL: '#e11d48',
     OBSERVATION: '#10b981',
 };

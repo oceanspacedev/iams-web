@@ -8,6 +8,7 @@ use App\Models\AuditCategory;
 use App\Models\Finding;
 use App\Models\Sop;
 use App\Models\Store;
+use App\Services\FindingBatchSaveService;
 use App\Services\FindingRecapExcelService;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
@@ -83,18 +84,25 @@ class FindingController extends Controller
         );
     }
 
-    public function create(Request $request, Audit $audit): Response
+    public function create(Request $request, Audit $audit, FindingBatchSaveService $batchService): Response
     {
         if (!$request->user()?->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator'])) {
             $this->authorize('view', $audit);
         }
 
-        return Inertia::render('Auditor/Findings/Create', [
-            'audit'       => $audit->load(['store', 'category'])->only(['id', 'audit_number', 'audit_type', 'store', 'category', 'category_id']),
-            'categories'  => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
-            'sops'        => Sop::active()->orderBy('code')->get(['id', 'code', 'title']),
-            'routePrefix' => 'coordinator.',
-        ]);
+        return Inertia::render('Auditor/Findings/Create', $batchService->createProps($audit, 'coordinator.'));
+    }
+
+    public function storeBatch(Request $request, Audit $audit, FindingBatchSaveService $batchService): RedirectResponse
+    {
+        if (!$request->user()?->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator'])) {
+            $this->authorize('view', $audit);
+        }
+
+        $result = $batchService->handleBatchStore($request, $audit, $request->user());
+
+        return redirect()->route('coordinator.audits.show', $audit)
+            ->with('success', "Checklist temuan berhasil disimpan ({$result['created']} baru, {$result['updated']} diperbarui).");
     }
 
     public function store(Request $request, Audit $audit): RedirectResponse
@@ -112,7 +120,7 @@ class FindingController extends Controller
             'surplus_amount'  => 'nullable|numeric|min:0',
             'auditor_opinion' => 'nullable|string',
             'recommendation'  => 'required|string',
-            'severity'        => 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS',
+            'severity'        => Finding::VALIDATION_RULE_SEVERITY,
         ]);
 
         $validated['finding_topic'] = filled($validated['finding_topic'] ?? null)
@@ -129,6 +137,7 @@ class FindingController extends Controller
         ]);
 
         $finding->followUp()->create([]);
+        $audit->recordActingAuditor($request->user());
 
         try {
             WhatsAppService::notifyFindingCreated($finding);
@@ -276,7 +285,7 @@ class FindingController extends Controller
     public function reviewSeverity(Request $request, Finding $finding): RedirectResponse
     {
         $validated = $request->validate([
-            'severity'       => 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS',
+            'severity'       => Finding::VALIDATION_RULE_SEVERITY,
             'severity_notes' => 'nullable|string|max:500',
             'recommendation' => 'nullable|string|max:2000',
         ]);

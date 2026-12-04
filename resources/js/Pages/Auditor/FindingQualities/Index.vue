@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 import Pagination from '@/Components/Pagination.vue';
 import { qualityCategoryColor } from '@/Utils/qualityCategoryColors';
 
@@ -39,15 +40,6 @@ const currentPrefix = computed(() => {
 });
 
 const currentPage = ref(1);
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
 
 const filterByCategory = (categoryKey) => {
     router.get(

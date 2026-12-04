@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 
 const props = defineProps({
     audit: {
@@ -11,15 +12,6 @@ const props = defineProps({
         required: true,
     },
 });
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
 
 const formatDate = (dateString, fallback = '—') => {
     if (!dateString) return fallback;
@@ -84,6 +76,22 @@ const deleteDoc = (docId) => {
         router.delete(route('auditor.documents.destroy', docId));
     }
 };
+
+const togglingApproval = ref(false);
+const toggleRequestApproval = () => {
+    if (props.audit.status === 'CLOSED' || togglingApproval.value) return;
+    togglingApproval.value = true;
+    router.post(
+        route('audits.request-approval.toggle', props.audit.id),
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                togglingApproval.value = false;
+            },
+        }
+    );
+};
 </script>
 
 <template>
@@ -117,6 +125,33 @@ const deleteDoc = (docId) => {
             </div>
 
             <div class="flex items-center flex-wrap gap-2.5">
+                <!-- Toggle Request Approval Closed -->
+                <button
+                    v-if="audit.status !== 'CLOSED'"
+                    type="button"
+                    role="switch"
+                    :aria-checked="audit.closure_request?.status === 'PENDING'"
+                    :disabled="togglingApproval"
+                    @click="toggleRequestApproval"
+                    class="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded border transition-colors shadow-xs cursor-pointer disabled:opacity-60"
+                    :class="
+                        audit.closure_request?.status === 'PENDING'
+                            ? 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                    "
+                >
+                    <span
+                        class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors"
+                        :class="audit.closure_request?.status === 'PENDING' ? 'bg-blue-600' : 'bg-gray-300'"
+                    >
+                        <span
+                            class="inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition-transform"
+                            :class="audit.closure_request?.status === 'PENDING' ? 'translate-x-3.5' : 'translate-x-0.5'"
+                        />
+                    </span>
+                    <span>{{ audit.closure_request?.status === 'PENDING' ? 'Approval Requested (Batalkan)' : 'Request Approval Closed' }}</span>
+                </button>
+
                 <!-- Upload LHP/BAP Button -->
                 <button
                     @click="uploadDocModalOpen = true"
@@ -435,7 +470,7 @@ const deleteDoc = (docId) => {
                             <div class="text-gray-500 font-medium mb-1">Tindak Lanjut Unit / PIC</div>
                             <div v-if="finding.action_plan?.action_plan" class="space-y-1">
                                 <div class="text-gray-900 font-medium">{{ finding.action_plan.action_plan }}</div>
-                                <div class="text-[11px] text-gray-500">PIC: <span class="font-medium text-gray-700">{{ finding.action_plan.pic || '-' }}</span> | Deadline: <span class="font-medium text-gray-700">{{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : '—') }}</span></div>
+                                <div class="text-[11px] text-gray-500">PIC: <span class="font-medium text-gray-700">{{ finding.action_plan.pic || '-' }}</span> | Deadline: <span class="font-medium text-gray-700">{{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : (finding.severity === 'KESESUAIAN' ? 'Tidak Ada Temuan' : '—')) }}</span></div>
                             </div>
                             <div v-else class="text-gray-400 italic">Belum diisi</div>
                         </div>

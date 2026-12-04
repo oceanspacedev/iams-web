@@ -4,6 +4,7 @@ import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import WorkflowTracker from '@/Components/WorkflowTracker.vue';
+import { formatRupiah } from '@/Utils/currency';
 
 const props = defineProps({
     finding: {
@@ -11,15 +12,6 @@ const props = defineProps({
         required: true,
     },
 });
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
 
 const formatDate = (dateString, fallback = '—') => {
     if (!dateString) return fallback;
@@ -389,7 +381,7 @@ const closeFinding = () => {
                             </div>
                             <div>
                                 <span class="text-gray-500 font-medium">Target Deadline:</span>
-                                <div class="tabular-nums font-semibold text-gray-900 mt-0.5">{{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : '—') }}</div>
+                                <div class="tabular-nums font-semibold text-gray-900 mt-0.5">{{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : (finding.severity === 'KESESUAIAN' ? 'Tidak Ada Temuan' : '—')) }}</div>
                             </div>
                         </div>
 
@@ -449,10 +441,11 @@ const closeFinding = () => {
                                 <option value="MEDIUM">Medium (Timeline SLA: 8 - 14 hari)</option>
                                 <option value="MAJOR">Major (Timeline SLA: 15 - 30 hari)</option>
                                 <option value="CONTINUOUS">Continuous (Dalam Monitoring)</option>
+                                <option value="KESESUAIAN">Kesesuaian (Tidak Ada Temuan)</option>
                             </select>
 
                             <!-- Severity SLA Quick Select Cards -->
-                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center text-xs">
+                            <div class="grid grid-cols-2 gap-1.5 text-center text-xs">
                                 <button
                                     type="button"
                                     @click="severityForm.severity = 'MINOR'"
@@ -496,6 +489,17 @@ const closeFinding = () => {
                                 >
                                     <div class="text-[11px] font-semibold">Continuous</div>
                                     <div class="text-[10px] text-purple-700/80">Monitoring</div>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="severityForm.severity = 'KESESUAIAN'"
+                                    class="col-span-2 p-1.5 rounded border text-center transition-all cursor-pointer select-none"
+                                    :class="severityForm.severity === 'KESESUAIAN'
+                                        ? 'bg-sky-100 border-sky-500 ring-1 ring-sky-400 text-sky-950 font-bold shadow-xs'
+                                        : 'bg-sky-50/70 border-sky-200 text-sky-800 hover:bg-sky-100/60'"
+                                >
+                                    <div class="text-[11px] font-semibold">Kesesuaian</div>
+                                    <div class="text-[10px] text-sky-700/80">Tidak Ada Temuan</div>
                                 </button>
                             </div>
                         </div>

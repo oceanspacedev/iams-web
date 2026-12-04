@@ -43,6 +43,7 @@ class ReportController extends Controller
             'MEDIUM'     => $baseFindingQuery()->where('severity', 'MEDIUM')->count(),
             'MINOR'      => $baseFindingQuery()->whereIn('severity', ['MINOR', 'OBSERVATION'])->count(),
             'CONTINUOUS' => $baseFindingQuery()->where('severity', 'CONTINUOUS')->count(),
+            'KESESUAIAN' => $baseFindingQuery()->where('severity', 'KESESUAIAN')->count(),
         ];
 
         // 2. Finding counts by Category
@@ -93,8 +94,8 @@ class ReportController extends Controller
         ];
 
         $totalFindings = $baseFindingQuery()->count();
-        $targetFindings = (clone $baseFindingQuery())->where('severity', '!=', Finding::SEVERITY_CONTINUOUS)->count();
-        $closedTargetFindings = (clone $baseFindingQuery())->where('severity', '!=', Finding::SEVERITY_CONTINUOUS)->where('status', 'CLOSED')->count();
+        $targetFindings = (clone $baseFindingQuery())->whereNotIn('severity', Finding::NON_SLA_SEVERITIES)->count();
+        $closedTargetFindings = (clone $baseFindingQuery())->whereNotIn('severity', Finding::NON_SLA_SEVERITIES)->where('status', 'CLOSED')->count();
         $closedFindings = $baseFindingQuery()->where('status', 'CLOSED')->count();
         $closedOnTime = $baseFindingQuery()->closedOnTime()->count();
         $closedOverdue = $baseFindingQuery()->closedOverdue()->count();

@@ -317,7 +317,7 @@
         ];
         $typeLabel = $storeTypeMap[$store['type'] ?? ''] ?? ($store['type'] ?? 'Unit');
         $auditNumbersLabel = collect($auditsIncluded)->pluck('audit_number')->implode(', ');
-        $formatRp = fn ($amount) => 'Rp ' . number_format((float) $amount, 0, ',', '.');
+        $formatRp = fn ($amount) => \App\Models\Finding::formatRupiah($amount);
     @endphp
 
     <div class="footer-note">
@@ -403,7 +403,7 @@
                         Major: {{ $summary['by_severity']['major'] }} &bull; Medium: {{ $summary['by_severity']['medium'] }}
                     </div>
                     <div class="sum-sub">
-                        Minor: {{ $summary['by_severity']['minor'] }} &bull; Continuous: {{ $summary['by_severity']['continuous'] }}
+                        Minor: {{ $summary['by_severity']['minor'] }} &bull; Continuous: {{ $summary['by_severity']['continuous'] }} &bull; Kesesuaian: {{ $summary['by_severity']['kesesuaian'] ?? 0 }}
                     </div>
                 </td>
                 <td>

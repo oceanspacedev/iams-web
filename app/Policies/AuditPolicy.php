@@ -22,7 +22,9 @@ class AuditPolicy
         }
 
         if ($user->isAuditor()) {
-            return $audit->auditor_id === $user->id || $audit->auditors()->where('users.id', $user->id)->exists();
+            return $audit->auditor_id === $user->id
+                || $audit->auditors()->where('users.id', $user->id)->exists()
+                || ($audit->auditor_id === null && !$audit->auditors()->exists());
         }
 
         if ($user->isAuditee()) {

@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 
 const props = defineProps({
     qualityFinding: {
@@ -27,15 +28,6 @@ const currentPrefix = computed(() => {
     if (typeof route === 'function' && route().current('auditor.*')) return 'auditor.';
     return (page.props.auth?.user?.roles || []).includes('auditor') ? 'auditor.' : 'coordinator.';
 });
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
 
 const printReport = () => {
     window.print();

@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import Pagination from '@/Components/Pagination.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
@@ -42,15 +43,6 @@ const exportUrl = computed(() => {
     return route('admin.findings.export', params);
 });
 
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
-
 const filteredFindings = computed(() => {
     return props.findings.filter((f) => {
         const query = searchQuery.value.toLowerCase().trim();
@@ -60,7 +52,11 @@ const filteredFindings = computed(() => {
             (f.store && f.store.toLowerCase().includes(query)) ||
             (f.audit_number && f.audit_number.toLowerCase().includes(query));
 
-        const matchesStatus = !statusFilter.value || f.status === statusFilter.value;
+        const matchesStatus = !statusFilter.value
+            ? true
+            : statusFilter.value === 'REVIEW'
+            ? f.status === 'WAITING_VERIFICATION' || (!f.is_severity_locked && f.status !== 'CLOSED')
+            : f.status === statusFilter.value;
         const matchesSeverity = !severityFilter.value || f.severity === severityFilter.value;
         const matchesCategory = !categoryFilter.value || f.category === categoryFilter.value;
         const matchesStore = !storeFilter.value || String(f.store_id) === storeFilter.value;
@@ -193,6 +189,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                         <option value="MEDIUM">Medium</option>
                         <option value="MAJOR">Major</option>
                         <option value="CONTINUOUS">Continuous</option>
+                        <option value="KESESUAIAN">Kesesuaian</option>
                     </select>
                     <select
                         v-model="statusFilter"
@@ -200,6 +197,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     >
                         <option value="">Semua Status</option>
                         <option value="OPEN">Open</option>
+                        <option value="REVIEW">Review</option>
                         <option value="IN_PROGRESS">In Progress</option>
                         <option value="CLOSED">Closed</option>
                     </select>
@@ -277,7 +275,23 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                             <th class="px-4 py-3 whitespace-nowrap w-32">NBH</th>
                             <th class="px-4 py-3 whitespace-nowrap w-32">NBL</th>
                             <th class="px-4 py-3 min-w-[220px]">Komitmen Tindak Lanjut</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-28">Status</th>
+                            <th class="px-3 py-2 whitespace-nowrap text-center w-32">
+                                <select
+                                    v-model="statusFilter"
+                                    aria-label="Filter kolom status"
+                                    class="h-6 py-0 pl-1.5 pr-6 text-[11px] font-semibold uppercase tracking-wider rounded border transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                    :class="
+                                        statusFilter
+                                            ? 'border-blue-200 bg-blue-50 text-blue-700'
+                                            : 'border-transparent bg-transparent text-slate-700 hover:border-gray-300 hover:bg-white'
+                                    "
+                                >
+                                    <option value="">Status</option>
+                                    <option value="OPEN">Open</option>
+                                    <option value="CLOSED">Closed</option>
+                                    <option value="REVIEW">Review</option>
+                                </select>
+                            </th>
                             <th class="px-4 py-3 whitespace-nowrap text-right w-32">Aksi</th>
                         </tr>
                     </thead>

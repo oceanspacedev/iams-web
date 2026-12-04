@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
 
 const props = defineProps({
@@ -92,15 +93,6 @@ const submitFinding = () => {
     findingForm.post(route('admin.audits.findings.store', props.audit.id), {
         onSuccess: () => closeFindingModal(),
     });
-};
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
 };
 
 const confirmModal = ref({
@@ -491,6 +483,7 @@ const sendNotificationNow = (notif) => {
                                 <option value="MEDIUM">Medium</option>
                                 <option value="MAJOR">Major</option>
                                 <option value="CONTINUOUS">Continuous</option>
+                                <option value="KESESUAIAN">Kesesuaian</option>
                             </select>
                             <div v-if="findingForm.errors.severity" class="text-red-600 text-[11px] mt-1">{{ findingForm.errors.severity }}</div>
                         </div>
@@ -501,6 +494,7 @@ const sendNotificationNow = (notif) => {
                                 v-model="findingForm.loss_amount"
                                 type="number"
                                 min="0"
+                                step="0.01"
                                 placeholder="0"
                                 title="Nilai Barang Hilang"
                                 class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
@@ -514,6 +508,7 @@ const sendNotificationNow = (notif) => {
                                 v-model="findingForm.surplus_amount"
                                 type="number"
                                 min="0"
+                                step="0.01"
                                 placeholder="0"
                                 title="Nilai Barang Lebih"
                                 class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"

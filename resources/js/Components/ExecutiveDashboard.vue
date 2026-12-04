@@ -4,6 +4,7 @@ import { Link, router } from '@inertiajs/vue3';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import Pagination from '@/Components/Pagination.vue';
+import { formatRupiah } from '@/Utils/currency';
 
 const props = defineProps({
     routePrefix: {
@@ -12,11 +13,11 @@ const props = defineProps({
     },
     filters: {
         type: Object,
-        default: () => ({ period: '', category_id: '', business_entity: '', status: '' }),
+        default: () => ({ period: '', month: '', year: '', category_id: '', business_entity: '', status: '' }),
     },
     filter_options: {
         type: Object,
-        default: () => ({ periods: [], categories: [], entities: [] }),
+        default: () => ({ periods: [], years: [], categories: [], entities: [] }),
     },
     stats: {
         type: Object,
@@ -36,18 +37,38 @@ const props = defineProps({
     },
 });
 
+const MONTH_OPTIONS = [
+    { value: '1', label: 'Januari' },
+    { value: '2', label: 'Februari' },
+    { value: '3', label: 'Maret' },
+    { value: '4', label: 'April' },
+    { value: '5', label: 'Mei' },
+    { value: '6', label: 'Juni' },
+    { value: '7', label: 'Juli' },
+    { value: '8', label: 'Agustus' },
+    { value: '9', label: 'September' },
+    { value: '10', label: 'Oktober' },
+    { value: '11', label: 'November' },
+    { value: '12', label: 'Desember' },
+];
+
 const localFilters = ref({
-    period: props.filters?.period || '',
+    month: props.filters?.month || '',
+    year: props.filters?.year || '',
     category_id: props.filters?.category_id || '',
     business_entity: props.filters?.business_entity || '',
     status: props.filters?.status || '',
 });
 
+const filterPanel = ref(null);
+const isRefreshing = ref(false);
+
 watch(
     () => props.filters,
     (next) => {
         localFilters.value = {
-            period: next?.period || '',
+            month: next?.month || '',
+            year: next?.year || '',
             category_id: next?.category_id || '',
             business_entity: next?.business_entity || '',
             status: next?.status || '',
@@ -56,10 +77,22 @@ watch(
     { deep: true }
 );
 
+const yearOptions = computed(() => {
+    const list = props.filter_options?.years || [];
+    if (list.length > 0) return list;
+    return [new Date().getFullYear()];
+});
+
+const isAllPeriod = computed(() => !localFilters.value.month && !localFilters.value.year);
+
 const buildQueryParams = (overrides = {}) => {
     const merged = { ...localFilters.value, ...overrides };
     const params = {};
-    if (merged.period) params.period = merged.period;
+    if (merged.month) params.month = merged.month;
+    if (merged.year) params.year = merged.year;
+    if (merged.month && merged.year) {
+        params.period = `${merged.year}-${String(merged.month).padStart(2, '0')}`;
+    }
     if (merged.category_id) params.category_id = merged.category_id;
     if (merged.business_entity) params.business_entity = merged.business_entity;
     if (merged.status) params.status = merged.status;
@@ -74,8 +107,27 @@ const applyFilters = () => {
     });
 };
 
+const selectAllPeriod = () => {
+    if (isAllPeriod.value) return;
+    localFilters.value.month = '';
+    localFilters.value.year = '';
+    applyFilters();
+};
+
+const refreshDashboard = () => {
+    if (isRefreshing.value) return;
+    isRefreshing.value = true;
+    router.reload({
+        preserveState: true,
+        preserveScroll: true,
+        onFinish: () => {
+            isRefreshing.value = false;
+        },
+    });
+};
+
 const resetFilters = () => {
-    localFilters.value = { period: '', category_id: '', business_entity: '', status: '' };
+    localFilters.value = { month: '', year: '', category_id: '', business_entity: '', status: '' };
     applyFilters();
 };
 
@@ -85,20 +137,21 @@ const toggleEntityFilter = (entityValue) => {
     applyFilters();
 };
 
+const findingQuickStatus = computed({
+    get: () => (['OPEN', 'REVIEW', 'CLOSED'].includes(localFilters.value.status) ? localFilters.value.status : ''),
+    set: (val) => {
+        localFilters.value.status = val;
+        applyFilters();
+    },
+});
+
 const toggleStatusFilter = (statusValue) => {
     localFilters.value.status =
         localFilters.value.status === statusValue ? '' : statusValue;
     applyFilters();
 };
 
-const hasActiveFilter = computed(() =>
-    Boolean(
-        localFilters.value.period ||
-            localFilters.value.category_id ||
-            localFilters.value.business_entity ||
-            localFilters.value.status
-    )
-);
+const activeFilterCount = computed(() => Object.values(localFilters.value).filter(Boolean).length);
 
 const exportAllUrl = computed(() =>
     route(`${props.routePrefix}dashboard.export`, buildQueryParams())
@@ -135,6 +188,9 @@ const chartsReady = ref(false);
 const barIntroDone = ref(false);
 
 onMounted(() => {
+    if (filterPanel.value && filterPanel.value.clientWidth < 608) {
+        filterPanel.value.open = false;
+    }
     requestAnimationFrame(() => {
         requestAnimationFrame(() => {
             chartsReady.value = true;
@@ -227,21 +283,15 @@ const selectedEntityLabel = computed(() => {
     return match ? match.label : localFilters.value.business_entity;
 });
 
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
-
 const deadlineMeta = (f) => {
     if (f.status === 'CLOSED') {
         return { text: 'Selesai', cls: 'text-emerald-600 font-medium' };
     }
     if (f.severity === 'CONTINUOUS') {
         return { text: 'Dalam monitoring', cls: 'text-purple-600 font-medium' };
+    }
+    if (f.severity === 'KESESUAIAN') {
+        return { text: 'Tidak ada temuan', cls: 'text-sky-600 font-medium' };
     }
     if (f.days_remaining === null || f.days_remaining === undefined) {
         return { text: 'Belum ada tenggat', cls: 'text-gray-400' };
@@ -257,104 +307,97 @@ const deadlineMeta = (f) => {
 </script>
 
 <template>
-    <!-- Header -->
-    <div class="mb-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-        <div>
-            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
-                Enterprise Audit Dashboard
-            </h1>
-            <p class="text-xs text-gray-500 mt-0.5">
-                Ringkasan temuan per badan usaha, kategori audit, dan progres tindak lanjut
-            </p>
-        </div>
+    <div class="dashboard-controls mb-4">
+        <header class="dashboard-heading mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+                <h1 class="text-xl font-semibold tracking-tight text-gray-900">Enterprise Audit Dashboard</h1>
+                <p class="mt-1 text-xs leading-relaxed text-gray-500">Ringkasan temuan per badan usaha, kategori audit, dan progres tindak lanjut</p>
+            </div>
+            <div class="dashboard-actions flex items-center gap-2">
+                <button type="button" @click="refreshDashboard" :disabled="isRefreshing"
+                    class="dashboard-action w-9 border-gray-300 bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-60"
+                    title="Muat ulang dashboard" aria-label="Muat ulang dashboard" :aria-busy="isRefreshing">
+                    <svg aria-hidden="true" class="h-4 w-4" :class="{ 'motion-safe:animate-spin': isRefreshing }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                </button>
+                <a :href="exportAllUrl" class="dashboard-action border-gray-300 bg-white px-3 text-gray-700 hover:bg-gray-50"
+                    title="Unduh Excel sesuai filter aktif">
+                    <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3v12m-4-4 4 4 4-4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+                    </svg>
+                    Unduh Excel
+                </a>
+                <Link :href="route(`${routePrefix}audits.create`)" class="dashboard-action border-blue-600 bg-blue-600 px-3 text-white hover:bg-blue-700">
+                    <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                    Buat Audit Baru
+                </Link>
+            </div>
+        </header>
 
-        <div class="flex items-center gap-2 shrink-0">
-            <Link
-                :href="route(`${routePrefix}audits.create`)"
-                class="inline-flex h-8 w-full sm:w-auto items-center justify-center rounded bg-blue-600 px-3.5 text-xs font-medium text-white hover:bg-blue-700 transition-colors shadow-xs whitespace-nowrap"
-            >
-                + Buat Audit Baru
-            </Link>
-        </div>
-    </div>
+        <div class="relative rounded-lg border border-gray-200 bg-white">
+            <details ref="filterPanel" open class="group">
+                <summary class="flex cursor-pointer list-none items-center gap-2 rounded-lg py-2.5 pl-4 pr-24 text-xs font-semibold text-gray-700 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden">
+                    <svg aria-hidden="true" class="h-4 w-4 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                        <path d="M3 7h4m4 0h10M3 17h10m4 0h4" /><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>
+                    </svg>
+                    Filter audit
+                    <span v-if="activeFilterCount" class="font-normal text-blue-700">{{ activeFilterCount }} aktif</span>
+                    <svg aria-hidden="true" class="h-3.5 w-3.5 text-gray-500 transition-transform group-open:rotate-180" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m5 8 5 5 5-5" /></svg>
+                </summary>
 
-    <!-- Compact Single-Row Filter & Export Toolbar -->
-    <div class="mb-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
-        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-            <select
-                id="dash-filter-period"
-                v-model="localFilters.period"
-                @change="applyFilters"
-                aria-label="Filter Bulan"
-                class="h-8 w-full sm:w-36 py-1 pl-2.5 pr-7 text-xs rounded border-gray-300 bg-white text-gray-700 shadow-2xs focus:border-blue-500 focus:ring-blue-500"
-            >
-                <option value="">Semua Bulan</option>
-                <option v-for="p in filter_options.periods" :key="p.value" :value="p.value">
-                    {{ p.label }}
-                </option>
-            </select>
-
-            <select
-                id="dash-filter-category"
-                v-model="localFilters.category_id"
-                @change="applyFilters"
-                aria-label="Kategori Audit"
-                class="h-8 w-full sm:w-44 py-1 pl-2.5 pr-7 text-xs rounded border-gray-300 bg-white text-gray-700 shadow-2xs focus:border-blue-500 focus:ring-blue-500"
-            >
-                <option value="">Semua Kategori</option>
-                <option v-for="cat in filter_options.categories" :key="cat.id" :value="String(cat.id)">
-                    {{ cat.name }}
-                </option>
-            </select>
-
-            <select
-                id="dash-filter-entity"
-                v-model="localFilters.business_entity"
-                @change="applyFilters"
-                aria-label="Badan Usaha"
-                class="h-8 w-full sm:w-48 py-1 pl-2.5 pr-7 text-xs rounded border-gray-300 bg-white text-gray-700 shadow-2xs focus:border-blue-500 focus:ring-blue-500"
-            >
-                <option value="">Semua Badan Usaha</option>
-                <option v-for="ent in filter_options.entities" :key="ent.value" :value="ent.value">
-                    {{ ent.label }}
-                </option>
-            </select>
-
-            <select
-                id="dash-filter-status"
-                v-model="localFilters.status"
-                @change="applyFilters"
-                aria-label="Status Temuan"
-                class="h-8 w-full sm:w-40 py-1 pl-2.5 pr-7 text-xs rounded border-gray-300 bg-white text-gray-700 shadow-2xs focus:border-blue-500 focus:ring-blue-500"
-            >
-                <option value="">Semua Status</option>
-                <option value="OPEN">Open</option>
-                <option value="IN_PROGRESS">In Progress</option>
-                <option value="WAITING_VERIFICATION">Waiting Verification</option>
-                <option value="VERIFIED">Verified</option>
-                <option value="CLOSED">Closed</option>
-                <option value="OVERDUE">Overdue (Lewat Deadline)</option>
-                <option value="UNCLOSED">Belum Closed</option>
-            </select>
-
-            <button
-                v-if="hasActiveFilter"
-                type="button"
-                @click="resetFilters"
-                class="col-span-2 sm:col-span-1 inline-flex h-8 items-center justify-center rounded border border-gray-300 bg-white px-3 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors shrink-0 cursor-pointer shadow-2xs"
-            >
-                Reset Filter
+                <div class="dashboard-filter-grid grid gap-3 border-t border-gray-100 px-4 py-3">
+                    <div class="dashboard-scope grid min-w-0 gap-3">
+                        <label class="dashboard-field" for="dash-filter-category">Kategori audit
+                            <select id="dash-filter-category" v-model="localFilters.category_id" @change="applyFilters">
+                                <option value="">Semua Kategori</option>
+                                <option v-for="cat in filter_options.categories" :key="cat.id" :value="String(cat.id)">{{ cat.name }}</option>
+                            </select>
+                        </label>
+                        <label class="dashboard-field" for="dash-filter-entity">Badan usaha
+                            <select id="dash-filter-entity" v-model="localFilters.business_entity" @change="applyFilters">
+                                <option value="">Semua Badan Usaha</option>
+                                <option v-for="ent in filter_options.entities" :key="ent.value" :value="ent.value">{{ ent.label }}</option>
+                            </select>
+                        </label>
+                        <label class="dashboard-field" for="dash-filter-status">Status temuan
+                            <select id="dash-filter-status" v-model="localFilters.status" @change="applyFilters">
+                                <option value="">Semua Status</option>
+                                <option value="OPEN">Open</option>
+                                <option value="REVIEW">Review</option>
+                                <option value="IN_PROGRESS">In Progress</option>
+                                <option value="WAITING_VERIFICATION">Waiting Verification</option>
+                                <option value="VERIFIED">Verified</option>
+                                <option value="CLOSED">Closed</option>
+                                <option value="OVERDUE">Overdue (Lewat Deadline)</option>
+                                <option value="UNCLOSED">Belum Closed</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="dashboard-period min-w-0">
+                        <div class="mb-1.5 flex items-center justify-between gap-2 text-xs leading-4">
+                            <span class="font-medium text-gray-600">Periode audit</span>
+                            <button type="button" @click="selectAllPeriod" :aria-pressed="isAllPeriod"
+                                class="rounded font-medium text-blue-700 hover:underline focus-visible:outline-blue-600"
+                                title="Tampilkan semua bulan dan tahun">Semua periode</button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <select id="dash-filter-month" aria-label="Bulan audit" v-model="localFilters.month" @change="applyFilters">
+                                <option value="">Semua Bulan</option>
+                                <option v-for="m in MONTH_OPTIONS" :key="m.value" :value="m.value">{{ m.label }}</option>
+                            </select>
+                            <select id="dash-filter-year" aria-label="Tahun audit" v-model="localFilters.year" @change="applyFilters">
+                                <option value="">Semua Tahun</option>
+                                <option v-for="yr in yearOptions" :key="yr" :value="String(yr)">{{ yr }}</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </details>
+            <button v-if="activeFilterCount" type="button" @click="resetFilters"
+                class="absolute right-4 top-0 h-9 rounded text-xs font-medium text-blue-700 hover:underline focus-visible:outline-blue-600">
+                Reset filter
             </button>
-        </div>
-
-        <div class="flex items-center justify-end gap-2 shrink-0">
-            <a
-                :href="exportAllUrl"
-                class="inline-flex h-8 w-full sm:w-auto items-center justify-center rounded border border-gray-300 bg-white px-3.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-2xs whitespace-nowrap"
-                title="Unduh file Excel sesuai filter yang sedang aktif"
-            >
-                Download Excel
-            </a>
         </div>
     </div>
 
@@ -702,7 +745,28 @@ const deadlineMeta = (f) => {
                 </span>
             </div>
 
-            <div class="flex items-center gap-3 shrink-0">
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <div class="inline-flex items-center rounded border border-gray-200 bg-gray-50 p-0.5 text-[11px]">
+                    <button
+                        v-for="tab in [
+                            { value: '', label: 'Semua' },
+                            { value: 'OPEN', label: 'Open' },
+                            { value: 'REVIEW', label: 'Review' },
+                            { value: 'CLOSED', label: 'Closed' },
+                        ]"
+                        :key="'fu-status-' + tab.value"
+                        type="button"
+                        @click="findingQuickStatus = tab.value"
+                        class="rounded px-2.5 py-1 font-medium transition-colors cursor-pointer"
+                        :class="
+                            findingQuickStatus === tab.value
+                                ? 'bg-white text-blue-700 shadow-2xs'
+                                : 'text-gray-600 hover:text-gray-900'
+                        "
+                    >
+                        {{ tab.label }}
+                    </button>
+                </div>
                 <a
                     :href="exportFollowUpUrl"
                     class="inline-flex h-8 items-center justify-center rounded border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors whitespace-nowrap"
@@ -768,7 +832,23 @@ const deadlineMeta = (f) => {
                             <th class="px-4 py-3 w-[33%] min-w-[240px]">Ringkasan Temuan</th>
                             <th class="px-4 py-3 whitespace-nowrap w-[13%]">Tenggat</th>
                             <th class="px-4 py-3 whitespace-nowrap text-center w-[7%]">Severity</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-[7%]">Status</th>
+                            <th class="px-3 py-2 whitespace-nowrap text-center w-[10%]">
+                                <select
+                                    v-model="findingQuickStatus"
+                                    aria-label="Filter kolom status"
+                                    class="h-6 py-0 pl-1.5 pr-6 text-[11px] font-semibold uppercase tracking-wider rounded border transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                    :class="
+                                        findingQuickStatus
+                                            ? 'border-blue-200 bg-blue-50 text-blue-700'
+                                            : 'border-transparent bg-transparent text-slate-700 hover:border-gray-300 hover:bg-white'
+                                    "
+                                >
+                                    <option value="">Status</option>
+                                    <option value="OPEN">Open</option>
+                                    <option value="CLOSED">Closed</option>
+                                    <option value="REVIEW">Review</option>
+                                </select>
+                            </th>
                             <th class="px-4 py-3 whitespace-nowrap text-right w-[5%]">Aksi</th>
                         </tr>
                     </thead>
@@ -910,6 +990,52 @@ const deadlineMeta = (f) => {
 </template>
 
 <style scoped>
+.dashboard-controls {
+    container-type: inline-size;
+}
+
+.dashboard-action {
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border text-xs font-medium transition-colors focus-visible:outline-blue-600;
+}
+
+.dashboard-field {
+    @apply flex min-w-0 flex-col gap-1.5 text-xs font-medium leading-4 text-gray-600;
+}
+
+.dashboard-filter-grid select {
+    @apply h-9 w-full min-w-0 cursor-pointer truncate rounded-md border-gray-300 bg-white py-1 pl-2.5 pr-7 text-xs font-normal text-gray-700 focus:border-blue-500 focus:ring-blue-500;
+}
+
+.dashboard-scope {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (min-width: 54rem) {
+    .dashboard-filter-grid {
+        grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+    }
+
+    .dashboard-period {
+        @apply border-l border-gray-200 pl-4;
+    }
+}
+
+@container (max-width: 38rem) {
+    .dashboard-actions {
+        @apply grid w-full gap-2;
+        grid-template-columns: auto 1fr 1.2fr;
+    }
+
+    .dashboard-scope {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dashboard-scope > :first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+
 .donut-slice {
     transition:
         stroke-dasharray 800ms cubic-bezier(0.22, 1, 0.36, 1),

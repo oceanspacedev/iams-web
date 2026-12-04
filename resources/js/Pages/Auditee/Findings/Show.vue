@@ -4,6 +4,7 @@ import { ref, computed } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 import WorkflowTracker from '@/Components/WorkflowTracker.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
 
@@ -13,15 +14,6 @@ const props = defineProps({
         required: true,
     },
 });
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
 
 const formatDate = (dateString, fallback = '—') => {
     if (!dateString) return fallback;
@@ -269,7 +261,7 @@ const deleteEvidence = (evidenceId) => {
 
                             <div>
                                 <span class="text-gray-500 font-medium">Target Deadline:</span>
-                                <div class="font-semibold text-gray-900 mt-0.5">{{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : '—') }}</div>
+                                <div class="font-semibold text-gray-900 mt-0.5">{{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : (finding.severity === 'KESESUAIAN' ? 'Tidak Ada Temuan' : '—')) }}</div>
                             </div>
                         </div>
                     </div>
@@ -324,13 +316,13 @@ const deleteEvidence = (evidenceId) => {
 
                             <div>
                                 <label class="block font-medium text-gray-700 mb-1.5">
-                                    Target Deadline <span v-if="finding.severity !== 'CONTINUOUS'" class="text-red-500">*</span>
-                                    <span v-else class="text-purple-600 font-normal text-[11px]">(Opsional - Dalam Monitoring)</span>
+                                    Target Deadline <span v-if="!['CONTINUOUS', 'KESESUAIAN'].includes(finding.severity)" class="text-red-500">*</span>
+                                    <span v-else class="text-purple-600 font-normal text-[11px]">({{ finding.severity === 'KESESUAIAN' ? 'Opsional - Tidak Ada Temuan' : 'Opsional - Dalam Monitoring' }})</span>
                                 </label>
                                 <input
                                     v-model="actionPlanForm.deadline"
                                     type="date"
-                                    :required="finding.severity !== 'CONTINUOUS'"
+                                    :required="!['CONTINUOUS', 'KESESUAIAN'].includes(finding.severity)"
                                     :disabled="!finding.can_edit_action_plan"
                                     class="w-full text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100"
                                 />

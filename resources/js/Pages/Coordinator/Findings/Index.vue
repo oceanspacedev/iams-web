@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import Pagination from '@/Components/Pagination.vue';
 
@@ -48,6 +49,7 @@ const goToCreateFinding = () => {
 };
 
 const searchQuery = ref('');
+const statusFilter = ref('');
 const lockFilter = ref('');
 const severityFilter = ref('');
 const storeFilter = ref('');
@@ -61,15 +63,6 @@ const exportUrl = computed(() => {
     return route('coordinator.findings.export', params);
 });
 
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
-
 const filteredFindings = computed(() => {
     return props.findings.filter((f) => {
         const query = searchQuery.value.toLowerCase().trim();
@@ -79,6 +72,12 @@ const filteredFindings = computed(() => {
             (f.store && f.store.toLowerCase().includes(query)) ||
             (f.auditor && f.auditor.toLowerCase().includes(query)) ||
             (f.audit_number && f.audit_number.toLowerCase().includes(query));
+
+        const matchesStatus = !statusFilter.value
+            ? true
+            : statusFilter.value === 'REVIEW'
+            ? f.status === 'WAITING_VERIFICATION' || (!f.is_severity_locked && f.status !== 'CLOSED')
+            : f.status === statusFilter.value;
 
         const matchesLock =
             lockFilter.value === ''
@@ -91,11 +90,11 @@ const filteredFindings = computed(() => {
         const matchesStore = !storeFilter.value || String(f.store_id) === storeFilter.value;
         const matchesPeriod = !periodFilter.value || f.period === periodFilter.value;
 
-        return matchesSearch && matchesLock && matchesSeverity && matchesStore && matchesPeriod;
+        return matchesSearch && matchesStatus && matchesLock && matchesSeverity && matchesStore && matchesPeriod;
     });
 });
 
-watch([searchQuery, lockFilter, severityFilter, storeFilter, periodFilter], () => {
+watch([searchQuery, statusFilter, lockFilter, severityFilter, storeFilter, periodFilter], () => {
     currentPage.value = 1;
 });
 
@@ -156,7 +155,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     />
                 </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 shrink-0">
                     <SearchableSelect
                         v-model="storeFilter"
                         :options="storeOptions"
@@ -171,6 +170,15 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                         aria-label="Bulan"
                         class="w-full sm:w-36"
                     />
+                    <select
+                        v-model="statusFilter"
+                        class="w-full sm:w-32 h-8 py-1.5 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white font-medium"
+                    >
+                        <option value="">Semua Status</option>
+                        <option value="OPEN">Open</option>
+                        <option value="CLOSED">Closed</option>
+                        <option value="REVIEW">Review</option>
+                    </select>
                     <select
                         v-model="lockFilter"
                         class="w-full sm:w-44 h-8 py-1.5 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white font-medium"
@@ -188,6 +196,7 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                         <option value="MEDIUM">Medium</option>
                         <option value="MAJOR">Major</option>
                         <option value="CONTINUOUS">Continuous</option>
+                        <option value="KESESUAIAN">Kesesuaian</option>
                     </select>
                 </div>
             </div>
@@ -267,7 +276,23 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                             <th class="px-4 py-3 min-w-[240px]">Uraian Temuan</th>
                             <th class="px-4 py-3 whitespace-nowrap text-center w-28">Severity</th>
                             <th class="px-4 py-3 whitespace-nowrap text-center w-36">Status Review</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-center w-28">Status Audit</th>
+                            <th class="px-3 py-2 whitespace-nowrap text-center w-32">
+                                <select
+                                    v-model="statusFilter"
+                                    aria-label="Filter kolom status"
+                                    class="h-6 py-0 pl-1.5 pr-6 text-[11px] font-semibold uppercase tracking-wider rounded border transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                    :class="
+                                        statusFilter
+                                            ? 'border-blue-200 bg-blue-50 text-blue-700'
+                                            : 'border-transparent bg-transparent text-slate-700 hover:border-gray-300 hover:bg-white'
+                                    "
+                                >
+                                    <option value="">Status</option>
+                                    <option value="OPEN">Open</option>
+                                    <option value="CLOSED">Closed</option>
+                                    <option value="REVIEW">Review</option>
+                                </select>
+                            </th>
                             <th class="px-4 py-3 whitespace-nowrap text-right w-28">Aksi</th>
                         </tr>
                     </thead>

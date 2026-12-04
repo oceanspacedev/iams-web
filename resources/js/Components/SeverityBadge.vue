@@ -33,6 +33,12 @@ const config = computed(() => {
                 timeline: 'Dalam Monitoring',
                 style: 'bg-purple-50 text-purple-700 border-purple-200 font-medium',
             };
+        case 'KESESUAIAN':
+            return {
+                label: 'Kesesuaian',
+                timeline: 'Tidak Ada Temuan',
+                style: 'bg-sky-50 text-sky-700 border-sky-200 font-medium',
+            };
         case 'MINOR':
         case 'OBSERVATION':
             return {

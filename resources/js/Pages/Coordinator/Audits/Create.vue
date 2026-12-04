@@ -152,10 +152,6 @@ const submit = () => {
         form.custom_store_name = '';
     }
 
-    if (form.auditor_ids.length === 0) {
-        alert('Silakan pilih minimal 1 auditor yang bertugas.');
-        return;
-    }
     form.post(route('coordinator.audits.store'));
 };
 </script>
@@ -379,13 +375,13 @@ const submit = () => {
                     <section class="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4 py-6">
                         <div>
                             <h2 class="text-sm font-semibold text-gray-900">Tim Auditor</h2>
-                            <p class="text-xs text-gray-500 mt-1 leading-relaxed">Maksimal 5 auditor. Auditor pertama yang dipilih menjadi Lead Auditor.</p>
+                            <p class="text-xs text-gray-500 mt-1 leading-relaxed">Opsional (maks. 5 auditor). Jika dikosongkan, akun yang terakhir memperbarui/mengunggah di jadwal audit ini otomatis menjadi auditor bertugas dan bisa ditambah di akhir.</p>
                         </div>
 
                         <div class="md:col-span-2">
                             <div class="flex items-center justify-between mb-1.5">
                                 <label for="auditor_select" class="block font-medium text-gray-700">
-                                    Auditor Bertugas <span class="text-red-500">*</span>
+                                    Auditor Bertugas <span class="font-normal text-gray-400">(opsional)</span>
                                 </label>
                                 <span class="text-[11px] text-gray-500 tabular-nums">{{ form.auditor_ids.length }} / 5 dipilih</span>
                             </div>
@@ -397,7 +393,7 @@ const submit = () => {
                                 :disabled="form.auditor_ids.length >= 5"
                             >
                                 <option value="" selected>
-                                    {{ form.auditor_ids.length === 0 ? 'Pilih Lead Auditor' : (form.auditor_ids.length >= 5 ? 'Maksimal 5 auditor tercapai' : '+ Tambah anggota tim') }}
+                                    {{ form.auditor_ids.length === 0 ? 'Pilih Auditor (Opsional — bisa diisi di akhir)' : (form.auditor_ids.length >= 5 ? 'Maksimal 5 auditor tercapai' : '+ Tambah anggota tim') }}
                                 </option>
                                 <option
                                     v-for="auditor in availableAuditors"

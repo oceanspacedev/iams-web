@@ -370,9 +370,9 @@ class FindingRecapExcelService
 
                     $cells[3] = [$f->finding, 'text'];
                     if ((float) $f->loss_amount > 0) {
-                        $cells[4] = [(float) $f->loss_amount, 'money'];
+                        $cells[4] = [(float) $f->loss_amount, \App\Models\Finding::hasDecimalCents($f->loss_amount) ? 'moneyDecimal' : 'money'];
                     } elseif ((float) $f->surplus_amount > 0) {
-                        $cells[4] = ['NBL Rp ' . number_format((float) $f->surplus_amount, 0, ',', '.'), 'textCenter'];
+                        $cells[4] = ['NBL ' . \App\Models\Finding::formatRupiah($f->surplus_amount), 'textCenter'];
                     } else {
                         $cells[4] = ['', 'text'];
                     }
@@ -677,6 +677,9 @@ class FindingRecapExcelService
         if ($f->severity === Finding::SEVERITY_CONTINUOUS) {
             return 'MONITORING';
         }
+        if ($f->severity === Finding::SEVERITY_KESESUAIAN) {
+            return 'SESUAI';
+        }
         $deadline = $f->actionPlan?->deadline;
         if (!$deadline) {
             return '-';
@@ -896,6 +899,9 @@ class FindingRecapExcelService
                 break;
             case 'money':
                 $s->setCellAlignment(CellAlignment::CENTER)->setFormat('"Rp" #,##0')->setBorder($border);
+                break;
+            case 'moneyDecimal':
+                $s->setCellAlignment(CellAlignment::CENTER)->setFormat('"Rp" #,##0.00')->setBorder($border);
                 break;
             case 'date':
                 $s->setCellAlignment(CellAlignment::CENTER)->setFormat('dd/mm/yyyy')->setBorder($border);

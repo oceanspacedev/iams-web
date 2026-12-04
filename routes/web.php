@@ -27,10 +27,12 @@ use App\Http\Controllers\Coordinator\FindingController as CoordinatorFindingCont
 use App\Http\Controllers\Coordinator\ReportController as CoordinatorReportController;
 use App\Http\Controllers\Coordinator\StoreController as CoordinatorStoreController;
 use App\Http\Controllers\AuditChecklistController;
+use App\Http\Controllers\AuditClosureRequestController;
 use App\Http\Controllers\BapController;
 use App\Http\Controllers\BapNumberController;
 use App\Http\Controllers\EmptyMenuPageController;
 use App\Http\Controllers\LhpController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\StoreMasterController;
 use Illuminate\Support\Facades\Route;
@@ -227,6 +229,7 @@ Route::middleware(['auth', 'role:coordinator|asmen|chief|admin'])->prefix('coord
     Route::get('/findings/export', [CoordinatorFindingController::class, 'export'])->name('findings.export');
     Route::get('/audits/{audit}/findings/create', [CoordinatorFindingController::class, 'create'])->name('findings.create');
     Route::post('/audits/{audit}/findings', [CoordinatorFindingController::class, 'store'])->name('findings.store');
+    Route::post('/audits/{audit}/findings/batch', [CoordinatorFindingController::class, 'storeBatch'])->name('findings.store-batch');
     Route::get('/findings/{finding}', [CoordinatorFindingController::class, 'show'])->name('findings.show');
     Route::delete('/findings/{finding}', [CoordinatorFindingController::class, 'destroy'])->name('findings.destroy');
     Route::patch('/findings/{finding}/action-plan', [CoordinatorFindingController::class, 'updateActionPlan'])->name('findings.action-plan.update');
@@ -283,8 +286,10 @@ Route::middleware(['auth', 'role:auditor'])->prefix('auditor')->name('auditor.')
     Route::delete('/documents/{document}', [AuditorAuditDocumentController::class, 'destroy'])->name('documents.destroy');
 
     // Findings
+    Route::get('/findings', [AuditorFindingController::class, 'index'])->name('findings.index');
     Route::get('/audits/{audit}/findings/create', [AuditorFindingController::class, 'create'])->name('findings.create');
     Route::post('/audits/{audit}/findings', [AuditorFindingController::class, 'store'])->name('findings.store');
+    Route::post('/audits/{audit}/findings/batch', [AuditorFindingController::class, 'storeBatch'])->name('findings.store-batch');
     Route::get('/findings/{finding}', [AuditorFindingController::class, 'show'])->name('findings.show');
     Route::get('/findings/{finding}/edit', [AuditorFindingController::class, 'edit'])->name('findings.edit');
     Route::patch('/findings/{finding}', [AuditorFindingController::class, 'update'])->name('findings.update');
@@ -345,5 +350,21 @@ Route::middleware(['auth', 'role:admin|chief|coordinator|asmen|auditor'])->group
     Route::get('/form-ceklis-audit/{auditChecklist}/export-excel', [AuditChecklistController::class, 'exportExcel'])->name('audit-checklists.export-excel');
     Route::get('/form-ceklis-audit/{auditChecklist}/export-pdf', [AuditChecklistController::class, 'exportPdf'])->name('audit-checklists.export-pdf');
 });
+
+// ==========================================
+// IN-APP NOTIFICATIONS (ALL AUTHENTICATED USERS)
+// ==========================================
+Route::middleware(['auth'])->group(function () {
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
+    Route::post('/audits/{audit}/request-approval', [AuditClosureRequestController::class, 'toggle'])->name('audits.request-approval.toggle');
+});
+
+// ==========================================
+// MOBILE APPROVAL LANDING PAGE (TOKEN LINK FROM WA / IAMS)
+// ==========================================
+Route::get('/approval-audit/{token}', [AuditClosureRequestController::class, 'showApprovalPage'])->name('audit-approval.show');
+Route::post('/approval-audit/{token}/approve', [AuditClosureRequestController::class, 'approve'])->name('audit-approval.approve');
+Route::post('/approval-audit/{token}/reject', [AuditClosureRequestController::class, 'reject'])->name('audit-approval.reject');
 
 require __DIR__ . '/auth.php';

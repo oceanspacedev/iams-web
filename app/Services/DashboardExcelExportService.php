@@ -53,6 +53,12 @@ class DashboardExcelExportService
     public function export(array $filters, DashboardAnalyticsService $analytics): BinaryFileResponse
     {
         [$start, $end] = $this->periodRange($filters['period'] ?? null);
+        $yearFilter = !empty($filters['year']) ? (int) $filters['year'] : null;
+        $monthFilter = !empty($filters['month']) ? (int) $filters['month'] : null;
+        if (!$start && $yearFilter && !$monthFilter) {
+            $start = Carbon::create($yearFilter, 1, 1)->startOfDay();
+            $end = Carbon::create($yearFilter, 12, 31)->endOfDay();
+        }
 
         $findings = $analytics->findingQuery($filters, true)
             ->with(['audit.store', 'audit.auditor', 'audit.auditors', 'audit.category', 'category', 'sop', 'actionPlan'])
@@ -75,8 +81,22 @@ class DashboardExcelExportService
             : null;
         $statusLabel = !empty($filters['status']) ? strtoupper($filters['status']) : null;
 
+        $periodDisplay = 'All Periode';
+        $periodFileTag = 'All_Periode';
+        if (!empty($filters['period']) && $start) {
+            $periodDisplay = $this->monthLabel($start);
+            $periodFileTag = $this->monthLabel($start, true);
+        } elseif ($yearFilter && !$monthFilter) {
+            $periodDisplay = 'Tahun ' . $yearFilter;
+            $periodFileTag = 'Tahun_' . $yearFilter;
+        } elseif ($monthFilter && !$yearFilter) {
+            $mName = FindingRecapExcelService::MONTHS[$monthFilter] ?? (string) $monthFilter;
+            $periodDisplay = 'Bulan ' . $mName . ' (Semua Tahun)';
+            $periodFileTag = 'Bulan_' . ucfirst(strtolower($mName));
+        }
+
         $contextParts = array_filter([
-            $start ? 'Periode: ' . $this->monthLabel($start) : 'Periode: Semua Bulan',
+            'Periode: ' . $periodDisplay,
             $category ? 'Kategori: ' . $category->name : 'Kategori: Semua',
             $entityLabel ? 'Badan Usaha: ' . $entityLabel : 'Badan Usaha: Semua',
             $statusLabel ? 'Status: ' . $statusLabel : null,
@@ -116,7 +136,7 @@ class DashboardExcelExportService
         if ($statusLabel) {
             $nameParts[] = $statusLabel;
         }
-        $nameParts[] = $start ? $this->monthLabel($start, true) : 'Semua_Periode';
+        $nameParts[] = $periodFileTag;
         $filename = $this->safeFilename(implode('_', $nameParts)) . '.xlsx';
 
         $path = tempnam(sys_get_temp_dir(), 'iams_dash_');
@@ -191,7 +211,7 @@ class DashboardExcelExportService
         $closedOverdue = 0;
         foreach ($findings as $f) {
             if ($f->status === Finding::STATUS_CLOSED) {
-                if ($f->severity === Finding::SEVERITY_CONTINUOUS || !$f->actionPlan?->deadline) {
+                if ($f->isWithoutDeadline() || !$f->actionPlan?->deadline) {
                     $closedOnTime++;
                 } else {
                     $dl = Carbon::parse($f->actionPlan->deadline)->startOfDay();
@@ -202,7 +222,7 @@ class DashboardExcelExportService
                         $closedOverdue++;
                     }
                 }
-            } elseif ($f->severity !== Finding::SEVERITY_CONTINUOUS && $f->actionPlan?->deadline) {
+            } elseif (!$f->isWithoutDeadline() && $f->actionPlan?->deadline) {
                 if (Carbon::parse($f->actionPlan->deadline)->startOfDay()->lt($today)) {
                     $overdueOpenCount++;
                 }
@@ -215,6 +235,7 @@ class DashboardExcelExportService
             ['label' => 'Medium',     'count' => $findings->filter(fn ($f) => $f->severity === 'MEDIUM')->count(), 'color' => 'D97706'],
             ['label' => 'Minor',      'count' => $findings->filter(fn ($f) => in_array($f->severity, ['MINOR', 'OBSERVATION'], true))->count(), 'color' => '059669'],
             ['label' => 'Continuous', 'count' => $findings->filter(fn ($f) => $f->severity === 'CONTINUOUS')->count(), 'color' => '7C3AED'],
+            ['label' => 'Kesesuaian', 'count' => $findings->filter(fn ($f) => $f->severity === 'KESESUAIAN')->count(), 'color' => '0284C7'],
         ];
         $sevNonZero = array_values(array_filter($sevRaw, fn ($x) => $x['count'] > 0));
         $sevZero = array_values(array_filter($sevRaw, fn ($x) => $x['count'] === 0));
@@ -350,8 +371,8 @@ class DashboardExcelExportService
 
         $progressTotal = $inProgressCount + $waitingVerifyCount + $verifiedCount;
         $kpiCards = [
-            ['B', 'B', 'TOTAL NBH', $totalLoss, '"Rp "#,##0', 'Nilai Barang Hilang', 'FF' . self::TEXT_DARK],
-            ['C', 'D', 'TOTAL NBL', $totalSurplus, '"Rp "#,##0', 'Nilai Barang Lebih', 'FF' . self::TEXT_DARK],
+            ['B', 'B', 'TOTAL NBH', $totalLoss, $this->rupiahExcelFormat($totalLoss), 'Nilai Barang Hilang', 'FF' . self::TEXT_DARK],
+            ['C', 'D', 'TOTAL NBL', $totalSurplus, $this->rupiahExcelFormat($totalSurplus), 'Nilai Barang Lebih', 'FF' . self::TEXT_DARK],
             ['E', 'F', 'TOTAL TEMUAN', $totalFindings, '#,##0', "{$openCount} open · {$progressTotal} progress", 'FF' . self::TEXT_DARK],
             ['H', 'H', 'TINGKAT CLOSED', $closingRate, '0%', "{$closedOnTime} on time · {$closedOverdue} overdue", 'FF059669'],
             ['I', 'J', 'TEMUAN OPEN', $openCount, '#,##0', $overdueOpenCount > 0 ? "{$overdueOpenCount} lewat deadline" : 'Tidak ada overdue', $overdueOpenCount > 0 ? 'FFDC2626' : 'FF' . self::TEXT_DARK],
@@ -580,7 +601,8 @@ class DashboardExcelExportService
                 $sheet->getStyle("D{$rStore}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
                 $sheet->getStyle("D{$rStore}")->getNumberFormat()->setFormatCode('#,##0');
                 $sheet->getStyle("E{$rStore}:F{$rStore}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
-                $sheet->getStyle("E{$rStore}:F{$rStore}")->getNumberFormat()->setFormatCode('"Rp "#,##0');
+                $sheet->getStyle("E{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($sr['loss']));
+                $sheet->getStyle("F{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($sr['surplus']));
                 $lines = max($this->estimateLines($sr['name'], 26), $this->estimateLines($sr['entity'], 18));
                 $rowHeights[$rStore] = max($rowHeights[$rStore] ?? 20, $lines * 14 + 6);
                 $rStore++;
@@ -596,7 +618,8 @@ class DashboardExcelExportService
             $sheet->getStyle("D{$rStore}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
             $sheet->getStyle("D{$rStore}")->getNumberFormat()->setFormatCode('#,##0');
             $sheet->getStyle("E{$rStore}:F{$rStore}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
-            $sheet->getStyle("E{$rStore}:F{$rStore}")->getNumberFormat()->setFormatCode('"Rp "#,##0');
+            $sheet->getStyle("E{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($topStores->sum('loss')));
+            $sheet->getStyle("F{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($topStores->sum('surplus')));
             $rowHeights[$rStore] = max($rowHeights[$rStore] ?? 21, 21);
             $rStore++;
         }
@@ -718,7 +741,7 @@ class DashboardExcelExportService
                 $sheet->getStyle("I{$rCat}:K{$rCat}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
                 $sheet->getStyle("I{$rCat}:K{$rCat}")->getNumberFormat()->setFormatCode('#,##0');
                 $sheet->getStyle("L{$rCat}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
-                $sheet->getStyle("L{$rCat}")->getNumberFormat()->setFormatCode('"Rp "#,##0');
+                $sheet->getStyle("L{$rCat}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($cr['loss']));
                 $lines = $this->estimateLines($cr['name'], 26);
                 $rowHeights[$rCat] = max($rowHeights[$rCat] ?? 20, $lines * 14 + 6);
                 $rCat++;
@@ -735,7 +758,7 @@ class DashboardExcelExportService
             $sheet->getStyle("I{$rCat}:K{$rCat}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
             $sheet->getStyle("I{$rCat}:K{$rCat}")->getNumberFormat()->setFormatCode('#,##0');
             $sheet->getStyle("L{$rCat}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
-            $sheet->getStyle("L{$rCat}")->getNumberFormat()->setFormatCode('"Rp "#,##0');
+            $sheet->getStyle("L{$rCat}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($catRows->sum('loss')));
             $rowHeights[$rCat] = max($rowHeights[$rCat] ?? 21, 21);
             $rCat++;
         }
@@ -903,9 +926,9 @@ class DashboardExcelExportService
 
                     if ((float) $f->loss_amount > 0) {
                         $sheet->setCellValue("E{$rowNo}", (float) $f->loss_amount);
-                        $sheet->getStyle("E{$rowNo}")->getNumberFormat()->setFormatCode('"Rp "#,##0');
+                        $sheet->getStyle("E{$rowNo}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($f->loss_amount));
                     } elseif ((float) $f->surplus_amount > 0) {
-                        $sheet->setCellValue("E{$rowNo}", 'NBL Rp ' . number_format((float) $f->surplus_amount, 0, ',', '.'));
+                        $sheet->setCellValue("E{$rowNo}", 'NBL ' . \App\Models\Finding::formatRupiah($f->surplus_amount));
                     }
 
                     if ($f->sop) {
@@ -978,6 +1001,7 @@ class DashboardExcelExportService
                         Finding::SEVERITY_MAJOR      => ['FFFECDD3', 'FF991B1B'],
                         Finding::SEVERITY_MEDIUM     => ['FFFEF08A', 'FF854D0E'],
                         Finding::SEVERITY_CONTINUOUS => ['FFE9D5FF', 'FF5B21B6'],
+                        Finding::SEVERITY_KESESUAIAN => ['FFE0F2FE', 'FF075985'],
                         default                      => ['FFDBEAFE', 'FF1E40AF'],
                     };
                     $sheet->getStyle("N{$rowNo}")->applyFromArray([
@@ -1232,6 +1256,9 @@ class DashboardExcelExportService
         if ($f->severity === Finding::SEVERITY_CONTINUOUS) {
             return 'MONITORING';
         }
+        if ($f->severity === Finding::SEVERITY_KESESUAIAN) {
+            return 'SESUAI';
+        }
         $deadline = $f->actionPlan?->deadline;
         if (!$deadline) {
             return '-';
@@ -1278,5 +1305,10 @@ class DashboardExcelExportService
             $lines += max(1, (int) ceil(mb_strlen($part) / max(1, $charsPerLine)));
         }
         return $lines;
+    }
+
+    private function rupiahExcelFormat(mixed $amount): string
+    {
+        return \App\Models\Finding::hasDecimalCents($amount) ? '"Rp "#,##0.00' : '"Rp "#,##0';
     }
 }

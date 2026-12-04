@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import BusinessEntityLetterhead from '@/Components/BusinessEntityLetterhead.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
+import { formatRupiah as formatCurrency } from '@/Utils/currency';
 
 const props = defineProps({
     filters: {
@@ -279,10 +280,6 @@ const formatDateShort = (isoDate) => {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
     const m = parseInt(parts[1], 10) - 1;
     return `${parts[2]} ${months[m] || parts[1]} ${parts[0]}`;
-};
-
-const formatCurrency = (val) => {
-    return 'Rp ' + Number(val || 0).toLocaleString('id-ID');
 };
 
 const itemMetaNotes = (item) => {
@@ -905,7 +902,7 @@ const storeTypeLabel = (type) => {
                                     Major: {{ compiled.summary.by_severity.major }} • Medium: {{ compiled.summary.by_severity.medium }}
                                 </div>
                                 <div class="text-[11px] text-gray-500 mt-0.5">
-                                    Minor: {{ compiled.summary.by_severity.minor }} • Continuous: {{ compiled.summary.by_severity.continuous }}
+                                    Minor: {{ compiled.summary.by_severity.minor }} • Continuous: {{ compiled.summary.by_severity.continuous }} • Kesesuaian: {{ compiled.summary.by_severity.kesesuaian ?? 0 }}
                                 </div>
                             </div>
 

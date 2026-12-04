@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ActionPlan;
 use App\Models\Audit;
+use App\Models\AuditClosureRequest;
 use App\Models\Evidence;
 use App\Models\Finding;
 use App\Models\User;
@@ -73,44 +74,242 @@ class WhatsAppService
     }
 
     /**
-     * Notify Auditor & Store Auditees when an Audit is scheduled.
+     * Resolve WhatsApp recipients for a newly scheduled Audit.
+     * - If auditor(s) are assigned: only the selected auditor(s).
+     * - If no auditor is assigned yet: all active Coordinators and Auditors.
+     *
+     * @return array{is_unassigned: bool, recipients: \Illuminate\Support\Collection<int, User>, assigned_names: string}
+     */
+    public static function resolveAuditScheduledRecipients(Audit $audit): array
+    {
+        $audit->loadMissing(['auditor', 'auditors']);
+
+        $assignedAuditors = collect();
+        if ($audit->auditor) {
+            $assignedAuditors->push($audit->auditor);
+        }
+        foreach ($audit->auditors as $member) {
+            $assignedAuditors->push($member);
+        }
+        $assignedAuditors = $assignedAuditors->unique('id')->values();
+
+        if ($assignedAuditors->isNotEmpty()) {
+            return [
+                'is_unassigned'  => false,
+                'recipients'     => $assignedAuditors,
+                'assigned_names' => $assignedAuditors->pluck('name')->implode(', '),
+            ];
+        }
+
+        $broadcast = User::whereHas('roles', fn ($q) => $q->whereIn('name', ['coordinator', 'auditor']))
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        return [
+            'is_unassigned'  => true,
+            'recipients'     => $broadcast,
+            'assigned_names' => 'Belum ditentukan',
+        ];
+    }
+
+    /**
+     * Notify Auditor(s)/Coordinator(s) & Store Auditees when an Audit is scheduled.
      */
     public static function notifyAuditScheduled(Audit $audit): void
     {
-        $audit->loadMissing(['store.auditees', 'auditor']);
+        $audit->loadMissing(['store.auditees', 'category', 'auditor', 'auditors']);
 
-        // 1. Send to assigned Auditor
-        if ($audit->auditor && !empty($audit->auditor->phone)) {
-            $msg = "📋 *PENUGASAN AUDIT BARU*\n\n"
-                . "Halo *{$audit->auditor->name}*,\n"
-                . "Anda telah ditugaskan untuk melakukan audit ritel:\n\n"
-                . "• *No. Audit:* {$audit->audit_number}\n"
-                . "• *Toko:* {$audit->store->name} ({$audit->store->code})\n"
-                . "• *Tanggal:* {$audit->audit_date->format('d M Y')}\n"
-                . "• *Catatan:* " . ($audit->notes ?: '-') . "\n\n"
-                . "Silakan login ke portal Auditor untuk melihat detail penugasan.\n"
-                . "_Sistem Audit (IAMS)_";
+        $resolved = self::resolveAuditScheduledRecipients($audit);
+        $isUnassigned = $resolved['is_unassigned'];
+        $recipients = $resolved['recipients'];
+        $auditorName = $resolved['assigned_names'];
 
-            self::send($audit->auditor->phone, $msg);
+        $storeLabel = $audit->store
+            ? $audit->store->name . ($audit->store->code ? " ({$audit->store->code})" : '')
+            : 'Unit Audit';
+        $categoryLabel = $audit->category?->name ?? '-';
+        $dateLabel = $audit->audit_date?->format('d M Y') ?? '-';
+        $notesLabel = $audit->notes ?: '-';
+        $sentPhones = [];
+
+        $portalUrl = self::portalUrl();
+
+        // 1. Send to selected auditor(s), or all active coordinators & auditors if unassigned
+        foreach ($recipients as $recipient) {
+            $rawPhone = trim((string) ($recipient->phone ?? ''));
+            if ($rawPhone === '') {
+                continue;
+            }
+            $normalizedPhone = preg_replace('/[^0-9]/', '', $rawPhone);
+            if ($normalizedPhone === '' || isset($sentPhones[$normalizedPhone])) {
+                continue;
+            }
+            $sentPhones[$normalizedPhone] = true;
+
+            if ($isUnassigned) {
+                $msg = "📋 *JADWAL AUDIT BARU (BELUM ADA AUDITOR)*\n\n"
+                    . "Halo *{$recipient->name}*,\n"
+                    . "Terdapat jadwal audit baru yang belum ditentukan auditornya:\n\n"
+                    . "• *No. Audit:* {$audit->audit_number}\n"
+                    . "• *Kategori:* {$categoryLabel}\n"
+                    . "• *Toko / Unit:* {$storeLabel}\n"
+                    . "• *Tanggal:* {$dateLabel}\n"
+                    . "• *Catatan:* {$notesLabel}\n\n"
+                    . "Silakan login ke portal IAMS untuk melihat atau menindaklanjuti jadwal ini:\n"
+                    . "{$portalUrl}\n\n"
+                    . "_Sistem Audit (IAMS)_";
+            } else {
+                $msg = "📋 *PENUGASAN AUDIT BARU*\n\n"
+                    . "Halo *{$recipient->name}*,\n"
+                    . "Anda telah ditugaskan untuk melakukan pemeriksaan audit:\n\n"
+                    . "• *No. Audit:* {$audit->audit_number}\n"
+                    . "• *Kategori:* {$categoryLabel}\n"
+                    . "• *Toko / Unit:* {$storeLabel}\n"
+                    . "• *Tim Auditor:* {$auditorName}\n"
+                    . "• *Tanggal:* {$dateLabel}\n"
+                    . "• *Catatan:* {$notesLabel}\n\n"
+                    . "Silakan login ke portal IAMS untuk melihat detail penugasan:\n"
+                    . "{$portalUrl}\n\n"
+                    . "_Sistem Audit (IAMS)_";
+            }
+
+            self::send($rawPhone, $msg);
         }
 
         // 2. Send to Store Auditees
         if ($audit->store && $audit->store->auditees) {
             foreach ($audit->store->auditees as $auditee) {
-                if (!empty($auditee->phone)) {
-                    $msg = "📢 *JADWAL AUDIT TOKO ANDA*\n\n"
-                        . "Halo *{$auditee->name}* ({$audit->store->name}),\n"
-                        . "Toko Anda telah dijadwalkan untuk audit pemeriksaan:\n\n"
-                        . "• *No. Audit:* {$audit->audit_number}\n"
-                        . "• *Auditor Bertugas:* {$audit->auditor->name}\n"
-                        . "• *Tanggal Pelaksanaan:* {$audit->audit_date->format('d M Y')}\n\n"
-                        . "Harap persiapkan seluruh dokumen dan operasional toko.\n"
-                        . "_Sistem Audit (IAMS)_";
-
-                    self::send($auditee->phone, $msg);
+                $rawPhone = trim((string) ($auditee->phone ?? ''));
+                if ($rawPhone === '') {
+                    continue;
                 }
+                $normalizedPhone = preg_replace('/[^0-9]/', '', $rawPhone);
+                if ($normalizedPhone === '' || isset($sentPhones[$normalizedPhone])) {
+                    continue;
+                }
+                $sentPhones[$normalizedPhone] = true;
+
+                $msg = "📢 *JADWAL AUDIT TOKO ANDA*\n\n"
+                    . "Halo *{$auditee->name}* ({$audit->store->name}),\n"
+                    . "Toko Anda telah dijadwalkan untuk audit pemeriksaan:\n\n"
+                    . "• *No. Audit:* {$audit->audit_number}\n"
+                    . "• *Auditor Bertugas:* {$auditorName}\n"
+                    . "• *Tanggal Pelaksanaan:* {$dateLabel}\n\n"
+                    . "Harap persiapkan seluruh dokumen dan operasional toko.\n"
+                    . "Link IAMS: {$portalUrl}\n\n"
+                    . "_Sistem Audit (IAMS)_";
+
+                self::send($rawPhone, $msg);
             }
         }
+    }
+
+    private static function portalUrl(): string
+    {
+        $configured = trim((string) config('app.url', ''));
+        if ($configured !== '' && !str_contains($configured, 'localhost') && !str_contains($configured, '127.0.0.1') && !str_ends_with($configured, '.test')) {
+            return rtrim($configured, '/') . '/';
+        }
+
+        return 'https://iams.completeselular.com/';
+    }
+
+    /**
+     * Send WhatsApp notification to all active Coordinators with direct mobile approval link.
+     */
+    public static function notifyClosureApprovalRequested(AuditClosureRequest $closureRequest): void
+    {
+        $closureRequest->loadMissing(['audit.store', 'audit.category', 'audit.findings', 'requester']);
+
+        $audit = $closureRequest->audit;
+        if (!$audit) {
+            return;
+        }
+
+        $coordinators = User::whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        $approvalUrl = rtrim(self::portalUrl(), '/') . '/approval-audit/' . $closureRequest->token;
+        $storeName = $audit->store?->name ?? 'Unit Audit';
+        $categoryName = $audit->category?->name ?? '-';
+        $dateLabel = $audit->audit_date?->format('d M Y') ?? '-';
+        $requesterName = $closureRequest->requester?->name ?? 'Staff Audit';
+        $findingsCount = $audit->findings?->count() ?? 0;
+        $sentPhones = [];
+
+        foreach ($coordinators as $coordinator) {
+            $rawPhone = trim((string) ($coordinator->phone ?? ''));
+            if ($rawPhone === '') {
+                continue;
+            }
+            $normalizedPhone = preg_replace('/[^0-9]/', '', $rawPhone);
+            if ($normalizedPhone === '' || isset($sentPhones[$normalizedPhone])) {
+                continue;
+            }
+            $sentPhones[$normalizedPhone] = true;
+
+            $msg = "📩 *REQUEST APPROVAL CLOSED AUDIT*\n\n"
+                . "Halo *{$coordinator->name}*,\n"
+                . "Staff audit mengajukan persetujuan *Closed* untuk audit berikut:\n\n"
+                . "• *No. Audit:* {$audit->audit_number}\n"
+                . "• *Kategori:* {$categoryName}\n"
+                . "• *Toko / Unit:* {$storeName}\n"
+                . "• *Tanggal Audit:* {$dateLabel}\n"
+                . "• *Jumlah Temuan:* {$findingsCount} temuan\n"
+                . "• *Diajukan Oleh:* {$requesterName}\n"
+                . ($closureRequest->request_note ? "• *Catatan:* {$closureRequest->request_note}\n" : '')
+                . "\nTap link berikut untuk review & approve Closed langsung dari HP:\n"
+                . "{$approvalUrl}\n\n"
+                . "_Sistem Audit (IAMS)_";
+
+            self::send($rawPhone, $msg);
+        }
+    }
+
+    /**
+     * Notify requester via WhatsApp when Coordinator approves or rejects closure request.
+     */
+    public static function notifyClosureApprovalResult(AuditClosureRequest $closureRequest): void
+    {
+        $closureRequest->loadMissing(['audit.store', 'requester', 'reviewer']);
+
+        $requester = $closureRequest->requester;
+        $rawPhone = trim((string) ($requester?->phone ?? ''));
+        if ($rawPhone === '' || !$closureRequest->audit) {
+            return;
+        }
+
+        $audit = $closureRequest->audit;
+        $storeName = $audit->store?->name ?? 'Unit Audit';
+        $reviewerName = $closureRequest->reviewer?->name ?? 'Koordinator Audit';
+        $isApproved = $closureRequest->status === 'APPROVED';
+        $portalUrl = self::portalUrl();
+
+        if ($isApproved) {
+            $msg = "✅ *APPROVAL CLOSED AUDIT DISETUJUI*\n\n"
+                . "Halo *{$requester->name}*,\n"
+                . "Pengajuan Closed audit Anda telah disetujui oleh *{$reviewerName}*:\n\n"
+                . "• *No. Audit:* {$audit->audit_number}\n"
+                . "• *Toko / Unit:* {$storeName}\n"
+                . "• *Status Audit:* CLOSED\n"
+                . ($closureRequest->review_note ? "• *Catatan:* {$closureRequest->review_note}\n" : '')
+                . "\nPortal IAMS: {$portalUrl}\n"
+                . "_Sistem Audit (IAMS)_";
+        } else {
+            $msg = "↩️ *REQUEST APPROVAL AUDIT DIKEMBALIKAN*\n\n"
+                . "Halo *{$requester->name}*,\n"
+                . "Pengajuan Closed audit Anda dikembalikan oleh *{$reviewerName}*:\n\n"
+                . "• *No. Audit:* {$audit->audit_number}\n"
+                . "• *Toko / Unit:* {$storeName}\n"
+                . ($closureRequest->review_note ? "• *Alasan / Catatan:* {$closureRequest->review_note}\n" : '')
+                . "\nSilakan cek kembali di portal IAMS: {$portalUrl}\n"
+                . "_Sistem Audit (IAMS)_";
+        }
+
+        self::send($rawPhone, $msg);
     }
 
     /**
@@ -125,8 +324,8 @@ class WhatsAppService
 
         foreach ($store->auditees as $auditee) {
             if (!empty($auditee->phone)) {
-                $loss = $finding->loss_amount > 0 ? "Rp " . number_format($finding->loss_amount, 0, ',', '.') : "-";
-                $surplus = $finding->surplus_amount > 0 ? "Rp " . number_format($finding->surplus_amount, 0, ',', '.') : "-";
+                $loss = $finding->loss_amount > 0 ? \App\Models\Finding::formatRupiah($finding->loss_amount) : "-";
+                $surplus = $finding->surplus_amount > 0 ? \App\Models\Finding::formatRupiah($finding->surplus_amount) : "-";
 
                 $categoryName = $finding->category?->name ?? 'Audit Umum';
                 $msg = "⚠️ *TEMUAN AUDIT BARU (FINDING)*\n\n"

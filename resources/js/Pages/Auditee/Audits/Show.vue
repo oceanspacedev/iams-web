@@ -3,6 +3,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 
 const props = defineProps({
     audit: {
@@ -10,15 +11,6 @@ const props = defineProps({
         required: true,
     },
 });
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
-};
 
 const formatDate = (dateString, fallback = '—') => {
     if (!dateString) return fallback;
@@ -172,7 +164,7 @@ const formatDate = (dateString, fallback = '—') => {
                             <div class="text-gray-500 font-medium mb-1">Status Action Plan</div>
                             <div v-if="finding.action_plan?.action_plan" class="text-gray-800">
                                 <span class="font-medium text-emerald-700">Sudah diisi</span>
-                                <div class="text-[11px] text-gray-500 mt-0.5">PIC: {{ finding.action_plan.pic || '-' }} | Deadline: {{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : '—') }}</div>
+                                <div class="text-[11px] text-gray-500 mt-0.5">PIC: {{ finding.action_plan.pic || '-' }} | Deadline: {{ formatDate(finding.action_plan.deadline, finding.severity === 'CONTINUOUS' ? 'Dalam Monitoring' : (finding.severity === 'KESESUAIAN' ? 'Tidak Ada Temuan' : '—')) }}</div>
                             </div>
                             <div v-else class="text-amber-700 font-medium">
                                 Belum diisi

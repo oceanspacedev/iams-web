@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
+import { formatRupiah } from '@/Utils/currency';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
 
 const props = defineProps({
@@ -48,15 +49,6 @@ const deleteFinding = (finding) => {
         type: 'danger',
         action: () => router.delete(route('coordinator.findings.destroy', finding.id)),
     });
-};
-
-const formatRupiah = (number) => {
-    if (!number) return 'Rp 0';
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(number);
 };
 
 const confirmModal = ref({

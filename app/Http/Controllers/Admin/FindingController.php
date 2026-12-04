@@ -37,8 +37,9 @@ class FindingController extends Controller
                 'finding'      => $f->finding,
                 'loss_amount'  => $f->loss_amount,
                 'surplus_amount' => $f->surplus_amount,
-                'severity'     => $f->severity,
-                'status'       => $f->status,
+                'severity'           => $f->severity,
+                'is_severity_locked' => (bool) $f->is_severity_locked,
+                'status'             => $f->status,
                 'action_plan'  => $f->actionPlan?->action_plan,
                 'pic'          => $f->actionPlan?->pic,
                 'deadline'     => $f->actionPlan?->deadline?->format('d M Y'),
@@ -162,7 +163,7 @@ class FindingController extends Controller
     public function reviewSeverity(Request $request, Finding $finding): RedirectResponse
     {
         $validated = $request->validate([
-            'severity'       => 'required|in:MINOR,MEDIUM,MAJOR,CRITICAL,OBSERVATION,CONTINUOUS',
+            'severity'       => Finding::VALIDATION_RULE_SEVERITY,
             'severity_notes' => 'nullable|string|max:500',
             'recommendation' => 'nullable|string|max:2000',
         ]);

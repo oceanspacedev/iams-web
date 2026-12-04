@@ -1,5 +1,5 @@
 <script setup>
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -46,6 +46,25 @@ const paginatedAudits = computed(() => {
     const start = (currentPage.value - 1) * 10;
     return filteredAudits.value.slice(start, start + 10);
 });
+
+const togglingAuditId = ref(null);
+
+const isApprovalPending = (audit) => audit.closure_request?.status === 'PENDING';
+
+const toggleRequestApproval = (audit) => {
+    if (audit.status === 'CLOSED' || togglingAuditId.value === audit.id) return;
+    togglingAuditId.value = audit.id;
+    router.post(
+        route('audits.request-approval.toggle', audit.id),
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                togglingAuditId.value = null;
+            },
+        }
+    );
+};
 </script>
 
 <template>
@@ -66,19 +85,19 @@ const paginatedAudits = computed(() => {
         </div>
 
         <!-- Filter Bar -->
-        <div class="bg-white p-3 sm:p-3.5 rounded-lg border border-gray-200 shadow-2xs mb-4 sm:mb-5 text-xs flex flex-col sm:flex-row gap-2.5 sm:gap-3 items-center justify-between">
-            <div class="w-full sm:w-72">
+        <div class="bg-white p-3 sm:p-3.5 rounded-lg border border-gray-200 shadow-2xs mb-4 sm:mb-5 text-xs flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
+            <div class="w-full sm:flex-1 sm:max-w-sm">
                 <input
                     v-model="searchQuery"
                     type="text"
                     placeholder="Cari nomor audit, nama toko, kategori..."
-                    class="w-full text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-2 px-3 bg-white"
+                    class="w-full h-8 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-1 px-3 bg-white"
                 />
             </div>
-            <div class="w-full sm:w-auto flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3">
+            <div class="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <select
                     v-model="categoryFilter"
-                    class="w-full sm:w-auto text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-2 px-3 bg-white font-medium"
+                    class="w-full sm:w-52 h-8 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-1 pl-2.5 pr-8 bg-white font-medium cursor-pointer"
                 >
                     <option value="">Semua Kategori Audit</option>
                     <option v-for="c in categories" :key="c.id" :value="c.id">
@@ -87,7 +106,7 @@ const paginatedAudits = computed(() => {
                 </select>
                 <select
                     v-model="statusFilter"
-                    class="w-full sm:w-auto text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-2 px-3 bg-white"
+                    class="w-full sm:w-36 h-8 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-1 pl-2.5 pr-8 bg-white cursor-pointer"
                 >
                     <option value="">Semua Status</option>
                     <option value="PLANNED">Planned</option>
@@ -146,29 +165,52 @@ const paginatedAudits = computed(() => {
                         </span>
                     </div>
 
-                    <div class="pt-2 flex justify-end border-t border-gray-100">
+                    <div class="pt-2 flex items-center justify-between gap-2 border-t border-gray-100">
+                        <button
+                            v-if="audit.status !== 'CLOSED'"
+                            type="button"
+                            role="switch"
+                            :aria-checked="isApprovalPending(audit)"
+                            :disabled="togglingAuditId === audit.id"
+                            @click="toggleRequestApproval(audit)"
+                            class="inline-flex items-center gap-2 text-[11px] font-medium cursor-pointer disabled:opacity-60"
+                            :class="isApprovalPending(audit) ? 'text-amber-700' : 'text-gray-600'"
+                        >
+                            <span
+                                class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                                :class="isApprovalPending(audit) ? 'bg-blue-600' : 'bg-gray-300'"
+                            >
+                                <span
+                                    class="inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform"
+                                    :class="isApprovalPending(audit) ? 'translate-x-4' : 'translate-x-0.5'"
+                                />
+                            </span>
+                            <span>{{ isApprovalPending(audit) ? 'Menunggu Approval' : 'Request Approval' }}</span>
+                        </button>
+                        <span v-else class="text-[11px] font-medium text-emerald-700">Approved (Closed)</span>
+
                         <Link
                             :href="route('auditor.audits.show', audit.id)"
-                            class="px-3 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-medium text-xs"
+                            class="px-3 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-medium text-xs shrink-0"
                         >
-                            Buka Audit & Temuan →
+                            Buka Audit →
                         </Link>
                     </div>
                 </div>
             </div>
 
-            <!-- 2. DESKTOP TABLE VIEW (Compact columns to prevent horizontal clipping at 90%/laptop width) -->
+            <!-- 2. DESKTOP TABLE VIEW (Calibrated to fit cleanly at 100% zoom without horizontal clipping) -->
             <div class="hidden lg:block overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[10.5px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
-                            <th class="pl-4 pr-3 py-3">No. Surat Tugas</th>
-                            <th class="px-3 py-3 whitespace-nowrap">Kategori Audit</th>
-                            <th class="px-3 py-3">Toko &amp; Lokasi</th>
-                            <th class="px-3 py-3 whitespace-nowrap">Tanggal Audit</th>
-                            <th class="px-3 py-3 whitespace-nowrap text-center">Temuan</th>
-                            <th class="px-3 py-3 whitespace-nowrap text-center">Status</th>
-                            <th class="pl-3 pr-4 py-3 whitespace-nowrap text-center">Aksi</th>
+                            <th class="pl-3.5 pr-2 py-2.5">No. Surat Tugas</th>
+                            <th class="px-2 py-2.5">Kategori</th>
+                            <th class="px-2 py-2.5">Toko &amp; Lokasi</th>
+                            <th class="px-2 py-2.5 whitespace-nowrap">Tanggal</th>
+                            <th class="px-2 py-2.5 whitespace-nowrap text-center">Temuan</th>
+                            <th class="px-2 py-2.5 whitespace-nowrap text-center">Status</th>
+                            <th class="pl-2 pr-3.5 py-2.5 whitespace-nowrap text-right w-[188px]">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
@@ -182,21 +224,21 @@ const paginatedAudits = computed(() => {
                             :key="audit.id"
                             class="hover:bg-slate-50/70 transition-colors"
                         >
-                            <td class="pl-4 pr-3 py-3 align-middle max-w-[230px]">
+                            <td class="pl-3.5 pr-2 py-2.5 align-middle max-w-[175px]">
                                 <Link
                                     :href="route('auditor.audits.show', audit.id)"
-                                    class="inline-block tabular-nums font-semibold text-slate-800 hover:text-blue-600 transition-colors break-words"
+                                    class="inline-block tabular-nums font-semibold text-[11.5px] text-slate-800 hover:text-blue-600 transition-colors break-words"
                                 >
                                     {{ audit.audit_number }}
                                 </Link>
-                                <div v-if="audit.title" class="text-[11px] text-gray-500 mt-0.5 leading-snug line-clamp-2" :title="audit.title">
+                                <div v-if="audit.title" class="text-[10.5px] text-gray-500 mt-0.5 leading-snug line-clamp-1" :title="audit.title">
                                     {{ audit.title }}
                                 </div>
                             </td>
 
-                            <td class="px-3 py-3 align-middle whitespace-nowrap">
+                            <td class="px-2 py-2.5 align-middle max-w-[165px]">
                                 <span
-                                    class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold leading-tight border"
+                                    class="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold leading-tight border"
                                     :class="{
                                         'bg-emerald-50 text-emerald-800 border-emerald-200': audit.category && audit.category.includes('Retail'),
                                         'bg-amber-50 text-amber-800 border-amber-200': audit.category && audit.category.includes('Finance'),
@@ -207,37 +249,72 @@ const paginatedAudits = computed(() => {
                                 >
                                     {{ audit.category || '—' }}
                                 </span>
-                                <div v-if="audit.audit_type" class="text-[10.5px] text-blue-700 font-medium mt-1 leading-tight">
+                                <div v-if="audit.audit_type" class="text-[10px] text-blue-700 font-medium mt-1 leading-tight truncate" :title="audit.audit_type">
                                     {{ audit.audit_type }}
                                 </div>
                             </td>
 
-                            <td class="px-3 py-3 align-middle max-w-[180px] xl:max-w-[210px]">
-                                <div class="font-medium text-gray-900 leading-snug">{{ audit.store }}</div>
-                                <div class="text-[11px] text-gray-500 tabular-nums mt-0.5">{{ audit.store_area || audit.store_code }}</div>
+                            <td class="px-2 py-2.5 align-middle max-w-[165px]">
+                                <div class="font-medium text-[11.5px] text-gray-900 leading-snug line-clamp-2" :title="audit.store">{{ audit.store }}</div>
+                                <div class="text-[10.5px] text-gray-500 tabular-nums mt-0.5 truncate">{{ audit.store_area || audit.store_code }}</div>
                             </td>
 
-                            <td class="px-3 py-3 align-middle whitespace-nowrap text-gray-600 tabular-nums text-[11px]">
+                            <td class="px-2 py-2.5 align-middle whitespace-nowrap text-gray-600 tabular-nums text-[11px]">
                                 {{ audit.audit_date }}
                             </td>
 
-                            <td class="px-3 py-3 align-middle whitespace-nowrap text-center">
-                                <span class="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                            <td class="px-2 py-2.5 align-middle whitespace-nowrap text-center">
+                                <span class="inline-block px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
                                     {{ audit.findings_count }} temuan
                                 </span>
                             </td>
 
-                            <td class="px-3 py-3 align-middle whitespace-nowrap text-center">
+                            <td class="px-2 py-2.5 align-middle whitespace-nowrap text-center">
                                 <StatusBadge :status="audit.status" />
                             </td>
 
-                            <td class="pl-3 pr-4 py-3 align-middle whitespace-nowrap text-center">
-                                <Link
-                                    :href="route('auditor.audits.show', audit.id)"
-                                    class="text-slate-600 hover:text-slate-900 font-medium hover:underline text-[11px]"
-                                >
-                                    Buka Audit
-                                </Link>
+                            <td class="pl-2 pr-3.5 py-2.5 align-middle whitespace-nowrap text-right">
+                                <div class="inline-flex items-center justify-end gap-1.5">
+                                    <Link
+                                        :href="route('auditor.audits.show', audit.id)"
+                                        class="inline-flex h-7 items-center justify-center rounded border border-gray-200 bg-white px-2 text-[11px] font-medium text-gray-700 hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 transition-colors"
+                                    >
+                                        Buka
+                                    </Link>
+
+                                    <button
+                                        v-if="audit.status !== 'CLOSED'"
+                                        type="button"
+                                        role="switch"
+                                        :aria-checked="isApprovalPending(audit)"
+                                        :disabled="togglingAuditId === audit.id"
+                                        @click="toggleRequestApproval(audit)"
+                                        :title="isApprovalPending(audit) ? 'Menunggu approval Koordinator (klik untuk batalkan)' : 'Kirim request approval Closed ke Koordinator (IAMS & WA)'"
+                                        class="inline-flex h-7 w-[104px] items-center gap-1.5 rounded border px-2 text-[10.5px] font-medium transition-colors cursor-pointer disabled:opacity-60"
+                                        :class="
+                                            isApprovalPending(audit)
+                                                ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                                                : 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                                        "
+                                    >
+                                        <span
+                                            class="relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors"
+                                            :class="isApprovalPending(audit) ? 'bg-blue-600' : 'bg-gray-300'"
+                                        >
+                                            <span
+                                                class="inline-block h-2.5 w-2.5 transform rounded-full bg-white shadow-xs transition-transform"
+                                                :class="isApprovalPending(audit) ? 'translate-x-3' : 'translate-x-0.5'"
+                                            />
+                                        </span>
+                                        <span class="truncate">{{ isApprovalPending(audit) ? 'Pending' : 'Approval' }}</span>
+                                    </button>
+                                    <span
+                                        v-else
+                                        class="inline-flex h-7 w-[104px] items-center justify-center rounded border border-emerald-200 bg-emerald-50 px-2 text-[10.5px] font-medium text-emerald-700"
+                                    >
+                                        Approved
+                                    </span>
+                                </div>
                             </td>
                         </tr>
                     </tbody>

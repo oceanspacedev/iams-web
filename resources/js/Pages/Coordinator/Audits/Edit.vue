@@ -127,10 +127,6 @@ const submit = () => {
         form.custom_store_name = '';
     }
 
-    if (form.auditor_ids.length === 0) {
-        alert('Silakan pilih minimal 1 auditor yang bertugas.');
-        return;
-    }
     form.put(route('coordinator.audits.update', props.audit.id));
 };
 </script>
@@ -303,7 +299,7 @@ const submit = () => {
                 <div>
                     <div class="flex items-center justify-between mb-1">
                         <label class="block font-medium text-gray-700">
-                            Tim Auditor Aktif Bertugas <span class="text-red-500">*</span>
+                            Tim Auditor Aktif Bertugas <span class="font-normal text-gray-400">(Opsional)</span>
                         </label>
                         <span class="text-[11px] text-gray-500">
                             {{ form.auditor_ids.length }} / 5 Dipilih (Urutan pertama: Lead Auditor)
@@ -316,7 +312,7 @@ const submit = () => {
                         :disabled="form.auditor_ids.length >= 5"
                     >
                         <option value="" selected>
-                            {{ form.auditor_ids.length === 0 ? '-- Pilih Auditor Bertugas (Lead Auditor) --' : (form.auditor_ids.length >= 5 ? 'Maksimal 5 auditor tercapai' : '+ Tambah Anggota Auditor...') }}
+                            {{ form.auditor_ids.length === 0 ? '+ Pilih Auditor (Opsional — otomatis akun pengupdate terakhir)' : (form.auditor_ids.length >= 5 ? 'Maksimal 5 auditor tercapai' : '+ Tambah Anggota Auditor...') }}
                         </option>
                         <option
                             v-for="auditor in availableAuditors"

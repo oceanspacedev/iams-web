@@ -13,7 +13,7 @@ class AuditController extends Controller
     public function index(Request $request): Response
     {
         $query = Audit::forAuditor($request->user()->id)
-            ->with(['store', 'category'])
+            ->with(['store', 'category', 'latestClosureRequest.requester'])
             ->withCount('findings')
             ->orderBy('audit_date', 'desc');
 
@@ -23,18 +23,26 @@ class AuditController extends Controller
 
         $audits = $query->get()
             ->map(fn ($audit) => [
-                'id'             => $audit->id,
-                'audit_number'   => $audit->audit_number,
-                'title'          => $audit->title,
-                'category'       => $audit->category?->name ?? '—',
-                'category_id'    => $audit->category_id,
-                'audit_type'     => $audit->audit_type,
-                'store'          => $audit->store->name,
-                'store_area'     => $audit->store->area,
-                'audit_date'     => $audit->audit_date->format('d M Y'),
-                'status'         => $audit->status,
-                'findings_count' => $audit->findings_count,
-                'notes'          => $audit->notes,
+                'id'              => $audit->id,
+                'audit_number'    => $audit->audit_number,
+                'title'           => $audit->title,
+                'category'        => $audit->category?->name ?? '—',
+                'category_id'     => $audit->category_id,
+                'audit_type'      => $audit->audit_type,
+                'store'           => $audit->store->name,
+                'store_area'      => $audit->store->area,
+                'audit_date'      => $audit->audit_date->format('d M Y'),
+                'status'          => $audit->status,
+                'findings_count'  => $audit->findings_count,
+                'notes'           => $audit->notes,
+                'closure_request' => $audit->latestClosureRequest ? [
+                    'id'             => $audit->latestClosureRequest->id,
+                    'status'         => $audit->latestClosureRequest->status,
+                    'token'          => $audit->latestClosureRequest->token,
+                    'requested_at'   => $audit->latestClosureRequest->created_at?->copy()->timezone('Asia/Jakarta')->format('d M Y H:i') . ' WIB',
+                    'requester_name' => $audit->latestClosureRequest->requester?->name,
+                    'review_note'    => $audit->latestClosureRequest->review_note,
+                ] : null,
             ]);
 
         return Inertia::render('Auditor/Audits/Index', [
@@ -55,6 +63,8 @@ class AuditController extends Controller
             'store',
             'auditor',
             'auditors',
+            'latestClosureRequest.requester',
+            'latestClosureRequest.reviewer',
             'documents.uploader',
             'findings.category',
             'findings.sop',
@@ -64,18 +74,27 @@ class AuditController extends Controller
 
         return Inertia::render('Auditor/Audits/Show', [
             'audit' => [
-                'id'           => $audit->id,
-                'audit_number' => $audit->audit_number,
-                'title'        => $audit->title,
-                'category'     => $audit->category?->name,
-                'category_id'  => $audit->category_id,
-                'audit_type'   => $audit->audit_type,
-                'store'        => $audit->store?->only(['name', 'code', 'business_entity', 'type', 'area', 'regional']) ?? ['name' => '—', 'code' => '—'],
-                'auditor'      => $audit->auditor?->only(['id', 'name', 'email']) ?? ['id' => null, 'name' => '—', 'email' => ''],
-                'auditors'     => $audit->auditors->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email]),
-                'audit_date'   => $audit->audit_date?->format('d M Y') ?? '—',
-                'status'       => $audit->status,
-                'notes'        => $audit->notes,
+                'id'              => $audit->id,
+                'audit_number'    => $audit->audit_number,
+                'title'           => $audit->title,
+                'category'        => $audit->category?->name,
+                'category_id'     => $audit->category_id,
+                'audit_type'      => $audit->audit_type,
+                'store'           => $audit->store?->only(['name', 'code', 'business_entity', 'type', 'area', 'regional']) ?? ['name' => '—', 'code' => '—'],
+                'auditor'         => $audit->auditor?->only(['id', 'name', 'email']) ?? ['id' => null, 'name' => '—', 'email' => ''],
+                'auditors'        => $audit->auditors->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email]),
+                'audit_date'      => $audit->audit_date?->format('d M Y') ?? '—',
+                'status'          => $audit->status,
+                'notes'           => $audit->notes,
+                'closure_request' => $audit->latestClosureRequest ? [
+                    'id'             => $audit->latestClosureRequest->id,
+                    'status'         => $audit->latestClosureRequest->status,
+                    'token'          => $audit->latestClosureRequest->token,
+                    'requested_at'   => $audit->latestClosureRequest->created_at?->copy()->timezone('Asia/Jakarta')->format('d M Y H:i') . ' WIB',
+                    'requester_name' => $audit->latestClosureRequest->requester?->name,
+                    'reviewer_name'  => $audit->latestClosureRequest->reviewer?->name,
+                    'review_note'    => $audit->latestClosureRequest->review_note,
+                ] : null,
                 'documents'    => $audit->documents->map(fn ($d) => [
                     'id'            => $d->id,
                     'document_type' => $d->document_type,

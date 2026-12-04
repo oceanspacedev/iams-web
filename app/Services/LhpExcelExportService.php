@@ -270,7 +270,7 @@ class LhpExcelExportService
             ['A', 'C', 'TOTAL AUDIT / AREA', "{$summary['audits_count']} Audit  |  {$summary['scopes_count']} Ruang Lingkup"],
             ['D', 'F', 'TOTAL TEMUAN & PROGRES', "{$summary['total_findings']} Temuan  ({$summary['completion_rate']}% Closed)"],
             ['G', 'I', 'STATUS TEMUAN', "Open: {$summary['by_status']['open']} | Progres: {$summary['by_status']['in_progress']} | Review: {$summary['by_status']['waiting_verification']} | Closed: {$summary['by_status']['closed']}"],
-            ['J', 'K', 'SEVERITY', "Major: {$summary['by_severity']['major']} | Med: {$summary['by_severity']['medium']} | Min: {$summary['by_severity']['minor']} | Cont: {$summary['by_severity']['continuous']}"],
+            ['J', 'K', 'SEVERITY', "Major: {$summary['by_severity']['major']} | Med: {$summary['by_severity']['medium']} | Min: {$summary['by_severity']['minor']} | Cont: {$summary['by_severity']['continuous']} | Sesuai: " . ($summary['by_severity']['kesesuaian'] ?? 0)],
             ['L', 'M', 'TOTAL NBH / NBL', 'NBH Rp ' . number_format($summary['total_loss'], 0, ',', '.') . "\nNBL Rp " . number_format($summary['total_surplus'], 0, ',', '.')],
         ];
 
@@ -404,7 +404,12 @@ class LhpExcelExportService
                 $sheet->getStyle("J{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
                 $sheet->getStyle("M{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
                 $sheet->getStyle("F{$row}:G{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-                $sheet->getStyle("F{$row}:G{$row}")->getNumberFormat()->setFormatCode('#,##0');
+                $sheet->getStyle("F{$row}")->getNumberFormat()->setFormatCode(
+                    \App\Models\Finding::hasDecimalCents($item['loss_amount'] ?? 0) ? '#,##0.00' : '#,##0'
+                );
+                $sheet->getStyle("G{$row}")->getNumberFormat()->setFormatCode(
+                    \App\Models\Finding::hasDecimalCents($item['surplus_amount'] ?? 0) ? '#,##0.00' : '#,##0'
+                );
 
                 if (in_array(strtoupper((string) $item['severity']), ['MAJOR', 'CRITICAL'], true)) {
                     $sheet->getStyle("J{$row}")->getFont()->setBold(true);

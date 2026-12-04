@@ -42,6 +42,7 @@ class FindingForm
                                 'MEDIUM'     => 'Medium',
                                 'MAJOR'      => 'Major',
                                 'CONTINUOUS' => 'Continuous (Dalam Monitoring)',
+                                'KESESUAIAN' => 'Kesesuaian (Tidak Ada Temuan)',
                             ])
                             ->required()
                             ->native(false),

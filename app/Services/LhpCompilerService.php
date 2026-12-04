@@ -464,6 +464,7 @@ class LhpCompilerService
         $medium = $findings->where('severity', Finding::SEVERITY_MEDIUM)->count();
         $major = $findings->filter(fn (Finding $f) => in_array($f->severity, [Finding::SEVERITY_MAJOR, Finding::SEVERITY_CRITICAL], true))->count();
         $continuous = $findings->where('severity', Finding::SEVERITY_CONTINUOUS)->count();
+        $kesesuaian = $findings->where('severity', Finding::SEVERITY_KESESUAIAN)->count();
 
         return [
             'audits_count'    => $auditsCount,
@@ -485,6 +486,7 @@ class LhpCompilerService
                 'medium'     => $medium,
                 'major'      => $major,
                 'continuous' => $continuous,
+                'kesesuaian' => $kesesuaian,
             ],
         ];
     }
@@ -549,6 +551,7 @@ class LhpCompilerService
             'MAJOR', 'CRITICAL'    => 'Major',
             'MEDIUM'               => 'Medium',
             'CONTINUOUS'           => 'Continuous',
+            'KESESUAIAN'           => 'Kesesuaian',
             'MINOR', 'OBSERVATION' => 'Minor',
             default                => $severity ?: 'Minor',
         };

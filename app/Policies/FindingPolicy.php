@@ -22,7 +22,7 @@ class FindingPolicy
         }
 
         if ($user->isAuditor()) {
-            return $finding->audit->auditor_id === $user->id || $finding->audit->auditors()->where('users.id', $user->id)->exists();
+            return $this->canAuditorAccessFinding($user, $finding);
         }
 
         if ($user->isAuditee()) {
@@ -44,7 +44,7 @@ class FindingPolicy
         }
 
         if ($user->isAuditor()) {
-            return $finding->audit->auditor_id === $user->id || $finding->audit->auditors()->where('users.id', $user->id)->exists();
+            return $this->canAuditorAccessFinding($user, $finding);
         }
 
         return false;
@@ -57,10 +57,17 @@ class FindingPolicy
         }
 
         if ($user->isAuditor()) {
-            return $finding->audit->auditor_id === $user->id || $finding->audit->auditors()->where('users.id', $user->id)->exists();
+            return $this->canAuditorAccessFinding($user, $finding);
         }
 
         return $user->can('finding.delete');
+    }
+
+    private function canAuditorAccessFinding(User $user, Finding $finding): bool
+    {
+        return $finding->audit->auditor_id === $user->id
+            || $finding->audit->auditors()->where('users.id', $user->id)->exists()
+            || ($finding->audit->auditor_id === null && !$finding->audit->auditors()->exists());
     }
 
     public function verify(User $user, Finding $finding): bool
