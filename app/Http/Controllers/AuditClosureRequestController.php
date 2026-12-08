@@ -4,16 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Models\Audit;
 use App\Models\AuditClosureRequest;
-use App\Models\User;
 use App\Notifications\AuditClosureRequestedNotification;
 use App\Notifications\AuditClosureResultNotification;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class AuditClosureRequestController extends Controller
 {
@@ -22,74 +24,70 @@ class AuditClosureRequestController extends Controller
      */
     public function toggle(Request $request, Audit $audit): RedirectResponse
     {
-        $user = $request->user();
-        $this->authorize('view', $audit);
+        return DB::transaction(function () use ($request, $audit) {
+            $audit = Audit::lockForUpdate()->findOrFail($audit->id);
+            $this->authorize('view', $audit);
 
-        if ($audit->status === 'CLOSED') {
-            return back()->with('error', "Audit {$audit->audit_number} sudah berstatus Closed.");
-        }
+            if ($audit->status === 'CLOSED') {
+                return back()->with('error', "Audit {$audit->audit_number} sudah berstatus Closed.");
+            }
 
-        $pending = $audit->closureRequests()->where('status', 'PENDING')->latest()->first();
+            $pending = $audit->closureRequests()->where('status', 'PENDING')->latest()->first();
+            if ($pending) {
+                $this->clearPendingNotifications($pending->id);
+                $pending->delete();
 
-        if ($pending) {
-            $pending->delete();
-            $this->clearPendingNotifications($pending->id);
+                return back()->with('success', "Request approval Closed untuk {$audit->audit_number} dibatalkan.");
+            }
 
-            return back()->with('success', "Request approval Closed untuk {$audit->audit_number} dibatalkan.");
-        }
+            $coordinators = $audit->closureCoordinators()->get();
+            if ($coordinators->isEmpty()) {
+                return back()->with('error', 'Koordinator aktif belum terkonfirmasi di jadwal ini. Periksa anggota Tim Auditor, pilih koordinator yang bertugas, lalu simpan jadwal sebelum mengajukan penutupan.');
+            }
 
-        if ($audit->auditor_id === null && !$audit->auditors()->exists()) {
-            $audit->recordActingAuditor($user);
-        }
+            $closureRequest = $audit->closureRequests()->create([
+                'requested_by' => $request->user()->id,
+                'token' => Str::random(48),
+                'status' => 'PENDING',
+                'request_note' => $request->filled('request_note') ? trim((string) $request->input('request_note')) : null,
+            ]);
+            foreach ($coordinators as $coordinator) {
+                $coordinator->notify(new AuditClosureRequestedNotification($closureRequest));
+            }
+            DB::afterCommit(function () use ($closureRequest, $coordinators) {
+                try {
+                    WhatsAppService::notifyClosureApprovalRequested($closureRequest, $coordinators);
+                } catch (\Throwable $e) {
+                    Log::warning('WhatsApp notifyClosureApprovalRequested failed: ' . $e->getMessage());
+                }
+            });
 
-        $closureRequest = AuditClosureRequest::create([
-            'audit_id'     => $audit->id,
-            'requested_by' => $user->id,
-            'token'        => Str::random(48),
-            'status'       => 'PENDING',
-            'request_note' => filled($request->input('request_note')) ? trim((string) $request->input('request_note')) : null,
-        ]);
-
-        AuditClosureRequestedNotification::dispatchToCoordinators($closureRequest);
-
-        try {
-            WhatsAppService::notifyClosureApprovalRequested($closureRequest);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('WhatsApp notifyClosureApprovalRequested failed: ' . $e->getMessage());
-        }
-
-        return back()->with('success', "Request approval terkirim ke Koordinator (Notifikasi IAMS & WhatsApp).");
+            return back()->with('success', 'Permintaan penutupan diajukan ke ' . $coordinators->pluck('name')->join(', ') . '.');
+        });
     }
 
     /**
      * Mobile-first Landing Page for Coordinator to approve Closed audit directly from WA link.
      */
-    public function showApprovalPage(Request $request, string $token): Response
+    public function showApprovalPage(Request $request, string $token): Response|HttpResponse
     {
-        $closureRequest = AuditClosureRequest::with([
-            'audit.store',
-            'audit.category',
-            'audit.auditor',
-            'audit.auditors',
-            'audit.findings.category',
-            'audit.documents',
-            'requester',
-            'reviewer',
-        ])->where('token', $token)->firstOrFail();
-
-        $audit = $closureRequest->audit;
+        $closureRequest = AuditClosureRequest::where('token', $token)->firstOrFail();
+        $audit = $closureRequest->audit()->firstOrFail();
         $authUser = $request->user();
+        if (!$audit->closureCoordinators()->whereKey($authUser->id)->exists()) {
+            return Inertia::render('AuditApproval/SwitchAccount', [
+                'switchUrl' => route('audit-approval.switch-account', $token, false),
+            ])->toResponse($request)->setStatusCode(403);
+        }
+        $audit->load(['store', 'category', 'auditor', 'auditors', 'findings.category', 'documents']);
+        $closureRequest->load(['requester', 'reviewer']);
 
-        if ($authUser && Schema::hasTable('notifications')) {
+        if (Schema::hasTable('notifications')) {
             $authUser->unreadNotifications()
-                ->where('data', 'like', '%"closure_request_id":' . $closureRequest->id . '%')
+                ->where('type', AuditClosureRequestedNotification::class)
+                ->where('data->closure_request_id', $closureRequest->id)
                 ->update(['read_at' => now()]);
         }
-
-        $coordinators = User::whereHas('roles', fn ($q) => $q->whereIn('name', ['coordinator', 'admin', 'chief']))
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'name']);
 
         $findings = $audit->findings ?? collect();
         $teamNames = collect([$audit->auditor?->name])
@@ -139,8 +137,7 @@ class AuditClosureRequestController extends Controller
                     'nbl'      => (float) ($f->surplus_amount ?? 0),
                 ])->values(),
             ],
-            'coordinators' => $coordinators,
-            'authReviewer' => $authUser ? ['id' => $authUser->id, 'name' => $authUser->name] : null,
+            'authReviewer' => ['id' => $authUser->id, 'name' => $authUser->name],
         ]);
     }
 
@@ -149,99 +146,53 @@ class AuditClosureRequestController extends Controller
      */
     public function approve(Request $request, string $token): RedirectResponse
     {
-        $closureRequest = AuditClosureRequest::with(['audit', 'requester'])
-            ->where('token', $token)
-            ->firstOrFail();
-
-        if ($closureRequest->status !== 'PENDING') {
-            return redirect()
-                ->route('audit-approval.show', $token)
-                ->with('message', 'Pengajuan approval ini sudah diproses sebelumnya.');
-        }
-
-        $validated = $request->validate([
-            'reviewer_id' => ['nullable', 'exists:users,id'],
-            'review_note' => ['nullable', 'string', 'max:1000'],
-        ]);
-
-        $reviewerId = $request->user()?->id
-            ?? (!empty($validated['reviewer_id']) ? (int) $validated['reviewer_id'] : null)
-            ?? User::whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))->where('is_active', true)->value('id');
-
-        $closureRequest->update([
-            'status'      => 'APPROVED',
-            'reviewed_by' => $reviewerId,
-            'reviewed_at' => now(),
-            'review_note' => filled($validated['review_note'] ?? null) ? trim((string) $validated['review_note']) : null,
-        ]);
-
-        if ($closureRequest->audit) {
-            $closureRequest->audit->update(['status' => 'CLOSED']);
-        }
-
-        $this->clearPendingNotifications($closureRequest->id);
-
-        if ($closureRequest->requester) {
-            $closureRequest->requester->notify(new AuditClosureResultNotification($closureRequest));
-        }
-
-        try {
-            WhatsAppService::notifyClosureApprovalResult($closureRequest);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('WhatsApp notifyClosureApprovalResult failed: ' . $e->getMessage());
-        }
-
-        return redirect()
-            ->route('audit-approval.show', $token)
-            ->with('success', "Audit {$closureRequest->audit?->audit_number} berhasil di-approve menjadi CLOSED.");
+        return $this->decide($request, $token, 'APPROVED');
     }
 
-    /**
-     * Reject / return closure request back to staff auditor.
-     */
     public function reject(Request $request, string $token): RedirectResponse
     {
-        $closureRequest = AuditClosureRequest::with(['audit', 'requester'])
-            ->where('token', $token)
-            ->firstOrFail();
+        return $this->decide($request, $token, 'REJECTED');
+    }
 
-        if ($closureRequest->status !== 'PENDING') {
-            return redirect()
-                ->route('audit-approval.show', $token)
-                ->with('message', 'Pengajuan approval ini sudah diproses sebelumnya.');
-        }
+    private function decide(Request $request, string $token, string $decision): RedirectResponse
+    {
+        $submission = AuditClosureRequest::where('token', $token)->firstOrFail();
 
-        $validated = $request->validate([
-            'reviewer_id' => ['nullable', 'exists:users,id'],
-            'review_note' => ['nullable', 'string', 'max:1000'],
-        ]);
+        return DB::transaction(function () use ($request, $submission, $decision, $token) {
+            $audit = Audit::lockForUpdate()->findOrFail($submission->audit_id);
+            $reviewer = $request->user();
+            abort_unless($audit->closureCoordinators()->whereKey($reviewer->id)->exists(), 403);
+            $closureRequest = AuditClosureRequest::lockForUpdate()->findOrFail($submission->id);
+            $redirect = redirect()->route('audit-approval.show', $token);
+            if ($closureRequest->status !== 'PENDING') {
+                return $redirect->with('message', 'Pengajuan approval ini sudah diproses sebelumnya.');
+            }
 
-        $reviewerId = $request->user()?->id
-            ?? (!empty($validated['reviewer_id']) ? (int) $validated['reviewer_id'] : null)
-            ?? User::whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))->where('is_active', true)->value('id');
+            $validated = $request->validate(['review_note' => ['nullable', 'string', 'max:1000']]);
+            $closureRequest->update([
+                'status' => $decision,
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+                'review_note' => $validated['review_note'] ?? null,
+            ]);
+            if ($decision === 'APPROVED') {
+                $audit->update(['status' => 'CLOSED']);
+            }
 
-        $closureRequest->update([
-            'status'      => 'REJECTED',
-            'reviewed_by' => $reviewerId,
-            'reviewed_at' => now(),
-            'review_note' => filled($validated['review_note'] ?? null) ? trim((string) $validated['review_note']) : null,
-        ]);
+            $this->clearPendingNotifications($closureRequest->id);
+            $closureRequest->requester?->notify(new AuditClosureResultNotification($closureRequest));
+            DB::afterCommit(function () use ($closureRequest) {
+                try {
+                    WhatsAppService::notifyClosureApprovalResult($closureRequest);
+                } catch (\Throwable $e) {
+                    Log::warning('WhatsApp notifyClosureApprovalResult failed: ' . $e->getMessage());
+                }
+            });
 
-        $this->clearPendingNotifications($closureRequest->id);
-
-        if ($closureRequest->requester) {
-            $closureRequest->requester->notify(new AuditClosureResultNotification($closureRequest));
-        }
-
-        try {
-            WhatsAppService::notifyClosureApprovalResult($closureRequest);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('WhatsApp notifyClosureApprovalResult failed: ' . $e->getMessage());
-        }
-
-        return redirect()
-            ->route('audit-approval.show', $token)
-            ->with('success', "Pengajuan untuk {$closureRequest->audit?->audit_number} dikembalikan ke auditor.");
+            return $redirect->with('success', $decision === 'APPROVED'
+                ? "Penutupan audit {$audit->audit_number} disetujui."
+                : "Pengajuan untuk {$audit->audit_number} dikembalikan ke auditor.");
+        });
     }
 
     private function clearPendingNotifications(int $closureRequestId): void
@@ -250,9 +201,10 @@ class AuditClosureRequestController extends Controller
             return;
         }
 
-        \Illuminate\Support\Facades\DB::table('notifications')
+        DB::table('notifications')
             ->whereNull('read_at')
-            ->where('data', 'like', '%"closure_request_id":' . $closureRequestId . '%')
+            ->where('type', AuditClosureRequestedNotification::class)
+            ->where('data->closure_request_id', $closureRequestId)
             ->update(['read_at' => now()]);
     }
 }

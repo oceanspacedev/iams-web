@@ -11,6 +11,7 @@ use App\Services\AuditNotificationService;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -154,7 +155,7 @@ class AuditController extends Controller
             'notes'        => $validated['notes'] ?? null,
         ]);
 
-        $audit->auditors()->sync($auditorIds);
+        $audit->auditors()->syncWithPivotValues($auditorIds, ['is_scheduled' => true]);
 
         // Auto calculate notification schedules
         $audit->syncNotificationSchedules();
@@ -249,11 +250,11 @@ class AuditController extends Controller
 
     public function edit(Audit $audit): Response
     {
-        $audit->load('auditors', 'store');
-        $selectedAuditorIds = $audit->auditors->pluck('id')->toArray();
-        if (empty($selectedAuditorIds) && $audit->auditor_id) {
-            $selectedAuditorIds = [$audit->auditor_id];
-        }
+        $audit->load('store');
+        $selectedAuditorIds = $audit->auditors()
+            ->where(fn ($q) => $q->where('audit_auditor.is_scheduled', true)->orWhereNull('audit_auditor.is_scheduled'))
+            ->orderByRaw('CASE WHEN users.id = ? THEN 0 ELSE 1 END', [$audit->auditor_id])
+            ->orderBy('users.id')->pluck('users.id')->all();
 
         $stores = Store::active()->orderBy('name')->get(['id', 'name', 'code', 'business_entity', 'type', 'address', 'area']);
         if ($audit->store_id && !$stores->contains('id', $audit->store_id) && $audit->store) {
@@ -331,29 +332,31 @@ class AuditController extends Controller
         }
 
         $auditorIds = array_values(array_unique(array_map('intval', array_filter($validated['auditor_ids'] ?? []))));
-        if (empty($auditorIds) && $request->user()) {
-            $auditorIds = [$request->user()->id];
-        }
-        $leadAuditorId = $auditorIds[0] ?? null;
+        $leadAuditorId = $auditorIds[0] ?? $request->user()?->id;
 
-        $audit->update([
-            'audit_number' => $validated['audit_number'],
-            'title'        => $validated['title'] ?? null,
-            'category_id'  => $validated['category_id'] ?? null,
-            'audit_type'   => filled($validated['audit_type'] ?? null) ? trim($validated['audit_type']) : null,
-            'store_id'     => $storeId,
-            'auditor_id'   => $leadAuditorId,
-            'audit_date'   => $validated['audit_date'],
-            'audit_time'   => $validated['audit_time'] ?? '09:00',
-            'location'     => $validated['location'] ?? null,
-            'status'       => $validated['status'],
-            'notes'        => $validated['notes'] ?? null,
-        ]);
+        DB::transaction(function () use ($audit, $validated, $storeId, $leadAuditorId, $auditorIds) {
+            $audit = Audit::lockForUpdate()->findOrFail($audit->id);
+            $audit->update([
+                'audit_number' => $validated['audit_number'],
+                'title'        => $validated['title'] ?? null,
+                'category_id'  => $validated['category_id'] ?? null,
+                'audit_type'   => filled($validated['audit_type'] ?? null) ? trim($validated['audit_type']) : null,
+                'store_id'     => $storeId,
+                'auditor_id'   => $leadAuditorId,
+                'audit_date'   => $validated['audit_date'],
+                'audit_time'   => $validated['audit_time'] ?? '09:00',
+                'location'     => $validated['location'] ?? null,
+                'status'       => $validated['status'],
+                'notes'        => $validated['notes'] ?? null,
+            ]);
 
-        $audit->auditors()->sync($auditorIds);
-
-        // Resync schedules with updated audit_date
-        $audit->syncNotificationSchedules();
+            $team = array_fill_keys($auditorIds, ['is_scheduled' => true]);
+            if (!$team && $leadAuditorId) {
+                $team[$leadAuditorId] = ['is_scheduled' => false];
+            }
+            $audit->auditors()->sync($team);
+            $audit->syncNotificationSchedules();
+        });
 
         return redirect()->route('coordinator.audits.show', $audit)->with('success', 'Data saved! Audit berhasil diperbarui.');
     }

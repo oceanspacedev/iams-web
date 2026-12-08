@@ -24,7 +24,7 @@ const props = defineProps({
 
 const useCustomStore = ref(false);
 
-const initialAuditorIds = Array.isArray(props.audit.auditor_ids) && props.audit.auditor_ids.length > 0
+const initialAuditorIds = Array.isArray(props.audit.auditor_ids)
     ? [...props.audit.auditor_ids]
     : (props.audit.auditor_id ? [props.audit.auditor_id] : []);
 

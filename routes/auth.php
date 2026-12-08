@@ -65,4 +65,8 @@ Route::middleware('auth')->group(function () {
 
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
         ->name('logout');
+
+    Route::post('approval-audit/{token}/ganti-akun', [AuthenticatedSessionController::class, 'destroy'])
+        ->whereAlphaNumeric('token')
+        ->name('audit-approval.switch-account');
 });

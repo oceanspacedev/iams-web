@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Audit;
+use App\Notifications\AuditClosureRequestedNotification;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -61,8 +63,13 @@ class HandleInertiaRequests extends Middleware
                 $dbUnreadCount = 0;
 
                 if (\Illuminate\Support\Facades\Schema::hasTable('notifications')) {
-                    $dbUnreadCount = $user->unreadNotifications()->count();
-                    $dbItems = $user->unreadNotifications()
+                    $unread = $user->unreadNotifications()->where(function ($query) use ($user) {
+                        $query->where('type', '!=', AuditClosureRequestedNotification::class)
+                            ->orWhereIn('data->audit_id', Audit::select('audits.id')
+                                ->whereHas('closureCoordinators', fn ($members) => $members->whereKey($user->id)));
+                    });
+                    $dbUnreadCount = (clone $unread)->count();
+                    $dbItems = $unread
                         ->latest()
                         ->take(10)
                         ->get()

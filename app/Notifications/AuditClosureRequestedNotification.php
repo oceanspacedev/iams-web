@@ -35,16 +35,4 @@ class AuditClosureRequestedNotification extends Notification
             'url'                => route('audit-approval.show', $req->token, false),
         ];
     }
-
-    public static function dispatchToCoordinators(AuditClosureRequest $closureRequest): void
-    {
-        $coordinators = \App\Models\User::whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
-            ->where('is_active', true)
-            ->get();
-
-        $notification = new self($closureRequest);
-        foreach ($coordinators as $coordinator) {
-            $coordinator->notify($notification);
-        }
-    }
 }

@@ -44,7 +44,7 @@ Route::get('/', function () {
     }
 
     return redirect()->route('login');
-});
+})->name('dashboard');
 
 // --- Profile (Breeze default) ---
 Route::middleware('auth')->group(function () {
@@ -363,8 +363,8 @@ Route::middleware(['auth'])->group(function () {
 // ==========================================
 // MOBILE APPROVAL LANDING PAGE (TOKEN LINK FROM WA / IAMS)
 // ==========================================
-Route::get('/approval-audit/{token}', [AuditClosureRequestController::class, 'showApprovalPage'])->name('audit-approval.show');
-Route::post('/approval-audit/{token}/approve', [AuditClosureRequestController::class, 'approve'])->name('audit-approval.approve');
-Route::post('/approval-audit/{token}/reject', [AuditClosureRequestController::class, 'reject'])->name('audit-approval.reject');
+Route::get('/approval-audit/{token}', [AuditClosureRequestController::class, 'showApprovalPage'])->middleware('auth')->name('audit-approval.show');
+Route::post('/approval-audit/{token}/approve', [AuditClosureRequestController::class, 'approve'])->middleware('auth')->name('audit-approval.approve');
+Route::post('/approval-audit/{token}/reject', [AuditClosureRequestController::class, 'reject'])->middleware('auth')->name('audit-approval.reject');
 
 require __DIR__ . '/auth.php';

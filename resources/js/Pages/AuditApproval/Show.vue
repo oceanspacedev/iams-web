@@ -13,10 +13,6 @@ const props = defineProps({
         type: Object,
         required: true,
     },
-    coordinators: {
-        type: Array,
-        default: () => [],
-    },
     authReviewer: {
         type: Object,
         default: null,
@@ -27,11 +23,6 @@ const page = usePage();
 const flashSuccess = computed(() => page.props.flash?.success);
 const flashMessage = computed(() => page.props.flash?.message);
 
-const reviewerId = ref(
-    props.authReviewer?.id
-        ? String(props.authReviewer.id)
-        : (props.coordinators[0]?.id ? String(props.coordinators[0].id) : '')
-);
 const reviewNote = ref('');
 const processing = ref(false);
 
@@ -53,7 +44,6 @@ const submitDecision = (action) => {
     router.post(
         route(targetRoute, props.closureRequest.token),
         {
-            reviewer_id: reviewerId.value || null,
             review_note: reviewNote.value || null,
         },
         {
@@ -199,17 +189,6 @@ const submitDecision = (action) => {
                     <div v-if="closureRequest.status === 'PENDING'" class="pt-3 border-t border-gray-200 space-y-3">
                         <div v-if="authReviewer" class="text-[11px] text-gray-600">
                             Menyetujui sebagai: <strong class="text-gray-900">{{ authReviewer.name }}</strong>
-                        </div>
-                        <div v-else-if="coordinators.length > 0">
-                            <label class="block text-[11px] font-medium text-gray-700 mb-1">Penyetuju (Koordinator)</label>
-                            <select
-                                v-model="reviewerId"
-                                class="w-full h-9 rounded-lg border-gray-300 bg-white text-xs text-gray-800 focus:border-blue-500 focus:ring-blue-500"
-                            >
-                                <option v-for="c in coordinators" :key="c.id" :value="String(c.id)">
-                                    {{ c.name }}
-                                </option>
-                            </select>
                         </div>
 
                         <div>

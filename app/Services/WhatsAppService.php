@@ -207,6 +207,10 @@ class WhatsAppService
 
     private static function portalUrl(): string
     {
+        if (app()->environment('local', 'testing')) {
+            return rtrim(url('/'), '/') . '/';
+        }
+
         $configured = trim((string) config('app.url', ''));
         if ($configured !== '' && !str_contains($configured, 'localhost') && !str_contains($configured, '127.0.0.1') && !str_ends_with($configured, '.test')) {
             return rtrim($configured, '/') . '/';
@@ -216,9 +220,9 @@ class WhatsAppService
     }
 
     /**
-     * Send WhatsApp notification to all active Coordinators with direct mobile approval link.
+     * Send WhatsApp notification to the scheduled coordinators with direct mobile approval link.
      */
-    public static function notifyClosureApprovalRequested(AuditClosureRequest $closureRequest): void
+    public static function notifyClosureApprovalRequested(AuditClosureRequest $closureRequest, \Illuminate\Support\Collection $coordinators): void
     {
         $closureRequest->loadMissing(['audit.store', 'audit.category', 'audit.findings', 'requester']);
 
@@ -227,12 +231,7 @@ class WhatsAppService
             return;
         }
 
-        $coordinators = User::whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get();
-
-        $approvalUrl = rtrim(self::portalUrl(), '/') . '/approval-audit/' . $closureRequest->token;
+        $approvalUrl = rtrim(self::portalUrl(), '/') . route('audit-approval.show', $closureRequest->token, false);
         $storeName = $audit->store?->name ?? 'Unit Audit';
         $categoryName = $audit->category?->name ?? '-';
         $dateLabel = $audit->audit_date?->format('d M Y') ?? '-';

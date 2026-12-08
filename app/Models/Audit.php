@@ -54,6 +54,17 @@ class Audit extends Model
         return $this->belongsToMany(User::class, 'audit_auditor');
     }
 
+    public function scheduledAuditors(): BelongsToMany
+    {
+        return $this->auditors()->wherePivot('is_scheduled', true);
+    }
+
+    public function closureCoordinators(): BelongsToMany
+    {
+        return $this->scheduledAuditors()->whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
+            ->where('users.is_active', true);
+    }
+
     public function findings(): HasMany
     {
         return $this->hasMany(Finding::class);
@@ -109,7 +120,10 @@ class Audit extends Model
             $this->save();
         }
 
-        $this->auditors()->syncWithoutDetaching([$actor->id]);
+        // Recording activity must never grant closure approval rights.
+        $this->getConnection()->table('audit_auditor')->insertOrIgnore([
+            'audit_id' => $this->id, 'user_id' => $actor->id, 'is_scheduled' => false,
+        ]);
     }
 
     public function scopeForStore($query, int $storeId)
