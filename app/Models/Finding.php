@@ -158,6 +158,52 @@ class Finding extends Model
         return $query->where('status', self::STATUS_WAITING_VERIFICATION);
     }
 
+    public function scopeForCategory($query, int $categoryId)
+    {
+        return $this->scopeForCategories($query, [$categoryId]);
+    }
+
+    /**
+     * @param  array<int, int>  $categoryIds
+     */
+    public function scopeForCategories($query, array $categoryIds)
+    {
+        return $query->where(function ($q) use ($categoryIds) {
+            $q->whereHas('audit', fn ($audit) => $audit->whereIn('audits.category_id', $categoryIds))
+                ->orWhere(function ($legacy) use ($categoryIds) {
+                    $legacy->whereIn('findings.category_id', $categoryIds)
+                        ->whereHas('audit', fn ($audit) => $audit->whereNull('audits.category_id'));
+                });
+        });
+    }
+
+    /**
+     * Terapkan visibilitas temuan sesuai role & kategori audit akun:
+     * - Admin, Chief, Asmen: semua kategori.
+     * - Koordinator & Staff (jika >= 1 kategori ditetapkan): semua temuan pada kategori auditnya.
+     * - Staff sebelum kategori ditetapkan: fallback ke penugasan auditnya agar tetap bisa bekerja.
+     */
+    public function scopeVisibleToUser($query, User $user)
+    {
+        $categoryIds = $user->monitoredCategoryIds();
+        if (!empty($categoryIds)) {
+            if (!$user->hasRole('coordinator') && $user->isAuditor()) {
+                return $query->where(function ($q) use ($categoryIds, $user) {
+                    $q->forCategories($categoryIds)
+                        ->orWhereHas('audit', fn ($audit) => $audit->forAuditor((int) $user->id));
+                });
+            }
+
+            return $query->forCategories($categoryIds);
+        }
+
+        if ($user->hasCategoryScopedFindings() && !$user->hasRole('coordinator') && $user->isAuditor()) {
+            return $query->whereHas('audit', fn ($q) => $q->forAuditor((int) $user->id));
+        }
+
+        return $query;
+    }
+
     public function scopeOverdue($query)
     {
         return $query->whereNotIn('severity', self::NON_SLA_SEVERITIES)

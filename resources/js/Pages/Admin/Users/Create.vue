@@ -11,6 +11,10 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    auditCategories: {
+        type: Array,
+        default: () => [],
+    },
 });
 
 const form = useForm({
@@ -18,6 +22,7 @@ const form = useForm({
     email: '',
     phone: '',
     password: '',
+    audit_category_ids: [],
     role: 'auditor',
     is_active: true,
     stores: [],
@@ -120,6 +125,39 @@ const submit = () => {
                             <option :value="false">Nonaktif</option>
                         </select>
                     </div>
+                </div>
+
+                <div v-if="['auditor', 'coordinator'].includes(form.role)">
+                    <label class="block font-medium text-gray-700 mb-1.5">Kategori Audit (Bisa pilih lebih dari 1)</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label
+                            v-for="category in auditCategories"
+                            :key="category.id"
+                            class="flex items-center gap-2.5 px-3 py-2 rounded border cursor-pointer transition"
+                            :class="
+                                form.audit_category_ids.includes(category.id)
+                                    ? 'border-blue-300 bg-blue-50/70 text-blue-900 font-medium'
+                                    : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                            "
+                        >
+                            <input
+                                type="checkbox"
+                                :value="category.id"
+                                v-model="form.audit_category_ids"
+                                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                            />
+                            <span>{{ category.name }}</span>
+                        </label>
+                    </div>
+                    <p class="text-[11px] text-gray-500 mt-1.5">
+                        Koordinator &amp; Staff hanya memonitor temuan dan menerima notifikasi pada kategori audit yang dipilih. Role Admin, Chief, dan Asmen otomatis melihat semua kategori.
+                    </p>
+                    <div v-if="form.errors.audit_category_ids || form.errors.audit_category_id" class="text-red-600 text-[11px] mt-1">
+                        {{ form.errors.audit_category_ids || form.errors.audit_category_id }}
+                    </div>
+                </div>
+                <div v-else class="rounded border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-800">
+                    Role <strong>{{ form.role.toUpperCase() }}</strong> otomatis memiliki akses monitoring ke <strong>semua kategori audit</strong>.
                 </div>
 
                 <div class="pt-4 border-t border-gray-200 flex items-center justify-end gap-3">

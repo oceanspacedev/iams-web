@@ -29,6 +29,14 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    monitoringCategory: {
+        type: String,
+        default: null,
+    },
+    categoryScoped: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const showCreateFindingModal = ref(false);
@@ -102,9 +110,17 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
         <!-- Header -->
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
-                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Monitoring Temuan (Findings)</h1>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Monitoring Temuan (Findings)</h1>
+                    <span
+                        v-if="monitoringCategory"
+                        class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium"
+                    >
+                        {{ monitoringCategory }}
+                    </span>
+                </div>
                 <p class="text-xs text-gray-500 mt-1">
-                    Pantau status temuan, nominal selisih, dan tindak lanjut pada penugasan audit Anda ({{ filteredFindings.length }} Temuan terdaftar)
+                    Pantau status temuan, nominal selisih, dan tindak lanjut ({{ filteredFindings.length }} Temuan terdaftar)
                 </p>
             </div>
             <div v-if="audits.length > 0" class="flex items-center gap-2 shrink-0">
@@ -116,6 +132,13 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     + Tambah Finding
                 </button>
             </div>
+        </div>
+
+        <div
+            v-if="categoryScoped && !monitoringCategory"
+            class="mb-4 rounded-lg border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-800"
+        >
+            Kategori audit akun Anda belum diatur Admin — saat ini menampilkan temuan dari penugasan pribadi. Hubungi Admin untuk menetapkan kategori divisi di menu Users agar semua temuan divisi tampil.
         </div>
 
         <!-- Filter Bar -->

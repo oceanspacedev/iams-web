@@ -21,7 +21,11 @@ class FindingController extends Controller
 {
     public function index(Request $request): Response
     {
-        $findings = Finding::with(['audit.store', 'audit.auditor', 'category', 'severityReviewer'])
+        $user = $request->user();
+        $monitoredCatIds = $user->monitoredCategoryIds();
+
+        $findings = Finding::with(['audit.store', 'audit.category', 'audit.auditor', 'category', 'severityReviewer'])
+            ->visibleToUser($user)
             ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
             ->get()
@@ -33,7 +37,7 @@ class FindingController extends Controller
                 'store_id'             => $f->audit?->store_id,
                 'period'               => $f->audit?->audit_date?->format('Y-m'),
                 'auditor'              => $f->audit?->auditor?->name ?? '—',
-                'category'             => $f->category?->name ?? '—',
+                'category'             => $f->audit?->category?->name ?? $f->category?->name ?? '—',
                 'finding_topic'        => $f->finding_topic,
                 'audit_type'           => $f->audit?->audit_type,
                 'finding'              => $f->finding,
@@ -48,6 +52,7 @@ class FindingController extends Controller
             ]);
 
         $audits = Audit::with(['store:id,code,name', 'category:id,name'])
+            ->when(!empty($monitoredCatIds), fn ($q) => $q->whereIn('category_id', $monitoredCatIds))
             ->orderBy('id', 'desc')
             ->get(['id', 'audit_number', 'store_id', 'category_id', 'audit_date', 'status'])
             ->map(fn ($a) => [
@@ -65,6 +70,10 @@ class FindingController extends Controller
             'categories' => AuditCategory::active()->get(['id', 'name']),
             'stores'     => Store::orderBy('name')->get(['id', 'code', 'name']),
             'periods'    => FindingRecapExcelService::availablePeriods(),
+            'monitoringCategory' => $user->hasCategoryScopedFindings()
+                ? $user->monitoredCategoryLabel()
+                : 'Semua Kategori',
+            'categoryScoped'     => $user->hasCategoryScopedFindings(),
         ]);
     }
 
@@ -179,6 +188,8 @@ class FindingController extends Controller
 
     public function destroy(Request $request, Finding $finding): RedirectResponse
     {
+        $this->authorize('delete', $finding);
+
         $audit = $finding->audit;
         $finding->delete();
 
@@ -193,6 +204,8 @@ class FindingController extends Controller
 
     public function show(Request $request, Finding $finding): Response
     {
+        $this->authorize('view', $finding);
+
         $finding->load([
             'audit.store',
             'audit.documents',
@@ -271,6 +284,8 @@ class FindingController extends Controller
 
     public function updateRecommendation(Request $request, Finding $finding): RedirectResponse
     {
+        $this->authorize('update', $finding);
+
         $validated = $request->validate([
             'recommendation' => 'required|string|max:2000',
         ]);
@@ -284,6 +299,8 @@ class FindingController extends Controller
 
     public function reviewSeverity(Request $request, Finding $finding): RedirectResponse
     {
+        $this->authorize('update', $finding);
+
         $validated = $request->validate([
             'severity'       => Finding::VALIDATION_RULE_SEVERITY,
             'severity_notes' => 'nullable|string|max:500',

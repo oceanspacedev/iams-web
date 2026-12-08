@@ -17,7 +17,7 @@ class DashboardController extends Controller
 
         $assignedAudits = Audit::forAuditor($user->id)->count();
 
-        $auditorFindingsQuery = Finding::whereHas('audit', fn ($q) => $q->forAuditor($user->id));
+        $auditorFindingsQuery = Finding::visibleToUser($user);
 
         $openFindings = (clone $auditorFindingsQuery)
             ->where('status', Finding::STATUS_OPEN)

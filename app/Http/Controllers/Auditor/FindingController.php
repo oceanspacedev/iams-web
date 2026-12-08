@@ -20,10 +20,12 @@ class FindingController extends Controller
 {
     public function index(Request $request): Response
     {
-        $userId = (int) $request->user()->id;
+        $user = $request->user();
+        $userId = (int) $user->id;
+        $monitoredCatIds = $user->monitoredCategoryIds();
 
-        $findings = Finding::with(['audit.store', 'audit.auditor', 'category', 'actionPlan'])
-            ->whereHas('audit', fn ($q) => $q->forAuditor($userId))
+        $findings = Finding::with(['audit.store', 'audit.category', 'audit.auditor', 'category', 'actionPlan'])
+            ->visibleToUser($user)
             ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
             ->get()
@@ -35,7 +37,7 @@ class FindingController extends Controller
                 'store_id'        => $f->audit?->store_id,
                 'period'          => $f->audit?->audit_date?->format('Y-m'),
                 'auditor'         => $f->audit?->auditor?->name ?? 'Belum ditugaskan',
-                'category'        => $f->category?->name ?? '—',
+                'category'        => $f->audit?->category?->name ?? $f->category?->name ?? '—',
                 'finding_topic'   => $f->finding_topic,
                 'audit_type'      => $f->audit?->audit_type,
                 'finding'         => $f->finding,
@@ -51,6 +53,7 @@ class FindingController extends Controller
 
         $audits = Audit::forAuditor($userId)
             ->with(['store:id,code,name', 'category:id,name'])
+            ->when(!empty($monitoredCatIds), fn ($q) => $q->whereIn('category_id', $monitoredCatIds))
             ->orderBy('id', 'desc')
             ->get(['id', 'audit_number', 'store_id', 'category_id', 'audit_date', 'status'])
             ->map(fn ($a) => [
@@ -65,6 +68,10 @@ class FindingController extends Controller
         $stores = Store::whereIn('id', Audit::forAuditor($userId)->select('store_id'))
             ->orderBy('name')
             ->get(['id', 'code', 'name']);
+        $storeIds = $findings->pluck('store_id')->filter()->unique()->values();
+        $stores = $storeIds->isNotEmpty()
+            ? Store::whereIn('id', $storeIds)->orderBy('name')->get(['id', 'code', 'name'])
+            : collect();
 
         return Inertia::render('Auditor/Findings/Index', [
             'findings'   => $findings,
@@ -72,6 +79,15 @@ class FindingController extends Controller
             'categories' => AuditCategory::active()->get(['id', 'name']),
             'stores'     => $stores,
             'periods'    => FindingRecapExcelService::availablePeriods(),
+            'monitoringCategory' => $user->hasCategoryScopedFindings()
+                ? $user->monitoredCategoryLabel()
+                : 'Semua Kategori',
+            'categoryScoped'     => $user->hasCategoryScopedFindings(),
+            'findings'           => $findings,
+            'audits'             => $audits,
+            'categories'         => AuditCategory::active()->get(['id', 'name']),
+            'stores'             => $stores,
+            'periods'            => FindingRecapExcelService::availablePeriods(),
         ]);
     }
 
@@ -183,8 +199,10 @@ class FindingController extends Controller
                 'has_documents'        => $hasDocs,
                 'documents_count'      => $docsCount,
                 'has_action_plan'      => $hasActionPlan,
+                'can_manage'           => $request->user()->can('update', $finding),
                 'store'                => $finding->audit->store->only(['name', 'code']),
                 'category'             => $finding->category?->name ?? '—',
+                'category'             => $finding->audit?->category?->name ?? $finding->category?->name ?? '—',
                 'finding_topic'        => $finding->finding_topic,
                 'sop'                  => $finding->sop?->only(['code', 'title']),
                 'finding'              => $finding->finding,

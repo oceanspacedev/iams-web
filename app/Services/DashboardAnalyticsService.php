@@ -54,6 +54,16 @@ class DashboardAnalyticsService
         $categoryRaw = $request->query('category_id');
         $categoryId = (is_numeric($categoryRaw) && (int) $categoryRaw > 0) ? (int) $categoryRaw : null;
 
+        $allowedCategoryIds = $request->user()?->monitoredCategoryIds() ?? [];
+        if (!empty($allowedCategoryIds)) {
+            if ($categoryId !== null && !in_array($categoryId, $allowedCategoryIds, true)) {
+                $categoryId = null;
+            }
+            if ($categoryId === null && count($allowedCategoryIds) === 1) {
+                $categoryId = $allowedCategoryIds[0];
+            }
+        }
+
         $entity = trim((string) $request->query('business_entity', ''));
         $businessEntity = $entity !== '' ? $entity : null;
 
@@ -71,12 +81,13 @@ class DashboardAnalyticsService
         $status = in_array($statusRaw, $allowedStatuses, true) ? $statusRaw : null;
 
         return [
-            'period'          => $period,
-            'month'           => $month,
-            'year'            => $year,
-            'category_id'     => $categoryId,
-            'business_entity' => $businessEntity,
-            'status'          => $status,
+            'period'               => $period,
+            'month'                => $month,
+            'year'                 => $year,
+            'category_id'          => $categoryId,
+            'allowed_category_ids' => $allowedCategoryIds,
+            'business_entity'      => $businessEntity,
+            'status'               => $status,
         ];
     }
 
@@ -99,6 +110,8 @@ class DashboardAnalyticsService
                 $sub->where('findings.category_id', $catId)
                     ->orWhereHas('audit', fn ($aq) => $aq->where('category_id', $catId));
             });
+        } elseif (!empty($filters['allowed_category_ids'])) {
+            $query->forCategories($filters['allowed_category_ids']);
         }
 
         if ($filters['business_entity']) {
@@ -153,6 +166,8 @@ class DashboardAnalyticsService
 
         if ($filters['category_id']) {
             $query->where('category_id', $filters['category_id']);
+        } elseif (!empty($filters['allowed_category_ids'])) {
+            $query->whereIn('category_id', $filters['allowed_category_ids']);
         }
 
         if ($filters['business_entity']) {
@@ -366,7 +381,10 @@ class DashboardAnalyticsService
             'filter_options' => [
                 'periods'    => FindingRecapExcelService::availablePeriods(),
                 'years'      => $availableYears,
-                'categories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+                'categories' => AuditCategory::active()
+                    ->when($request->user()?->monitoredCategoryIds(), fn ($q, $catIds) => $q->whereIn('id', $catIds))
+                    ->orderBy('name')
+                    ->get(['id', 'name']),
                 'entities'   => $entityOptions,
             ],
             'stats' => [

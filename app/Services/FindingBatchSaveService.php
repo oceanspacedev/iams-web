@@ -100,6 +100,20 @@ class FindingBatchSaveService
      */
     public function createProps(Audit $audit, ?string $routePrefix = null): array
     {
+        $user = request()->user();
+        $monitoredCatIds = $user?->monitoredCategoryIds() ?? [];
+        $isAssignedAuditor = $user && $user->isAuditor() && (
+            (int) $audit->auditor_id === (int) $user->id
+            || $audit->auditors()->where('users.id', $user->id)->exists()
+        );
+        abort_if(
+            !$isAssignedAuditor
+                && !empty($monitoredCatIds)
+                && $audit->category_id
+                && !$user->monitorsAuditCategory((int) $audit->category_id),
+            403
+        );
+
         $audit->load(['store', 'category', 'findings.actionPlan']);
 
         $existingFindings = $audit->findings
@@ -122,7 +136,10 @@ class FindingBatchSaveService
 
         $props = [
             'audit'              => $audit->only(['id', 'audit_number', 'audit_type', 'store', 'category', 'category_id']),
-            'categories'         => AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types', 'finding_topics']),
+            'categories'         => AuditCategory::active()
+                ->when(!empty($monitoredCatIds), fn ($q) => $q->whereIn('id', $monitoredCatIds))
+                ->orderBy('name')
+                ->get(['id', 'name', 'audit_types', 'finding_topics']),
             'sops'               => Sop::active()->orderBy('code')->get(['id', 'code', 'title']),
             'findingTemplates'   => $this->templatesPayload(),
             'defaultTemplateKey' => $this->detectDefaultTemplateKey($audit),

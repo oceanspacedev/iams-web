@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditCategory;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\WhatsAppService;
@@ -19,7 +20,7 @@ class UserController extends Controller
     {
         $status = $request->query('status', 'all');
 
-        $query = User::with(['roles', 'stores'])->orderByDesc('created_at');
+        $query = User::with(['roles', 'stores', 'auditCategory', 'auditCategories'])->orderByDesc('created_at');
 
         if ($status === 'pending') {
             $query->where('approval_status', 'pending');
@@ -34,19 +35,30 @@ class UserController extends Controller
             });
         }
 
-        $users = $query->get()->map(fn ($u) => [
-            'id'              => $u->id,
-            'name'            => $u->name,
-            'email'           => $u->email,
-            'phone'           => $u->phone ?: '—',
-            'role'            => $u->roles->first()?->name ?? '-',
-            'is_active'       => (bool) $u->is_active,
-            'approval_status' => $u->approval_status ?? 'approved',
-            'requested_role'  => $u->requested_role,
-            'rejection_reason'=> $u->rejection_reason,
-            'stores'          => $u->stores->pluck('name')->join(', ') ?: '—',
-            'created_at'      => $u->created_at?->format('d M Y H:i'),
-        ]);
+        $users = $query->get()->map(function ($u) {
+            $categoryIds = $u->auditCategories->pluck('id')->map(fn ($id) => (int) $id)->values()->toArray();
+            if (empty($categoryIds) && $u->audit_category_id) {
+                $categoryIds = [(int) $u->audit_category_id];
+            }
+            $categoryLabel = $u->auditCategories->pluck('name')->join(', ') ?: $u->auditCategory?->name;
+
+            return [
+                'id'                 => $u->id,
+                'name'               => $u->name,
+                'email'              => $u->email,
+                'phone'              => $u->phone ?: '—',
+                'role'               => $u->roles->first()?->name ?? '-',
+                'is_active'          => (bool) $u->is_active,
+                'approval_status'    => $u->approval_status ?? 'approved',
+                'requested_role'     => $u->requested_role,
+                'audit_category_id'  => $categoryIds[0] ?? null,
+                'audit_category_ids' => $categoryIds,
+                'audit_category'     => $categoryLabel,
+                'rejection_reason'   => $u->rejection_reason,
+                'stores'             => $u->stores->pluck('name')->join(', ') ?: '—',
+                'created_at'         => $u->created_at?->format('d M Y H:i'),
+            ];
+        });
 
         $stats = [
             'all'      => User::count(),
@@ -59,44 +71,54 @@ class UserController extends Controller
         ];
 
         return Inertia::render('Admin/Users/Index', [
-            'users'         => $users,
-            'currentStatus' => $status,
-            'stats'         => $stats,
-            'roles'         => Role::pluck('name'),
+            'users'           => $users,
+            'currentStatus'   => $status,
+            'stats'           => $stats,
+            'roles'           => Role::pluck('name'),
+            'auditCategories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
     public function create(): Response
     {
         return Inertia::render('Admin/Users/Create', [
-            'roles'  => Role::where('name', '!=', 'auditee')->pluck('name'),
-            'stores' => Store::active()->orderBy('name')->get(['id', 'name', 'code']),
+            'auditCategories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'roles'           => Role::where('name', '!=', 'auditee')->pluck('name'),
+            'stores'          => Store::active()->orderBy('name')->get(['id', 'name', 'code']),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name'      => 'required|string|max:255',
-            'email'     => 'required|email|unique:users,email|max:255',
-            'phone'     => 'nullable|string|max:20',
-            'password'  => 'required|string|min:6',
-            'role'      => 'required|in:admin,chief,asmen,coordinator,auditor',
-            'is_active' => 'boolean',
-            'stores'    => 'nullable|array',
-            'stores.*'  => 'exists:stores,id',
+            'name'              => 'required|string|max:255',
+            'email'             => 'required|email|unique:users,email|max:255',
+            'phone'             => 'nullable|string|max:20',
+            'password'          => 'required|string|min:6',
+            'audit_category_id'   => 'nullable|integer|exists:audit_categories,id',
+            'audit_category_ids'  => 'nullable|array',
+            'audit_category_ids.*' => 'integer|exists:audit_categories,id',
+            'role'                => 'required|in:admin,chief,asmen,coordinator,auditor',
+            'is_active'           => 'boolean',
+            'stores'              => 'nullable|array',
+            'stores.*'            => 'exists:stores,id',
         ]);
 
         $user = User::create([
-            'name'            => $validated['name'],
-            'email'           => $validated['email'],
-            'phone'           => $validated['phone'] ?? null,
-            'password'        => Hash::make($validated['password']),
-            'is_active'       => $validated['is_active'] ?? true,
-            'approval_status' => 'approved',
+            'name'              => $validated['name'],
+            'email'             => $validated['email'],
+            'phone'             => $validated['phone'] ?? null,
+            'password'          => Hash::make($validated['password']),
+            'is_active'         => $validated['is_active'] ?? true,
+            'approval_status'   => 'approved',
         ]);
 
         $user->assignRole($validated['role']);
+        $user->syncAuditCategories(
+            in_array($validated['role'], ['auditor', 'coordinator'], true)
+                ? $this->extractCategoryIds($validated)
+                : []
+        );
 
         if (!empty($validated['stores'])) {
             $user->stores()->sync($validated['stores']);
@@ -107,47 +129,63 @@ class UserController extends Controller
 
     public function edit(User $user): Response
     {
-        $user->load(['roles', 'stores']);
+        $user->load(['roles', 'stores', 'auditCategories']);
+        $categoryIds = $user->auditCategories->pluck('id')->map(fn ($id) => (int) $id)->values()->toArray();
+        if (empty($categoryIds) && $user->audit_category_id) {
+            $categoryIds = [(int) $user->audit_category_id];
+        }
 
         return Inertia::render('Admin/Users/Edit', [
             'user' => [
-                'id'              => $user->id,
-                'name'            => $user->name,
-                'email'           => $user->email,
-                'phone'           => $user->phone ?? '',
-                'role'            => $user->roles->first()?->name ?? 'auditor',
-                'is_active'       => (bool)$user->is_active,
-                'approval_status' => $user->approval_status ?? 'approved',
-                'stores'          => $user->stores->pluck('id')->toArray(),
+                'id'                 => $user->id,
+                'name'               => $user->name,
+                'email'              => $user->email,
+                'phone'              => $user->phone ?? '',
+                'audit_category_id'  => $categoryIds[0] ?? null,
+                'audit_category_ids' => $categoryIds,
+                'role'               => $user->roles->first()?->name ?? 'auditor',
+                'is_active'         => (bool) $user->is_active,
+                'approval_status'   => $user->approval_status ?? 'approved',
+                'stores'            => $user->stores->pluck('id')->toArray(),
             ],
-            'roles'  => Role::where('name', '!=', 'auditee')->pluck('name'),
-            'stores' => Store::active()->orderBy('name')->get(['id', 'name', 'code']),
+            'auditCategories' => AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'roles'           => Role::where('name', '!=', 'auditee')->pluck('name'),
+            'stores'          => Store::active()->orderBy('name')->get(['id', 'name', 'code']),
         ]);
     }
 
     public function update(Request $request, User $user): RedirectResponse
     {
         $validated = $request->validate([
-            'name'      => 'required|string|max:255',
-            'email'     => 'required|email|max:255|unique:users,email,' . $user->id,
-            'phone'     => 'nullable|string|max:20',
-            'password'  => 'nullable|string|min:6',
-            'role'      => 'required|in:admin,chief,asmen,coordinator,auditor',
-            'is_active' => 'boolean',
-            'stores'    => 'nullable|array',
-            'stores.*'  => 'exists:stores,id',
+            'name'              => 'required|string|max:255',
+            'email'             => 'required|email|max:255|unique:users,email,' . $user->id,
+            'phone'             => 'nullable|string|max:20',
+            'password'          => 'nullable|string|min:6',
+            'audit_category_id'    => 'nullable|integer|exists:audit_categories,id',
+            'audit_category_ids'   => 'nullable|array',
+            'audit_category_ids.*' => 'integer|exists:audit_categories,id',
+            'role'                 => 'required|in:admin,chief,asmen,coordinator,auditor',
+            'is_active'            => 'boolean',
+            'stores'               => 'nullable|array',
+            'stores.*'             => 'exists:stores,id',
         ]);
 
         $user->update([
-            'name'            => $validated['name'],
-            'email'           => $validated['email'],
-            'phone'           => $validated['phone'] ?? null,
-            'is_active'       => $validated['is_active'] ?? true,
-            'approval_status' => 'approved',
+            'name'              => $validated['name'],
+            'email'             => $validated['email'],
+            'phone'             => $validated['phone'] ?? null,
+            'is_active'         => $validated['is_active'] ?? true,
+            'approval_status'   => 'approved',
             ...(!empty($validated['password']) ? ['password' => Hash::make($validated['password'])] : []),
         ]);
 
         $user->syncRoles([$validated['role']]);
+
+        if (!in_array($validated['role'], ['auditor', 'coordinator'], true)) {
+            $user->syncAuditCategories([]);
+        } elseif (array_key_exists('audit_category_ids', $validated) || array_key_exists('audit_category_id', $validated)) {
+            $user->syncAuditCategories($this->extractCategoryIds($validated));
+        }
 
         if (isset($validated['stores'])) {
             $user->stores()->sync($validated['stores']);
@@ -156,22 +194,73 @@ class UserController extends Controller
         return redirect()->route('admin.users.index')->with('success', 'Data saved! User berhasil diperbarui.');
     }
 
+    public function updateAuditCategory(Request $request, User $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'audit_category_id'    => 'nullable|integer|exists:audit_categories,id',
+            'audit_category_ids'   => 'nullable|array',
+            'audit_category_ids.*' => 'integer|exists:audit_categories,id',
+        ]);
+
+        if (!$user->hasCategoryScopedFindings()) {
+            $user->syncAuditCategories([]);
+            return back()->with('success', "Role '{$user->name}' otomatis memiliki akses penuh ke semua kategori.");
+        }
+
+        $categoryIds = $this->extractCategoryIds($validated);
+        $user->syncAuditCategories($categoryIds);
+
+        $categoryName = empty($categoryIds)
+            ? 'Belum ditetapkan'
+            : AuditCategory::whereIn('id', $categoryIds)->orderBy('name')->pluck('name')->join(', ');
+
+        return back()->with('success', "Kategori audit untuk '{$user->name}' diperbarui: {$categoryName}.");
+    }
+
     public function approve(Request $request, User $user): RedirectResponse
     {
-        $role = $request->input('role', $user->requested_role ?: 'auditor');
+        $validated = $request->validate([
+            'role'                 => 'nullable|in:admin,chief,asmen,coordinator,auditor,auditee',
+            'audit_category_id'    => 'nullable|integer|exists:audit_categories,id',
+            'audit_category_ids'   => 'nullable|array',
+            'audit_category_ids.*' => 'integer|exists:audit_categories,id',
+        ]);
+
+        $role = $validated['role'] ?? ($user->requested_role ?: 'auditor');
 
         $user->update([
-            'approval_status' => 'approved',
-            'is_active'       => true,
-            'rejection_reason'=> null,
+            'approval_status'   => 'approved',
+            'is_active'         => true,
+            'rejection_reason'  => null,
         ]);
 
         $user->syncRoles([$role]);
+        $user->syncAuditCategories(
+            in_array($role, ['auditor', 'coordinator'], true)
+                ? $this->extractCategoryIds($validated)
+                : []
+        );
 
         // Send WhatsApp notification
         WhatsAppService::notifyAccountApproved($user, ucfirst($role));
 
         return back()->with('success', "Akun '{$user->name}' berhasil DISETUJUI dengan jabatan " . ucfirst($role) . " dan notifikasi WhatsApp telah dikirimkan.");
+    }
+
+    private function extractCategoryIds(array $validated): array
+    {
+        if (array_key_exists('audit_category_ids', $validated)) {
+            return collect($validated['audit_category_ids'] ?? [])
+                ->filter(fn ($id) => $id !== null && $id !== '')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        return !empty($validated['audit_category_id'])
+            ? [(int) $validated['audit_category_id']]
+            : [];
     }
 
     public function reject(Request $request, User $user): RedirectResponse

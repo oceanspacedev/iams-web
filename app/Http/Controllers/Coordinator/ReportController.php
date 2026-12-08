@@ -22,17 +22,24 @@ class ReportController extends Controller
 
     public function index(Request $request): Response
     {
-        $categoryId = $request->query('category_id');
+        $monitoredCatIds = $request->user()?->monitoredCategoryIds() ?? [];
+        $requestedCatId = $request->query('category_id');
 
-        $baseFindingQuery = function () use ($categoryId) {
-            $q = Finding::query();
-            if ($categoryId && $categoryId !== 'all') {
-                $q->where(function ($sub) use ($categoryId) {
-                    $sub->where('category_id', $categoryId)
-                        ->orWhereHas('audit', fn ($aq) => $aq->where('category_id', $categoryId));
-                });
-            }
-            return $q;
+        if (!empty($monitoredCatIds)) {
+            $isValidRequested = is_numeric($requestedCatId) && in_array((int) $requestedCatId, $monitoredCatIds, true);
+            $activeCategoryIds = $isValidRequested ? [(int) $requestedCatId] : $monitoredCatIds;
+            $selectedCategory = $isValidRequested
+                ? (string) $requestedCatId
+                : (count($monitoredCatIds) === 1 ? (string) $monitoredCatIds[0] : 'all');
+        } else {
+            $isValidRequested = is_numeric($requestedCatId);
+            $activeCategoryIds = $isValidRequested ? [(int) $requestedCatId] : [];
+            $selectedCategory = $isValidRequested ? (string) $requestedCatId : 'all';
+        }
+
+        $baseFindingQuery = function () use ($activeCategoryIds) {
+            return Finding::query()
+                ->when(!empty($activeCategoryIds), fn ($q) => $q->forCategories($activeCategoryIds));
         };
 
         $bySeverity = [
@@ -52,6 +59,7 @@ class ReportController extends Controller
         ];
 
         $byCategory = AuditCategory::active()
+            ->when(!empty($monitoredCatIds), fn ($q) => $q->whereIn('id', $monitoredCatIds))
             ->withCount('findings')
             ->get()
             ->map(fn ($cat) => [
@@ -64,14 +72,9 @@ class ReportController extends Controller
 
         $storeLosses = Store::withCount('audits')
             ->get()
-            ->map(function ($s) use ($categoryId) {
-                $findingQ = Finding::whereHas('audit', fn ($q) => $q->where('store_id', $s->id));
-                if ($categoryId && $categoryId !== 'all') {
-                    $findingQ->where(function ($sub) use ($categoryId) {
-                        $sub->where('category_id', $categoryId)
-                            ->orWhereHas('audit', fn ($aq) => $aq->where('category_id', $categoryId));
-                    });
-                }
+            ->map(function ($s) use ($activeCategoryIds) {
+                $findingQ = Finding::whereHas('audit', fn ($q) => $q->where('store_id', $s->id))
+                    ->when(!empty($activeCategoryIds), fn ($q) => $q->forCategories($activeCategoryIds));
                 $totalLoss = $findingQ->sum('loss_amount');
                 $totalSurplus = $findingQ->sum('surplus_amount');
                 $totalFindings = $findingQ->count();
@@ -96,7 +99,10 @@ class ReportController extends Controller
         $closedOverdue = $baseFindingQuery()->closedOverdue()->count();
         $completionRate = $targetFindings > 0 ? round(($closedTargetFindings / $targetFindings) * 100, 1) : 0;
 
-        $categories = AuditCategory::active()->orderBy('id')->get(['id', 'name']);
+        $categories = AuditCategory::active()
+            ->when(!empty($monitoredCatIds), fn ($q) => $q->whereIn('id', $monitoredCatIds))
+            ->orderBy('id')
+            ->get(['id', 'name']);
 
         return Inertia::render('Coordinator/Reports/Index', [
             'by_severity'       => $bySeverity,
@@ -110,14 +116,14 @@ class ReportController extends Controller
             'closed_on_time'    => $closedOnTime,
             'closed_overdue'    => $closedOverdue,
             'categories'        => $categories,
-            'selected_category' => $categoryId ? (string) $categoryId : 'all',
+            'selected_category' => $selectedCategory,
             'years'             => FindingRecapExcelService::availableYears(),
         ]);
     }
 
     public function exportFindings(Request $request): StreamedResponse
     {
-        return $this->exportService->exportFindings($request->query('category_id'));
+        return $this->exportService->exportFindings($this->resolveExportCategoryId($request));
     }
 
     /**
@@ -134,11 +140,26 @@ class ReportController extends Controller
 
     public function exportStores(Request $request): StreamedResponse
     {
-        return $this->exportService->exportStores($request->query('category_id'));
+        return $this->exportService->exportStores($this->resolveExportCategoryId($request));
     }
 
     public function exportSummary(Request $request): StreamedResponse
     {
-        return $this->exportService->exportSummary($request->query('category_id'));
+        return $this->exportService->exportSummary($this->resolveExportCategoryId($request));
+    }
+
+    private function resolveExportCategoryId(Request $request): ?string
+    {
+        $monitoredCatIds = $request->user()?->monitoredCategoryIds() ?? [];
+        $requested = $request->query('category_id');
+
+        if (!empty($monitoredCatIds)) {
+            if (is_numeric($requested) && in_array((int) $requested, $monitoredCatIds, true)) {
+                return (string) $requested;
+            }
+            return count($monitoredCatIds) === 1 ? (string) $monitoredCatIds[0] : null;
+        }
+
+        return is_numeric($requested) ? (string) $requested : null;
     }
 }

@@ -17,12 +17,25 @@ class FindingPolicy
 
     public function view(User $user, Finding $finding): bool
     {
-        if ($user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator']) || $user->can('finding.view-all')) {
+        if ($user->isMonitoringCategoryUnrestricted()) {
             return true;
         }
 
-        if ($user->isAuditor()) {
+        if ($user->hasCategoryScopedFindings()) {
+            $monitoredCatIds = $user->monitoredCategoryIds();
+            if (!empty($monitoredCatIds)) {
+                return in_array((int) ($finding->audit?->category_id ?? $finding->category_id), $monitoredCatIds, true);
+            }
+
+            if ($user->hasRole('coordinator')) {
+                return true;
+            }
+
             return $this->canAuditorAccessFinding($user, $finding);
+        }
+
+        if ($user->can('finding.view-all')) {
+            return true;
         }
 
         if ($user->isAuditee()) {
@@ -39,12 +52,25 @@ class FindingPolicy
 
     public function update(User $user, Finding $finding): bool
     {
-        if ($user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator']) || $user->can('finding.view-all')) {
+        if ($user->isMonitoringCategoryUnrestricted()) {
             return true;
         }
 
-        if ($user->isAuditor()) {
+        if ($user->hasCategoryScopedFindings()) {
+            $monitoredCatIds = $user->monitoredCategoryIds();
+            if (!empty($monitoredCatIds) && !in_array((int) ($finding->audit?->category_id ?? $finding->category_id), $monitoredCatIds, true)) {
+                return false;
+            }
+
+            if ($user->hasRole('coordinator')) {
+                return true;
+            }
+
             return $this->canAuditorAccessFinding($user, $finding);
+        }
+
+        if ($user->can('finding.view-all')) {
+            return true;
         }
 
         return false;
@@ -52,11 +78,20 @@ class FindingPolicy
 
     public function delete(User $user, Finding $finding): bool
     {
-        if ($user->hasAnyRole(['admin', 'chief', 'asmen', 'coordinator'])) {
+        if ($user->isMonitoringCategoryUnrestricted()) {
             return true;
         }
 
-        if ($user->isAuditor()) {
+        if ($user->hasCategoryScopedFindings()) {
+            $monitoredCatIds = $user->monitoredCategoryIds();
+            if (!empty($monitoredCatIds) && !in_array((int) ($finding->audit?->category_id ?? $finding->category_id), $monitoredCatIds, true)) {
+                return false;
+            }
+
+            if ($user->hasRole('coordinator')) {
+                return true;
+            }
+
             return $this->canAuditorAccessFinding($user, $finding);
         }
 

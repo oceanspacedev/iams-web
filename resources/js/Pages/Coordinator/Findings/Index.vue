@@ -29,6 +29,14 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    monitoringCategory: {
+        type: String,
+        default: null,
+    },
+    categoryScoped: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const showCreateFindingModal = ref(false);
@@ -118,6 +126,15 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
         <div class="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Review & Standardisasi Severity Temuan</h1>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Review &amp; Standardisasi Severity Temuan</h1>
+                    <span
+                        v-if="monitoringCategory"
+                        class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium"
+                    >
+                        {{ monitoringCategory }}
+                    </span>
+                </div>
                 <p class="text-xs text-gray-500 mt-1">Koordinator meninjau usulan severity dari auditor, menyesuaikan level risiko, dan mengunci severity ({{ filteredFindings.length }} Temuan terdaftar)</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
@@ -136,6 +153,13 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     + Tambah Finding Baru
                 </button>
             </div>
+        </div>
+
+        <div
+            v-if="categoryScoped && !monitoringCategory"
+            class="mb-4 rounded-lg border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-800"
+        >
+            Kategori audit akun Anda belum diatur Admin — saat ini menampilkan semua kategori sementara. Hubungi Admin untuk menetapkan kategori divisi Anda agar monitoring terfokus.
         </div>
 
         <!-- Filter Bar -->

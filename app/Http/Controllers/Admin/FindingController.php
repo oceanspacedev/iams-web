@@ -19,7 +19,7 @@ class FindingController extends Controller
 {
     public function index(Request $request): Response
     {
-        $findings = Finding::with(['audit.store', 'audit.auditor', 'category', 'actionPlan', 'evidences'])
+        $findings = Finding::with(['audit.store', 'audit.category', 'audit.auditor', 'category', 'actionPlan', 'evidences'])
             ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
             ->get()
@@ -31,7 +31,7 @@ class FindingController extends Controller
                 'store_id'     => $f->audit?->store_id,
                 'period'       => $f->audit?->audit_date?->format('Y-m'),
                 'auditor'      => $f->audit?->auditor?->name ?? '—',
-                'category'     => $f->category?->name ?? '—',
+                'category'     => $f->audit?->category?->name ?? $f->category?->name ?? '—',
                 'finding_topic' => $f->finding_topic,
                 'audit_type'   => $f->audit?->audit_type,
                 'finding'      => $f->finding,

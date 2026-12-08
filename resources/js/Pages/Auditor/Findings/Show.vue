@@ -36,7 +36,7 @@ const formatDate = (dateString, fallback = '—') => {
 };
 
 // State for editing action plan
-const editingActionPlan = ref(!props.finding.action_plan?.action_plan);
+const editingActionPlan = ref(Boolean(props.finding.can_manage) && !props.finding.action_plan?.action_plan);
 const actionPlanForm = useForm({
     action_plan: props.finding.action_plan?.action_plan || '',
     pic: props.finding.action_plan?.pic || '',
@@ -99,9 +99,10 @@ const deleteFinding = () => {
         <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
                 <div class="flex items-center gap-2 text-xs text-gray-500 mb-1">
-                    <Link :href="route('auditor.audits.index')" class="hover:text-blue-600">My Audits</Link>
+                    <Link :href="route('auditor.findings.index')" class="hover:text-blue-600">Findings</Link>
                     <span>/</span>
-                    <Link :href="route('auditor.audits.show', finding.audit.id)" class="hover:text-blue-600 tabular-nums">{{ finding.audit.audit_number }}</Link>
+                    <Link v-if="finding.can_manage" :href="route('auditor.audits.show', finding.audit.id)" class="hover:text-blue-600 tabular-nums">{{ finding.audit.audit_number }}</Link>
+                    <span v-else class="tabular-nums text-gray-700">{{ finding.audit.audit_number }}</span>
                     <span>/</span>
                     <span class="text-gray-900 font-medium">Finding #{{ String(finding.id).padStart(4, '0') }}</span>
                 </div>
@@ -112,7 +113,7 @@ const deleteFinding = () => {
                 </h1>
             </div>
 
-            <div class="flex items-center flex-wrap gap-2">
+            <div v-if="finding.can_manage" class="flex items-center flex-wrap gap-2">
                 <Link
                     :href="route('auditor.finding-qualities.create', { finding_id: finding.id, audit_id: finding.audit.id })"
                     class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors shadow-2xs"
@@ -187,7 +188,7 @@ const deleteFinding = () => {
                             2. Komitmen Tindak Lanjut Toko (Hasil Klarifikasi Lapangan)
                         </h2>
                         <button
-                            v-if="!editingActionPlan && finding.action_plan?.action_plan"
+                            v-if="finding.can_manage && !editingActionPlan && finding.action_plan?.action_plan"
                             @click="editingActionPlan = true"
                             class="text-xs text-blue-600 hover:text-blue-800 font-medium"
                         >
@@ -262,6 +263,10 @@ const deleteFinding = () => {
                     </form>
 
                     <!-- Mode Tampilan (Jika sudah diinput) -->
+                    <!-- Mode Tampilan (Jika sudah diinput atau read-only monitoring) -->
+                    <div v-else-if="!finding.action_plan?.action_plan" class="bg-gray-50 p-3.5 rounded border border-gray-200 text-gray-500 italic">
+                        Belum ada komitmen tindak lanjut yang diisi.
+                    </div>
                     <div v-else class="space-y-3">
                         <div class="bg-gray-50 p-3.5 rounded border border-gray-200">
                             <div class="text-gray-500 font-medium mb-1">Komitmen Tindakan Perbaikan:</div>

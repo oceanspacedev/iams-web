@@ -27,11 +27,57 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    auditCategories: {
+        type: Array,
+        default: () => [],
+    },
 });
 
 const searchQuery = ref('');
 const roleFilter = ref('');
 const currentPage = ref(1);
+
+const isCategoryScopedRole = (role) => ['coordinator', 'auditor'].includes(role);
+const isUnrestrictedRole = (role) => ['admin', 'chief', 'asmen'].includes(role);
+
+const updateUserAuditCategories = (user, categoryIds, onSuccess = null) => {
+    router.patch(route('admin.users.audit-category.update', user.id), {
+        audit_category_ids: categoryIds.map(Number),
+    }, {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (onSuccess) onSuccess();
+        },
+    });
+};
+
+const getUserCategoryIds = (user) => {
+    if (Array.isArray(user?.audit_category_ids) && user.audit_category_ids.length > 0) {
+        return user.audit_category_ids.map(Number);
+    }
+    return user?.audit_category_id ? [Number(user.audit_category_id)] : [];
+};
+
+const categoryModal = ref({
+    show: false,
+    user: null,
+    selectedIds: [],
+});
+
+const openCategoryModal = (user) => {
+    categoryModal.value = {
+        show: true,
+        user,
+        selectedIds: [...getUserCategoryIds(user)],
+    };
+};
+
+const submitCategoryModal = () => {
+    if (!categoryModal.value.user) return;
+    updateUserAuditCategories(categoryModal.value.user, categoryModal.value.selectedIds, () => {
+        categoryModal.value.show = false;
+    });
+};
 
 const roleLabels = {
     admin: 'Admin',
@@ -86,6 +132,7 @@ const approveModal = ref({
     show: false,
     user: null,
     selectedRole: 'auditor',
+    auditCategoryIds: [],
 });
 
 const openApproveModal = (user) => {
@@ -93,6 +140,7 @@ const openApproveModal = (user) => {
         show: true,
         user,
         selectedRole: user.requested_role || 'auditor',
+        auditCategoryIds: [...getUserCategoryIds(user)],
     };
 };
 
@@ -100,6 +148,9 @@ const submitApprove = () => {
     if (!approveModal.value.user) return;
     router.patch(route('admin.users.approve', approveModal.value.user.id), {
         role: approveModal.value.selectedRole,
+        audit_category_ids: isCategoryScopedRole(approveModal.value.selectedRole)
+            ? approveModal.value.auditCategoryIds.map(Number)
+            : [],
     }, {
         preserveScroll: true,
         onSuccess: () => {
@@ -341,6 +392,31 @@ const deleteUser = (user) => {
                         </div>
                     </div>
 
+                    <!-- Mobile Kategori Audit -->
+                    <div v-if="u.approval_status !== 'pending'" class="text-xs pt-1 border-t border-gray-100 flex items-center justify-between gap-2">
+                        <span class="text-gray-400 shrink-0">Kategori:</span>
+                        <span v-if="isUnrestrictedRole(u.role)" class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
+                            Semua Kategori
+                        </span>
+                        <button
+                            v-else-if="isCategoryScopedRole(u.role)"
+                            type="button"
+                            @click="openCategoryModal(u)"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-medium cursor-pointer"
+                            :class="
+                                getUserCategoryIds(u).length > 0
+                                    ? 'border-blue-200 bg-blue-50/70 text-blue-800'
+                                    : 'border-amber-300 bg-amber-50/70 text-amber-800'
+                            "
+                        >
+                            <span>{{ u.audit_category || 'Belum ditetapkan' }}</span>
+                            <svg class="w-3 h-3 shrink-0 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                            </svg>
+                        </button>
+                        <span v-else class="text-gray-400">—</span>
+                    </div>
+
                     <!-- Mobile Action Buttons -->
                     <div class="pt-2 flex items-center justify-end gap-2 border-t border-gray-100">
                         <template v-if="u.approval_status === 'pending'">
@@ -384,13 +460,14 @@ const deleteUser = (user) => {
                             <th class="px-4 py-3 whitespace-nowrap">Email</th>
                             <th class="px-4 py-3 whitespace-nowrap">No. WhatsApp</th>
                             <th class="px-4 py-3 whitespace-nowrap">Jabatan / Role</th>
+                            <th class="px-4 py-3 whitespace-nowrap">Kategori Audit</th>
                             <th class="px-4 py-3 whitespace-nowrap text-center">Status</th>
                             <th class="px-4 py-3 whitespace-nowrap text-right">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
                         <tr v-if="filteredUsers.length === 0">
-                            <td colspan="6" class="px-4 py-10 text-center text-gray-500">
+                            <td colspan="7" class="px-4 py-10 text-center text-gray-500">
                                 Tidak ada data pengguna pada filter ini.
                             </td>
                         </tr>
@@ -425,6 +502,32 @@ const deleteUser = (user) => {
                                         {{ getRoleLabel(u.role) }}
                                     </span>
                                 </template>
+                            </td>
+                            <td class="px-4 py-3 align-middle whitespace-nowrap">
+                                <span
+                                    v-if="isUnrestrictedRole(u.role)"
+                                    class="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                >
+                                    Semua Kategori
+                                </span>
+                                <button
+                                    v-else-if="u.approval_status === 'approved' && isCategoryScopedRole(u.role)"
+                                    type="button"
+                                    @click="openCategoryModal(u)"
+                                    aria-label="Pilih Kategori Audit"
+                                    class="inline-flex items-center justify-between gap-2 min-w-[165px] max-w-[260px] px-2.5 py-1 text-xs rounded border cursor-pointer transition text-left"
+                                    :class="
+                                        getUserCategoryIds(u).length > 0
+                                            ? 'border-blue-200 bg-blue-50/50 text-slate-800 font-medium hover:bg-blue-50'
+                                            : 'border-amber-300 bg-amber-50/60 text-amber-800 hover:bg-amber-50'
+                                    "
+                                >
+                                    <span class="truncate">{{ u.audit_category || 'Belum ditetapkan' }}</span>
+                                    <svg class="w-3.5 h-3.5 shrink-0 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </button>
+                                <span v-else class="text-xs text-gray-400">—</span>
                             </td>
                             <td class="px-4 py-3 align-middle whitespace-nowrap text-center">
                                 <!-- PENDING APPROVAL BADGE -->
@@ -501,6 +604,65 @@ const deleteUser = (user) => {
             />
         </div>
 
+        <!-- Audit Category Multi-Select Modal -->
+        <div v-if="categoryModal.show" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-lg max-w-sm w-full p-5 shadow-xl text-xs space-y-4">
+                <div>
+                    <h3 class="text-sm font-semibold text-gray-900">Pilih Kategori Audit</h3>
+                    <p class="text-gray-500 text-[11px] mt-0.5">
+                        {{ categoryModal.user?.name }} ({{ getRoleLabel(categoryModal.user?.role) }}) — bisa pilih lebih dari 1 kategori.
+                    </p>
+                </div>
+
+                <div class="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                    <label
+                        v-for="cat in auditCategories"
+                        :key="cat.id"
+                        class="flex items-center gap-2.5 px-3 py-2 rounded border cursor-pointer transition"
+                        :class="
+                            categoryModal.selectedIds.includes(cat.id)
+                                ? 'border-blue-300 bg-blue-50/70 text-blue-900 font-medium'
+                                : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                        "
+                    >
+                        <input
+                            type="checkbox"
+                            :value="cat.id"
+                            v-model="categoryModal.selectedIds"
+                            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span>{{ cat.name }}</span>
+                    </label>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+                    <button
+                        type="button"
+                        @click="categoryModal.selectedIds = []"
+                        class="text-[11px] text-gray-500 hover:text-gray-800 underline cursor-pointer"
+                    >
+                        Kosongkan pilihan
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <button
+                            type="button"
+                            @click="categoryModal.show = false"
+                            class="px-3 py-1.5 rounded border border-gray-300 text-gray-700 bg-white hover:bg-gray-50 font-medium cursor-pointer"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="button"
+                            @click="submitCategoryModal"
+                            class="px-3.5 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-medium cursor-pointer"
+                        >
+                            Simpan
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Approve Modal -->
         <div v-if="approveModal.show" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div class="bg-white rounded-lg max-w-sm w-full p-6 shadow-xl text-xs space-y-4">
@@ -538,6 +700,30 @@ const deleteUser = (user) => {
                     <p class="text-[10px] text-gray-400 mt-1">
                         Notifikasi WhatsApp persetujuan akan otomatis dikirim ke nomor pengguna.
                     </p>
+                </div>
+
+                <div v-if="isCategoryScopedRole(approveModal.selectedRole)">
+                    <label class="block font-medium text-gray-700 mb-1.5">Kategori Audit (Bisa pilih lebih dari 1):</label>
+                    <div class="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                        <label
+                            v-for="cat in auditCategories"
+                            :key="cat.id"
+                            class="flex items-center gap-2 px-2.5 py-1.5 rounded border cursor-pointer transition"
+                            :class="
+                                approveModal.auditCategoryIds.includes(cat.id)
+                                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900 font-medium'
+                                    : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                            "
+                        >
+                            <input
+                                type="checkbox"
+                                :value="cat.id"
+                                v-model="approveModal.auditCategoryIds"
+                                class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                            />
+                            <span>{{ cat.name }}</span>
+                        </label>
+                    </div>
                 </div>
 
                 <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">

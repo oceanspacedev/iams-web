@@ -181,6 +181,7 @@ class QualityFindingController extends Controller
         ]);
 
         $finding = Finding::findOrFail($validated['finding_id']);
+        $this->authorize('update', $finding);
 
         $qualityFinding = QualityFinding::create([
             'finding_id'       => $validated['finding_id'],
