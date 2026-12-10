@@ -1,6 +1,6 @@
 <script setup>
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import BapDocumentSheet from '@/Components/BapDocumentSheet.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
@@ -59,11 +59,18 @@ const defaultEntityId = computed(() => {
     return first ? String(first.id) : '';
 });
 
+const hasInitialCustomEntity = Boolean(props.bap && !props.bap.business_entity_id && props.bap.custom_entity_name);
+const entityMode = ref(hasInitialCustomEntity ? 'custom' : 'preset');
+
 const initialDate = props.bap?.bap_date || todayIso();
 
 const form = useForm({
     number: props.bap?.number || '',
-    business_entity_id: defaultEntityId.value,
+    business_entity_id: hasInitialCustomEntity ? '' : defaultEntityId.value,
+    custom_entity_name: props.bap?.custom_entity_name || '',
+    custom_entity_code: props.bap?.custom_entity_code || '',
+    custom_entity_address: props.bap?.custom_entity_address || '',
+    custom_entity_phone: props.bap?.custom_entity_phone || '',
     store_id: props.bap?.store_id ? String(props.bap.store_id) : '',
     audit_id: props.bap?.audit_id ? String(props.bap.audit_id) : '',
     subject: props.bap?.subject || 'HASIL PEMERIKSAAN INVENTORY STOCK',
@@ -74,6 +81,7 @@ const form = useForm({
     finding_text: props.bap?.finding_text || '',
     table_template: props.bap?.table_template || 'stock_opname',
     total_loss: props.bap?.total_loss ?? 0,
+    loss_narrative: props.bap?.loss_narrative || '',
     auditor_name: props.bap?.auditor_name || props.defaultAuditorName || '',
     auditor_position: props.bap?.auditor_position || 'Team Internal Audit',
     auditor_signature: null,
@@ -84,6 +92,9 @@ const itemGroups = ref(
     (props.bap?.item_groups || []).map((g) => ({
         label: g.label || 'PKP',
         rows: (g.rows || []).map((r) => ({ ...r })),
+        images: Array.isArray(g.images) ? [...g.images] : [],
+        image_urls: Array.isArray(g.image_urls) ? [...g.image_urls] : [],
+        new_images: [],
     }))
 );
 
@@ -100,9 +111,36 @@ const responsibles = ref(
 
 const signaturePreviewUrl = ref(props.bap?.auditor_signature_url || null);
 
-const selectedEntity = computed(() =>
-    (props.options.businessEntities || []).find((e) => String(e.id) === String(form.business_entity_id)) || null
-);
+const selectedEntitySelect = computed({
+    get: () => (entityMode.value === 'custom' ? '__CUSTOM__' : form.business_entity_id),
+    set: (val) => {
+        if (val === '__CUSTOM__') {
+            entityMode.value = 'custom';
+            form.business_entity_id = '';
+        } else {
+            entityMode.value = 'preset';
+            form.business_entity_id = String(val || '');
+        }
+    },
+});
+
+const selectedEntity = computed(() => {
+    if (entityMode.value === 'custom') {
+        return {
+            id: null,
+            name: form.custom_entity_name || 'BADAN USAHA',
+            legal_name: form.custom_entity_name || 'BADAN USAHA',
+            letter_code: (form.custom_entity_code || 'IA').toUpperCase(),
+            address: form.custom_entity_address || '',
+            phone: form.custom_entity_phone || '',
+            logo_url: null,
+            has_complete_letterhead: true,
+            is_custom: true,
+        };
+    }
+
+    return (props.options.businessEntities || []).find((e) => String(e.id) === String(form.business_entity_id)) || null;
+});
 
 const generateNumber = () => {
     const seq = String(props.nextSequence || 1).padStart(3, '0');
@@ -143,6 +181,20 @@ const subjectPresets = [
     'BERITA ACARA WRITE OFF BARANG',
     'HASIL PEMERIKSAAN CASH OPNAME',
 ];
+
+const subjectInput = ref(null);
+
+const applyManualSubjectPrefix = () => {
+    form.subject = 'HASIL PEMERIKSAAN ';
+    nextTick(() => {
+        const el = subjectInput.value;
+        if (el) {
+            el.focus();
+            const len = el.value.length;
+            el.setSelectionRange(len, len);
+        }
+    });
+};
 
 const unitNameForTemplate = () => {
     const store = (props.options.stores || []).find((s) => String(s.id) === form.store_id);
@@ -209,12 +261,29 @@ const applyContentTemplate = (tpl) => {
     }
 };
 
-const storeOptions = computed(() =>
-    (props.options.stores || []).map((s) => ({
+const storeOptions = computed(() => {
+    const entities = (props.options.businessEntities || []).map((e) => ({
+        value: `entity:${e.id}`,
+        label: e.legal_name,
+        hint: [
+            `Badan Usaha (Kode: ${e.letter_code})`,
+            e.name && e.name !== e.legal_name ? e.name : null,
+        ].filter(Boolean).join(' • '),
+    }));
+
+    const stores = (props.options.stores || []).map((s) => ({
         value: String(s.id),
         label: `${s.name} (${s.code})`,
         hint: [s.business_entity, s.area].filter(Boolean).join(' • '),
-    }))
+    }));
+
+    return [...entities, ...stores];
+});
+
+const unitSelection = ref(
+    props.bap?.store_id
+        ? String(props.bap.store_id)
+        : (props.bap?.location_label ? String(props.bap.location_label).replace(/^PADA\s+/i, '').trim() : '')
 );
 
 const auditOptions = computed(() =>
@@ -232,6 +301,7 @@ const matchEntityByStore = (entityString) => {
         parts.includes(compactKey(e.name)) || parts.includes(compactKey(e.legal_name))
     );
     if (found) {
+        entityMode.value = 'preset';
         form.business_entity_id = String(found.id);
     }
 };
@@ -244,15 +314,45 @@ const composeIntro = (storeName, regional) => {
 };
 
 const handleStoreSelect = (val) => {
-    form.store_id = String(val || '');
-    const store = (props.options.stores || []).find((s) => String(s.id) === form.store_id);
-    if (!store) return;
+    const raw = String(val || '').trim();
+    unitSelection.value = raw;
 
-    matchEntityByStore(store.business_entity);
-    form.location_label = `PADA TOKO ${store.name.toUpperCase()}`;
-    if (store.area) form.city = store.area;
-    form.intro_text = composeIntro(store.name.toUpperCase(), store.regional);
-    if (!isEdit.value) generateNumber();
+    if (!raw) {
+        form.store_id = '';
+        return;
+    }
+
+    if (raw.startsWith('entity:')) {
+        const entityId = raw.slice('entity:'.length);
+        const ent = (props.options.businessEntities || []).find((e) => String(e.id) === entityId);
+        form.store_id = '';
+        if (ent) {
+            entityMode.value = 'preset';
+            form.business_entity_id = String(ent.id);
+            const upperName = ent.legal_name.toUpperCase();
+            form.location_label = `PADA ${upperName}`;
+            form.intro_text = composeIntro(upperName, '');
+            if (!isEdit.value) generateNumber();
+        }
+        return;
+    }
+
+    const store = (props.options.stores || []).find((s) => String(s.id) === raw);
+    if (store) {
+        form.store_id = String(store.id);
+        matchEntityByStore(store.business_entity);
+        form.location_label = `PADA TOKO ${store.name.toUpperCase()}`;
+        if (store.area) form.city = store.area;
+        form.intro_text = composeIntro(store.name.toUpperCase(), store.regional);
+        if (!isEdit.value) generateNumber();
+        return;
+    }
+
+    // Custom typed store / unit / business entity name
+    form.store_id = '';
+    const upperCustom = raw.toUpperCase();
+    form.location_label = `PADA ${upperCustom}`;
+    form.intro_text = composeIntro(upperCustom, '');
 };
 
 const handleAuditSelect = (val) => {
@@ -260,7 +360,10 @@ const handleAuditSelect = (val) => {
     const audit = (props.options.audits || []).find((a) => String(a.id) === form.audit_id);
     if (!audit) return;
 
-    if (audit.store_id) form.store_id = String(audit.store_id);
+    if (audit.store_id) {
+        form.store_id = String(audit.store_id);
+        unitSelection.value = String(audit.store_id);
+    }
     matchEntityByStore(audit.business_entity);
     if (audit.audit_date) form.bap_date = audit.audit_date;
     form.location_label = `PADA TOKO ${audit.store_name.toUpperCase()}`;
@@ -272,7 +375,7 @@ const handleAuditSelect = (val) => {
 };
 
 watch(
-    () => [form.business_entity_id, form.bap_date],
+    () => [entityMode.value, form.business_entity_id, form.custom_entity_code, form.bap_date],
     () => {
         if (!isEdit.value) {
             generateNumber();
@@ -310,12 +413,61 @@ const addItemGroup = (label = 'PKP') => {
     itemGroups.value.push({
         label,
         rows: [emptyItemRow()],
+        images: [],
+        image_urls: [],
+        new_images: [],
     });
 };
 
 const removeItemGroup = (gIdx) => {
+    const group = itemGroups.value[gIdx];
+    (group?.new_images || []).forEach((img) => {
+        if (img?.previewUrl) URL.revokeObjectURL(img.previewUrl);
+    });
     itemGroups.value.splice(gIdx, 1);
 };
+
+const handleGroupImagesChange = (gIdx, event) => {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    const group = itemGroups.value[gIdx];
+    if (!group) return;
+    if (!Array.isArray(group.new_images)) group.new_images = [];
+
+    for (const file of files) {
+        group.new_images.push({
+            file,
+            previewUrl: URL.createObjectURL(file),
+        });
+    }
+    event.target.value = '';
+};
+
+const removeExistingGroupImage = (gIdx, imgIdx) => {
+    const group = itemGroups.value[gIdx];
+    if (!group) return;
+    group.images.splice(imgIdx, 1);
+    group.image_urls.splice(imgIdx, 1);
+};
+
+const removeNewGroupImage = (gIdx, imgIdx) => {
+    const group = itemGroups.value[gIdx];
+    if (!group) return;
+    const item = group.new_images[imgIdx];
+    if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    group.new_images.splice(imgIdx, 1);
+};
+
+const groupHasAnyRows = (group) =>
+    (group?.rows || []).some((r) =>
+        String(r.item_name || '').trim() !== ''
+        || String(r.item_code || '').trim() !== ''
+        || String(r.unit_code || '').trim() !== ''
+        || Number(r.price || 0) !== 0
+        || Number(r.diff || 0) !== 0
+        || Number(r.system_stock || 0) !== 0
+        || Number(r.real_stock || 0) !== 0
+    );
 
 const addItemRow = (gIdx) => {
     itemGroups.value[gIdx].rows.push(emptyItemRow());
@@ -444,8 +596,17 @@ const livePreviewBap = computed(() => ({
     intro_text: form.intro_text,
     finding_text: form.finding_text,
     table_template: form.table_template,
-    item_groups: itemGroups.value,
+    item_groups: itemGroups.value.map((g) => ({
+        label: g.label,
+        rows: g.rows,
+        images: g.images || [],
+        image_urls: [
+            ...(g.image_urls || []),
+            ...(g.new_images || []).map((img) => img.previewUrl),
+        ],
+    })),
     total_loss: Number(form.total_loss || 0),
+    loss_narrative: form.loss_narrative,
     responsibles: computedResponsibles.value,
     auditor_name: form.auditor_name,
     auditor_position: form.auditor_position,
@@ -454,10 +615,31 @@ const livePreviewBap = computed(() => ({
 }));
 
 const submit = () => {
+    const isCustom = entityMode.value === 'custom';
+    const groupImageFiles = {};
+    itemGroups.value.forEach((g, idx) => {
+        const files = (g.new_images || []).map((img) => img.file).filter(Boolean);
+        if (files.length > 0) {
+            groupImageFiles[idx] = files;
+        }
+    });
+
     const payloadTransform = (data) => ({
         ...data,
+        business_entity_id: isCustom ? '' : data.business_entity_id,
+        custom_entity_name: isCustom ? data.custom_entity_name : '',
+        custom_entity_code: isCustom ? data.custom_entity_code : '',
+        custom_entity_address: isCustom ? data.custom_entity_address : '',
+        custom_entity_phone: isCustom ? data.custom_entity_phone : '',
         ...(isEdit.value ? { _method: 'put' } : {}),
-        item_groups: JSON.stringify(itemGroups.value),
+        item_groups: JSON.stringify(
+            itemGroups.value.map((g) => ({
+                label: g.label,
+                rows: g.rows,
+                images: g.images || [],
+            }))
+        ),
+        group_images: groupImageFiles,
         responsibles: JSON.stringify(computedResponsibles.value),
     });
 
@@ -479,6 +661,115 @@ const formatRp = (val) => {
     });
     return `${num < 0 ? '-Rp ' : 'Rp '}${formatted}`;
 };
+
+const terbilangWords = (n) => {
+    const units = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'];
+    const num = Math.floor(Math.abs(Number(n || 0)));
+    if (num < 12) return units[num];
+    if (num < 20) return `${terbilangWords(num - 10)} Belas`;
+    if (num < 100) return `${terbilangWords(Math.floor(num / 10))} Puluh ${terbilangWords(num % 10)}`.trim();
+    if (num < 200) return `Seratus ${terbilangWords(num - 100)}`.trim();
+    if (num < 1000) return `${terbilangWords(Math.floor(num / 100))} Ratus ${terbilangWords(num % 100)}`.trim();
+    if (num < 2000) return `Seribu ${terbilangWords(num - 1000)}`.trim();
+    if (num < 1000000) return `${terbilangWords(Math.floor(num / 1000))} Ribu ${terbilangWords(num % 1000)}`.trim();
+    if (num < 1000000000) return `${terbilangWords(Math.floor(num / 1000000))} Juta ${terbilangWords(num % 1000000)}`.trim();
+    if (num < 1000000000000) return `${terbilangWords(Math.floor(num / 1000000000))} Miliar ${terbilangWords(num % 1000000000)}`.trim();
+    return `${terbilangWords(Math.floor(num / 1000000000000))} Triliun ${terbilangWords(num % 1000000000000)}`.trim();
+};
+
+const formatTerbilangRp = (val) => {
+    const num = Math.round(Math.abs(Number(val || 0)));
+    if (num <= 0) return 'Nol Rupiah';
+    return `${terbilangWords(num)} Rupiah`;
+};
+
+const formatDocRp = (val) => {
+    const num = Number(val || 0);
+    const hasDecimal = Math.abs(num - Math.round(num)) > 0.001;
+    const formatted = Math.abs(num).toLocaleString('id-ID', {
+        minimumFractionDigits: hasDecimal ? 2 : 0,
+        maximumFractionDigits: hasDecimal ? 2 : 0,
+    });
+    return `Rp ${formatted},-`;
+};
+
+const applyLossNarrativePreset = (mode) => {
+    const amountStr = formatDocRp(form.total_loss || 0);
+    const wordsStr = formatTerbilangRp(form.total_loss || 0);
+    if (mode === 'refund') {
+        form.loss_narrative = `Nilai yang harus dikembalikan ke perusahaan (rincian nilai & denda), total keseluruhan yang harus dikembalikan ke perusahaan sebesar ${amountStr} (${wordsStr})`;
+        return;
+    }
+    form.loss_narrative = `Berdasarkan hasil klarifikasi tersebut internal audit melakukan pengolahan data dan terdapat selisih Nilai Barang Hilang sebesar ${amountStr} (${wordsStr}).`;
+};
+
+const parseIndoNumber = (raw) => {
+    const cleaned = String(raw || '').trim().replace(/[.,-]+$/, '');
+    if (!cleaned) return null;
+    if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(cleaned)) {
+        return Number(cleaned.replace(/\./g, '').replace(',', '.'));
+    }
+    if (/^\d+,\d{1,2}$/.test(cleaned)) {
+        return Number(cleaned.replace(',', '.'));
+    }
+    const digits = cleaned.replace(/[^\d]/g, '');
+    return digits ? Number(digits) : null;
+};
+
+const extractAmountFromNarrative = (text) => {
+    const str = String(text || '');
+    const sebesarMatches = [...str.matchAll(/sebesar\s*rp\.?\s*([\d.,]+)/gi)];
+    if (sebesarMatches.length > 0) {
+        const val = parseIndoNumber(sebesarMatches[sebesarMatches.length - 1][1]);
+        if (val !== null && !Number.isNaN(val)) return val;
+    }
+
+    const rpMatches = [...str.matchAll(/rp\.?\s*([\d.,]+)/gi)];
+    if (rpMatches.length > 0) {
+        const val = parseIndoNumber(rpMatches[rpMatches.length - 1][1]);
+        if (val !== null && !Number.isNaN(val)) return val;
+    }
+
+    const unitMatch = str.match(/\b(\d+(?:[.,]\d+)?)\s*(juta|jt|ribu|rb)\b/i);
+    if (unitMatch) {
+        const base = Number(unitMatch[1].replace(',', '.'));
+        if (!Number.isNaN(base)) {
+            const mult = /juta|jt/i.test(unitMatch[2]) ? 1_000_000 : 1_000;
+            return Math.round(base * mult * 100) / 100;
+        }
+    }
+
+    return null;
+};
+
+const syncingLoss = ref(false);
+
+const handleLossNarrativeInput = () => {
+    if (syncingLoss.value) return;
+    const parsed = extractAmountFromNarrative(form.loss_narrative);
+    if (parsed !== null && Number.isFinite(parsed) && parsed !== Number(form.total_loss || 0)) {
+        syncingLoss.value = true;
+        form.total_loss = parsed;
+        nextTick(() => {
+            syncingLoss.value = false;
+        });
+    }
+};
+
+const handleTotalLossInput = () => {
+    if (syncingLoss.value) return;
+    const text = String(form.loss_narrative || '');
+    const pattern = /(sebesar\s+)rp\.?\s*[\d.,]+,-?\s*\([^)]*rupiah\)/i;
+    if (text && pattern.test(text)) {
+        syncingLoss.value = true;
+        const amountStr = formatDocRp(form.total_loss || 0);
+        const wordsStr = formatTerbilangRp(form.total_loss || 0);
+        form.loss_narrative = text.replace(pattern, `$1${amountStr} (${wordsStr})`);
+        nextTick(() => {
+            syncingLoss.value = false;
+        });
+    }
+};
 </script>
 
 <template>
@@ -487,22 +778,23 @@ const formatRp = (val) => {
     <AppLayout :title="isEdit ? 'Edit Berita Acara Pemeriksaan' : 'Buat Berita Acara Pemeriksaan'">
         <form @submit.prevent="submit" class="space-y-5">
             <!-- Top Bar -->
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div class="flex items-center gap-3">
-                    <Link
-                        :href="isEdit ? route('bap.show', bap.id) : route('bap.index')"
-                        class="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-                    >
-                        ← Kembali
-                    </Link>
-                    <div>
-                        <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
-                            {{ isEdit ? `Edit BAP ${bap.number}` : 'Buat Berita Acara Pemeriksaan Baru' }}
-                        </h1>
-                        <p class="text-xs text-gray-500 mt-1">
-                            Kop surat otomatis mengikuti badan usaha yang dipilih.
-                        </p>
+            <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                <div>
+                    <div class="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
+                        <Link :href="route('bap.index')" class="hover:text-blue-600 transition-colors">
+                            Daftar BAP
+                        </Link>
+                        <span>/</span>
+                        <span class="text-gray-800 font-medium">
+                            {{ isEdit ? `Edit ${bap.number}` : 'Buat Baru' }}
+                        </span>
                     </div>
+                    <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
+                        {{ isEdit ? `Edit BAP ${bap.number}` : 'Buat Berita Acara Pemeriksaan Baru' }}
+                    </h1>
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        Kop surat otomatis mengikuti badan usaha yang dipilih.
+                    </p>
                 </div>
 
                 <div class="flex items-center gap-2">
@@ -524,6 +816,13 @@ const formatRp = (val) => {
                             Pratinjau
                         </button>
                     </div>
+
+                    <Link
+                        :href="isEdit ? route('bap.show', bap.id) : route('bap.index')"
+                        class="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+                    >
+                        ← Kembali
+                    </Link>
 
                     <button
                         type="submit"
@@ -551,7 +850,7 @@ const formatRp = (val) => {
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-[11px] font-medium text-gray-600 mb-1">
-                                    Tarik dari Surat Tugas Audit (Opsional)
+                                    Tarik dari Surat Tugas Audit
                                 </label>
                                 <SearchableSelect
                                     :model-value="form.audit_id"
@@ -565,14 +864,16 @@ const formatRp = (val) => {
 
                             <div>
                                 <label class="block text-[11px] font-medium text-gray-600 mb-1">
-                                    Toko / Unit (Opsional)
+                                    Toko / Unit / Badan Usaha
                                 </label>
                                 <SearchableSelect
-                                    :model-value="form.store_id"
+                                    :model-value="unitSelection"
                                     :options="storeOptions"
-                                    placeholder="Pilih toko / gudang..."
-                                    search-placeholder="Cari nama atau kode toko..."
+                                    placeholder="Pilih toko, badan usaha, atau ketik manual..."
+                                    search-placeholder="Cari toko/badan usaha atau ketik manual..."
                                     size="sm"
+                                    allow-custom
+                                    clearable
                                     @update:model-value="handleStoreSelect"
                                 />
                             </div>
@@ -584,7 +885,7 @@ const formatRp = (val) => {
                             </label>
                             <select
                                 id="bap-entity"
-                                v-model="form.business_entity_id"
+                                v-model="selectedEntitySelect"
                                 required
                                 class="w-full h-9 rounded-lg border-gray-300 bg-white text-xs text-gray-800 focus:border-gray-500 focus:ring-gray-500"
                             >
@@ -592,12 +893,74 @@ const formatRp = (val) => {
                                 <option v-for="ent in options.businessEntities" :key="ent.id" :value="String(ent.id)">
                                     {{ ent.legal_name }} (Kode: {{ ent.letter_code }})
                                 </option>
+                                <option value="__CUSTOM__">+ Ketik Badan Usaha Manual...</option>
                             </select>
-                            <div v-if="form.errors.business_entity_id" class="text-red-600 text-[11px] mt-1">
-                                {{ form.errors.business_entity_id }}
+
+                            <div
+                                v-if="entityMode === 'custom'"
+                                class="mt-2.5 p-3 rounded-lg border border-blue-200 bg-blue-50/40 space-y-2.5"
+                            >
+                                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                    <div class="sm:col-span-8">
+                                        <label for="custom-entity-name" class="block text-[11px] font-medium text-gray-700 mb-1">
+                                            Nama Badan Usaha (Ketik Manual) <span class="text-red-500">*</span>
+                                        </label>
+                                        <input
+                                            id="custom-entity-name"
+                                            v-model="form.custom_entity_name"
+                                            type="text"
+                                            required
+                                            placeholder="Contoh: CV. COMPLETE SELULAR atau PT. ..."
+                                            class="w-full h-8 rounded border-gray-300 bg-white text-xs text-gray-800 focus:border-blue-500 focus:ring-blue-500"
+                                        />
+                                    </div>
+                                    <div class="sm:col-span-4">
+                                        <label for="custom-entity-code" class="block text-[11px] font-medium text-gray-700 mb-1">
+                                            Kode Nomor Surat
+                                        </label>
+                                        <input
+                                            id="custom-entity-code"
+                                            v-model="form.custom_entity_code"
+                                            type="text"
+                                            maxlength="20"
+                                            placeholder="Misal: CS / IA"
+                                            class="w-full h-8 rounded border-gray-300 bg-white text-xs text-gray-800 uppercase focus:border-blue-500 focus:ring-blue-500"
+                                        />
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label for="custom-entity-address" class="block text-[11px] font-medium text-gray-700 mb-1">
+                                            Alamat Kop
+                                        </label>
+                                        <input
+                                            id="custom-entity-address"
+                                            v-model="form.custom_entity_address"
+                                            type="text"
+                                            placeholder="Alamat perusahaan untuk kop surat..."
+                                            class="w-full h-8 rounded border-gray-300 bg-white text-xs text-gray-800 focus:border-blue-500 focus:ring-blue-500"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label for="custom-entity-phone" class="block text-[11px] font-medium text-gray-700 mb-1">
+                                            No. Telp Kop
+                                        </label>
+                                        <input
+                                            id="custom-entity-phone"
+                                            v-model="form.custom_entity_phone"
+                                            type="text"
+                                            placeholder="No. telepon perusahaan..."
+                                            class="w-full h-8 rounded border-gray-300 bg-white text-xs text-gray-800 focus:border-blue-500 focus:ring-blue-500"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div v-if="form.errors.business_entity_id || form.errors.custom_entity_name" class="text-red-600 text-[11px] mt-1">
+                                {{ form.errors.business_entity_id || form.errors.custom_entity_name }}
                             </div>
                             <p
-                                v-if="selectedEntity && !selectedEntity.has_complete_letterhead"
+                                v-if="entityMode === 'preset' && selectedEntity && !selectedEntity.has_complete_letterhead"
                                 class="text-[11px] text-gray-500 mt-1"
                             >
                                 Logo atau alamat kop untuk <strong>{{ selectedEntity.legal_name }}</strong> belum lengkap. Anda bisa melengkapinya di menu <strong>Badan Usaha &amp; Tipe</strong>.
@@ -666,6 +1029,7 @@ const formatRp = (val) => {
                                 Perihal / Subjudul BAP <span class="text-red-500">*</span>
                             </label>
                             <input
+                                ref="subjectInput"
                                 id="bap-subject"
                                 v-model="form.subject"
                                 type="text"
@@ -682,6 +1046,13 @@ const formatRp = (val) => {
                                     class="px-2 py-0.5 text-[10px] rounded border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 hover:text-gray-900 cursor-pointer"
                                 >
                                     {{ preset }}
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="applyManualSubjectPrefix"
+                                    class="px-2 py-0.5 text-[10px] rounded border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 hover:text-gray-900 cursor-pointer"
+                                >
+                                    HASIL PEMERIKSAAN ..... (Ketik Manual)
                                 </button>
                             </div>
                         </div>
@@ -739,7 +1110,7 @@ const formatRp = (val) => {
 
                         <div>
                             <label for="bap-finding" class="block text-[11px] font-medium text-gray-600 mb-1">
-                                Uraian Ketidaksesuaian (Opsional)
+                                Uraian Ketidaksesuaian
                             </label>
                             <textarea
                                 id="bap-finding"
@@ -755,7 +1126,7 @@ const formatRp = (val) => {
                     <div class="bg-white rounded-lg border border-gray-200 p-4 sm:p-5 space-y-4 text-xs">
                         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-gray-100 pb-3">
                             <div>
-                                <div class="text-xs font-semibold text-gray-900">4. Rincian Item Pemeriksaan (Opsional)</div>
+                                <div class="text-xs font-semibold text-gray-900">4. Rincian Item Pemeriksaan</div>
                                 <p class="text-[11px] text-gray-500 mt-0.5">
                                     Kolom: {{ selectedTemplateOption.columnsSummary }}
                                 </p>
@@ -831,7 +1202,7 @@ const formatRp = (val) => {
                                         class="w-40 h-7 rounded-md border-gray-300 bg-white text-[11px] font-semibold uppercase"
                                     />
                                 </div>
-                                <div class="flex items-center gap-3">
+                                <div class="flex flex-wrap items-center gap-3">
                                     <button
                                         type="button"
                                         @click="addItemRow(gIdx)"
@@ -839,6 +1210,16 @@ const formatRp = (val) => {
                                     >
                                         + Tambah Baris
                                     </button>
+                                    <label class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:text-emerald-900 cursor-pointer">
+                                        + Tambah Gambar
+                                        <input
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp"
+                                            multiple
+                                            class="hidden"
+                                            @change="handleGroupImagesChange(gIdx, $event)"
+                                        />
+                                    </label>
                                     <button
                                         type="button"
                                         @click="removeItemGroup(gIdx)"
@@ -937,8 +1318,53 @@ const formatRp = (val) => {
                                 </div>
                             </div>
 
+                            <!-- Group Attached Images (Screenshot Tabel / Foto Bukti) -->
+                            <div
+                                v-if="(group.image_urls || []).length > 0 || (group.new_images || []).length > 0"
+                                class="px-3 py-2.5 bg-slate-50/70 border-t border-gray-200 space-y-2"
+                            >
+                                <div class="text-[10px] font-medium text-gray-600">
+                                    Gambar Disisipkan ({{ (group.image_urls?.length || 0) + (group.new_images?.length || 0) }})
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div
+                                        v-for="(url, imgIdx) in (group.image_urls || [])"
+                                        :key="`ex-${imgIdx}`"
+                                        class="relative rounded border border-gray-200 bg-white p-1.5"
+                                    >
+                                        <img :src="url" alt="Lampiran BAP" class="w-full max-h-40 object-contain rounded" />
+                                        <button
+                                            type="button"
+                                            @click="removeExistingGroupImage(gIdx, imgIdx)"
+                                            title="Hapus gambar"
+                                            class="absolute top-1 right-1 w-5 h-5 rounded-full bg-white/90 border border-gray-300 text-gray-600 hover:text-red-600 flex items-center justify-center text-[10px] shadow-2xs cursor-pointer"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                    <div
+                                        v-for="(item, imgIdx) in (group.new_images || [])"
+                                        :key="`new-${imgIdx}`"
+                                        class="relative rounded border border-emerald-200 bg-white p-1.5"
+                                    >
+                                        <img :src="item.previewUrl" alt="Lampiran baru BAP" class="w-full max-h-40 object-contain rounded" />
+                                        <button
+                                            type="button"
+                                            @click="removeNewGroupImage(gIdx, imgIdx)"
+                                            title="Hapus gambar"
+                                            class="absolute top-1 right-1 w-5 h-5 rounded-full bg-white/90 border border-gray-300 text-gray-600 hover:text-red-600 flex items-center justify-center text-[10px] shadow-2xs cursor-pointer"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- Group Footer -->
-                            <div class="flex items-center justify-between px-3 py-2 bg-gray-50/70 border-t border-gray-200 text-[11px] text-gray-700">
+                            <div
+                                v-if="groupHasAnyRows(group) || ((group.image_urls?.length || 0) + (group.new_images?.length || 0) === 0)"
+                                class="flex items-center justify-between px-3 py-2 bg-gray-50/70 border-t border-gray-200 text-[11px] text-gray-700"
+                            >
                                 <span class="font-medium">{{ groupSubtotal(group) >= 0 ? `Total NBL ${group.label || 'Grup'}` : `Total NBH ${group.label || 'Grup'}` }}</span>
                                 <span class="font-semibold text-gray-900 tabular-nums">{{ formatRp(groupSubtotal(group)) }}</span>
                             </div>
@@ -992,18 +1418,52 @@ const formatRp = (val) => {
                             <option value="Staff" />
                         </datalist>
 
-                        <div class="max-w-xs">
-                            <label for="bap-loss" class="block text-[11px] font-medium text-gray-600 mb-1">
-                                Total Nilai Barang Hilang (Rp)
-                            </label>
-                            <input
-                                id="bap-loss"
-                                v-model.number="form.total_loss"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                class="w-full h-9 rounded-lg border-gray-300 bg-white text-xs text-gray-900 font-medium focus:border-gray-500 focus:ring-gray-500"
-                            />
+                        <div class="space-y-3">
+                            <div class="max-w-xs">
+                                <label for="bap-loss" class="block text-[11px] font-medium text-gray-600 mb-1">
+                                    Total Nilai / NBH (Rp)
+                                </label>
+                                <input
+                                    id="bap-loss"
+                                    v-model.number="form.total_loss"
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    @input="handleTotalLossInput"
+                                    class="w-full h-9 rounded-lg border-gray-300 bg-white text-xs text-gray-900 font-medium focus:border-gray-500 focus:ring-gray-500"
+                                />
+                            </div>
+                            <div>
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                                    <label for="bap-loss-narrative" class="text-[11px] font-medium text-gray-600">
+                                        Narasi Nilai / Pengembalian (Ketik Manual — Setelah Tabel/Gambar)
+                                    </label>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            @click="applyLossNarrativePreset('nbh')"
+                                            class="px-2.5 py-1 text-[10px] font-medium rounded border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 cursor-pointer"
+                                        >
+                                            Isi Klarifikasi NBH
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="applyLossNarrativePreset('refund')"
+                                            class="px-2.5 py-1 text-[10px] font-medium rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer"
+                                        >
+                                            Isi Pengembalian + Terbilang
+                                        </button>
+                                    </div>
+                                </div>
+                                <textarea
+                                    id="bap-loss-narrative"
+                                    v-model="form.loss_narrative"
+                                    rows="3"
+                                    @input="handleLossNarrativeInput"
+                                    placeholder="Kosongkan untuk kalimat default NBH, atau ketik manual misal: Nilai yang harus dikembalikan ke perusahaan ... sebesar Rp 1.051.676,- (Satu Juta ... Rupiah)"
+                                    class="w-full rounded-lg border-gray-300 bg-white text-xs text-gray-800 leading-relaxed focus:border-gray-500 focus:ring-gray-500"
+                                ></textarea>
+                            </div>
                         </div>
 
                         <div class="space-y-2">
@@ -1107,7 +1567,7 @@ const formatRp = (val) => {
 
                         <div>
                             <label class="block text-[11px] font-medium text-gray-600 mb-1">
-                                Upload TTD Digital Auditor (Opsional — PNG/JPG, kosongkan untuk TTD basah)
+                                Upload TTD Digital Auditor (PNG/JPG, kosongkan untuk TTD basah)
                             </label>
                             <div class="flex items-center gap-3">
                                 <input

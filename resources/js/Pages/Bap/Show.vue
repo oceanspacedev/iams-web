@@ -26,23 +26,28 @@ const destroyBap = () => {
     <AppLayout title="Detail Berita Acara Pemeriksaan (BAP)">
         <div class="space-y-5">
             <!-- Top Action Bar -->
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div class="flex items-center gap-3">
+            <div class="max-w-[820px] mx-auto flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                <div>
+                    <div class="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
+                        <Link :href="route('bap.index')" class="hover:text-blue-600 transition-colors">
+                            Daftar BAP
+                        </Link>
+                        <span>/</span>
+                        <span class="text-gray-800 font-medium truncate max-w-[260px]">{{ bap.number }}</span>
+                    </div>
+                    <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">{{ bap.number }}</h1>
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        {{ bap.entity?.legal_name || '—' }} • {{ bap.bap_date_label }}
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
                     <Link
                         :href="route('bap.index')"
                         class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
                     >
                         ← Kembali
                     </Link>
-                    <div>
-                        <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">{{ bap.number }}</h1>
-                        <p class="text-xs text-gray-500 mt-1">
-                            {{ bap.entity?.legal_name || '—' }} • {{ bap.bap_date_label }}
-                        </p>
-                    </div>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2">
                     <Link
                         :href="route('bap.edit', bap.id)"
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"

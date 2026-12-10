@@ -118,7 +118,7 @@ class PublicAssetHelper
 
         try {
             if (Storage::disk('public')->exists($trimmed)) {
-                return Storage::disk('public')->url($trimmed);
+                return '/storage/' . $trimmed;
             }
         } catch (\Throwable $e) {
         }

@@ -242,7 +242,8 @@
         }
 
         .sign-name-wrap {
-            width: 82%;
+            width: 125px;
+            max-width: 90%;
             margin: 0 auto;
             border-bottom: 1px solid #1f2937;
             padding-bottom: 2px;
@@ -271,6 +272,7 @@
         $diffClass = fn ($val) => (int) $val > 0 ? 'diff-pos' : ((int) $val < 0 ? 'diff-neg' : '');
         $grandItemsTotal = collect($itemGroups)->sum(fn ($g) => collect($g['rows'] ?? [])->sum('total'));
         $hasAnyItemRows = collect($itemGroups)->contains(fn ($g) => !empty($g['rows']));
+        $hasAnyGroupImages = collect($itemGroups)->contains(fn ($g) => !empty($g['image_data_uris']));
         $pickedSigners = array_values(array_filter($responsibles, fn ($r) => ($r['sign'] ?? true) !== false));
         if (empty($pickedSigners) && !empty($responsibles)) {
             $pickedSigners = [$responsibles[0]];
@@ -309,14 +311,19 @@
     @foreach($itemGroups as $gIdx => $group)
         @php
             $rows = $group['rows'] ?? [];
+            $imageDataUris = $group['image_data_uris'] ?? [];
             $sumDiff = collect($rows)->sum('diff');
             $sumTotal = round((float) collect($rows)->sum('total'), 2);
             $groupLabel = $group['label'] ?? 'RINCIAN ITEM';
             $totalTitle = $sumTotal >= 0 ? "Total NBL {$groupLabel}" : "Total NBH {$groupLabel}";
+            $showGroupHeader = !empty($rows) || !in_array(strtoupper(trim($groupLabel)), ['RINCIAN ITEM', 'GAMBAR'], true);
         @endphp
-        @if(!empty($rows))
-            <div class="group-label">{{ $gIdx + 1 }}. {{ $groupLabel }}</div>
-            @if($isRingkasTemplate)
+        @if(!empty($rows) || !empty($imageDataUris))
+            @if($showGroupHeader)
+                <div class="group-label">{{ $gIdx + 1 }}. {{ $groupLabel }}</div>
+            @endif
+            @if(!empty($rows))
+                @if($isRingkasTemplate)
                 <table class="items-table">
                     <thead>
                         <tr>
@@ -385,6 +392,16 @@
                     </tbody>
                 </table>
             @endif
+            @endif
+            @if(!empty($imageDataUris))
+                <div style="margin: 6px 0 10px 0; text-align: center;">
+                    @foreach($imageDataUris as $imgUri)
+                        <div style="margin: 4px 0; page-break-inside: avoid;">
+                            <img src="{{ $imgUri }}" alt="Lampiran Gambar BAP" style="max-width: 100%; max-height: 440px; height: auto; display: inline-block;" />
+                        </div>
+                    @endforeach
+                </div>
+            @endif
         @endif
     @endforeach
 
@@ -397,8 +414,10 @@
         </table>
     @endif
 
-    <!-- Klarifikasi NBH & Tanggung Jawab -->
-    @if((float) $bap->total_loss > 0)
+    <!-- Klarifikasi NBH / Narasi Pengembalian & Tanggung Jawab -->
+    @if(filled($bap->loss_narrative))
+        <p class="paragraph">{{ $bap->loss_narrative }}</p>
+    @elseif((float) $bap->total_loss > 0)
         <p class="paragraph">Berdasarkan hasil klarifikasi tersebut internal audit melakukan pengolahan data dan terdapat selisih Nilai Barang Hilang sebesar&nbsp;<strong>{{ $formatRp($bap->total_loss) }}</strong>.</p>
     @endif
 

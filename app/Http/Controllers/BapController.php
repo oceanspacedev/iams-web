@@ -77,8 +77,8 @@ class BapController extends Controller
             'subject'              => $bap->subject,
             'location_label'       => $bap->location_label,
             'city'                 => $bap->city,
-            'business_entity_name' => $bap->businessEntity?->letterheadName() ?? '—',
-            'store_name'           => $bap->store?->name ?? '—',
+            'business_entity_name' => $bap->businessEntity?->letterheadName() ?? $bap->custom_entity_name ?? '—',
+            'store_name'           => $bap->store?->name ?? ($bap->location_label ?: '—'),
             'audit_number'         => $bap->audit?->audit_number,
             'total_loss'           => (float) $bap->total_loss,
             'responsibles_count'   => count($bap->responsibles ?? []),
@@ -125,7 +125,7 @@ class BapController extends Controller
         $sequence = Bap::nextSequenceForYear($year);
 
         $entity = !empty($data['business_entity_id']) ? BusinessEntity::find($data['business_entity_id']) : null;
-        $letterCode = $entity?->letterCode() ?? 'IA';
+        $letterCode = $entity?->letterCode() ?? ($data['custom_entity_code'] ?: 'IA');
         $number = filled($data['number'])
             ? $data['number']
             : Bap::formatNumber($sequence, $letterCode, $date);
@@ -139,6 +139,10 @@ class BapController extends Controller
             'sequence'               => $sequence,
             'year'                   => $year,
             'business_entity_id'     => $data['business_entity_id'],
+            'custom_entity_name'     => $data['business_entity_id'] ? null : $data['custom_entity_name'],
+            'custom_entity_code'     => $data['business_entity_id'] ? null : $data['custom_entity_code'],
+            'custom_entity_address'  => $data['business_entity_id'] ? null : $data['custom_entity_address'],
+            'custom_entity_phone'    => $data['business_entity_id'] ? null : $data['custom_entity_phone'],
             'store_id'               => $data['store_id'],
             'audit_id'               => $data['audit_id'],
             'subject'                => $data['subject'],
@@ -150,6 +154,7 @@ class BapController extends Controller
             'table_template'         => $data['table_template'],
             'item_groups'            => $data['item_groups'],
             'total_loss'             => $data['total_loss'],
+            'loss_narrative'         => $data['loss_narrative'],
             'responsibles'           => $data['responsibles'],
             'auditor_name'           => $data['auditor_name'],
             'auditor_position'       => $data['auditor_position'],
@@ -202,14 +207,24 @@ class BapController extends Controller
 
         $date = Carbon::parse($data['bap_date']);
         $entity = !empty($data['business_entity_id']) ? BusinessEntity::find($data['business_entity_id']) : null;
+        $letterCode = $entity?->letterCode() ?? ($data['custom_entity_code'] ?: 'IA');
         $number = filled($data['number'])
             ? $data['number']
-            : Bap::formatNumber($bap->sequence, $entity?->letterCode() ?? 'IA', $date);
+            : Bap::formatNumber($bap->sequence, $letterCode, $date);
+
+        $oldImages = collect($bap->item_groups ?? [])
+            ->flatMap(fn ($g) => $g['images'] ?? [])
+            ->filter()
+            ->all();
 
         $bap->update([
             'number'                 => $number,
             'year'                   => (int) $date->format('Y'),
             'business_entity_id'     => $data['business_entity_id'],
+            'custom_entity_name'     => $data['business_entity_id'] ? null : $data['custom_entity_name'],
+            'custom_entity_code'     => $data['business_entity_id'] ? null : $data['custom_entity_code'],
+            'custom_entity_address'  => $data['business_entity_id'] ? null : $data['custom_entity_address'],
+            'custom_entity_phone'    => $data['business_entity_id'] ? null : $data['custom_entity_phone'],
             'store_id'               => $data['store_id'],
             'audit_id'               => $data['audit_id'],
             'subject'                => $data['subject'],
@@ -221,11 +236,20 @@ class BapController extends Controller
             'table_template'         => $data['table_template'],
             'item_groups'            => $data['item_groups'],
             'total_loss'             => $data['total_loss'],
+            'loss_narrative'         => $data['loss_narrative'],
             'responsibles'           => $data['responsibles'],
             'auditor_name'           => $data['auditor_name'],
             'auditor_position'       => $data['auditor_position'],
             'auditor_signature_path' => $signaturePath,
         ]);
+
+        $keptImages = collect($data['item_groups'] ?? [])
+            ->flatMap(fn ($g) => $g['images'] ?? [])
+            ->filter()
+            ->all();
+        foreach (array_diff($oldImages, $keptImages) as $removedPath) {
+            PublicAssetHelper::delete($removedPath);
+        }
 
         return redirect()
             ->route('bap.show', $bap)
@@ -249,17 +273,33 @@ class BapController extends Controller
         $bap->load(['businessEntity', 'store', 'audit']);
 
         $entity = $bap->businessEntity;
+        $resolvedEntity = $bap->resolvedEntityData();
         $formattedDate = $bap->bap_date ? $this->formatIndonesianDate($bap->bap_date) : '—';
+
+        $pdfItemGroups = collect($bap->item_groups ?? [])
+            ->map(function ($group) {
+                $uris = [];
+                foreach (($group['images'] ?? []) as $path) {
+                    $uri = PublicAssetHelper::dataUri($path);
+                    if ($uri) {
+                        $uris[] = $uri;
+                    }
+                }
+                $group['image_data_uris'] = $uris;
+                return $group;
+            })
+            ->values()
+            ->all();
 
         $pdf = Pdf::loadView('pdf.bap', [
             'bap'                   => $bap,
-            'entityName'            => $entity?->letterheadName() ?? 'INTERNAL AUDIT',
-            'entityAddress'         => $entity?->address,
-            'entityPhone'           => $entity?->phone,
+            'entityName'            => $resolvedEntity['legal_name'] ?? 'INTERNAL AUDIT',
+            'entityAddress'         => $resolvedEntity['address'] ?? null,
+            'entityPhone'           => $resolvedEntity['phone'] ?? null,
             'logoDataUri'           => $entity?->logoDataUri(),
             'auditorSignatureUri'   => $bap->auditorSignatureDataUri(),
             'formattedDate'         => $formattedDate,
-            'itemGroups'            => $bap->item_groups ?? [],
+            'itemGroups'            => $pdfItemGroups,
             'responsibles'          => $bap->responsibles ?? [],
         ])->setOption('isFontSubsettingEnabled', true)->setPaper('a4', 'portrait');
 
@@ -376,46 +416,67 @@ class BapController extends Controller
             $rawResponsibles = json_decode($rawResponsibles, true) ?: [];
         }
 
+        $rawEntityId = $request->input('business_entity_id');
+        $parsedEntityId = is_numeric($rawEntityId) ? (int) $rawEntityId : null;
+        $customEntityName = trim((string) $request->input('custom_entity_name', '')) ?: null;
+        $customEntityCode = strtoupper(trim((string) $request->input('custom_entity_code', ''))) ?: null;
+        $customEntityAddress = trim((string) $request->input('custom_entity_address', '')) ?: null;
+        $customEntityPhone = trim((string) $request->input('custom_entity_phone', '')) ?: null;
+
         $request->merge([
-            'number'             => trim((string) $request->input('number', '')),
-            'business_entity_id' => is_numeric($request->input('business_entity_id')) ? (int) $request->input('business_entity_id') : null,
-            'store_id'           => is_numeric($request->input('store_id')) ? (int) $request->input('store_id') : null,
-            'audit_id'           => is_numeric($request->input('audit_id')) ? (int) $request->input('audit_id') : null,
-            'subject'            => trim((string) $request->input('subject', '')),
-            'location_label'     => trim((string) $request->input('location_label', '')),
-            'city'               => trim((string) $request->input('city', '')),
-            'intro_text'         => trim((string) $request->input('intro_text', '')),
-            'finding_text'       => trim((string) $request->input('finding_text', '')) ?: null,
-            'table_template'     => in_array($request->input('table_template'), ['stock_opname', 'ringkas_kode'], true)
+            'number'                => trim((string) $request->input('number', '')),
+            'business_entity_id'    => $parsedEntityId,
+            'custom_entity_name'    => $parsedEntityId ? null : $customEntityName,
+            'custom_entity_code'    => $parsedEntityId ? null : $customEntityCode,
+            'custom_entity_address' => $parsedEntityId ? null : $customEntityAddress,
+            'custom_entity_phone'   => $parsedEntityId ? null : $customEntityPhone,
+            'store_id'              => is_numeric($request->input('store_id')) ? (int) $request->input('store_id') : null,
+            'audit_id'              => is_numeric($request->input('audit_id')) ? (int) $request->input('audit_id') : null,
+            'subject'               => trim((string) $request->input('subject', '')),
+            'location_label'        => trim((string) $request->input('location_label', '')),
+            'city'                  => trim((string) $request->input('city', '')),
+            'intro_text'            => trim((string) $request->input('intro_text', '')),
+            'finding_text'          => trim((string) $request->input('finding_text', '')) ?: null,
+            'table_template'        => in_array($request->input('table_template'), ['stock_opname', 'ringkas_kode'], true)
                 ? $request->input('table_template')
                 : 'stock_opname',
-            'auditor_name'       => trim((string) $request->input('auditor_name', '')),
-            'auditor_position'   => trim((string) $request->input('auditor_position', '')) ?: 'Team Internal Audit',
-            'item_groups'        => is_array($rawGroups) ? $rawGroups : [],
-            'responsibles'       => is_array($rawResponsibles) ? $rawResponsibles : [],
+            'loss_narrative'        => trim((string) $request->input('loss_narrative', '')) ?: null,
+            'auditor_name'          => trim((string) $request->input('auditor_name', '')),
+            'auditor_position'      => trim((string) $request->input('auditor_position', '')) ?: 'Team Internal Audit',
+            'item_groups'           => is_array($rawGroups) ? $rawGroups : [],
+            'responsibles'          => is_array($rawResponsibles) ? $rawResponsibles : [],
         ]);
 
         $validated = $request->validate([
-            'number'             => ['nullable', 'string', 'max:120', Rule::unique('baps', 'number')->ignore($ignoreId)],
-            'business_entity_id' => ['required', 'exists:business_entities,id'],
-            'store_id'           => ['nullable', 'exists:stores,id'],
-            'audit_id'           => ['nullable', 'exists:audits,id'],
-            'subject'            => ['required', 'string', 'max:200'],
-            'location_label'     => ['required', 'string', 'max:200'],
-            'bap_date'           => ['required', 'date'],
-            'city'               => ['required', 'string', 'max:100'],
-            'intro_text'         => ['required', 'string'],
-            'finding_text'       => ['nullable', 'string'],
-            'table_template'     => ['required', 'in:stock_opname,ringkas_kode'],
-            'total_loss'         => ['required', 'numeric', 'min:0'],
-            'item_groups'        => ['nullable', 'array'],
-            'responsibles'       => ['nullable', 'array'],
-            'auditor_name'       => ['required', 'string', 'max:150'],
-            'auditor_position'   => ['required', 'string', 'max:150'],
-            'auditor_signature'  => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
-            'remove_signature'   => ['nullable', 'boolean'],
+            'number'                => ['nullable', 'string', 'max:120', Rule::unique('baps', 'number')->ignore($ignoreId)],
+            'business_entity_id'    => ['nullable', 'exists:business_entities,id', 'required_without:custom_entity_name'],
+            'custom_entity_name'    => ['nullable', 'string', 'max:200', 'required_without:business_entity_id'],
+            'custom_entity_code'    => ['nullable', 'string', 'max:20'],
+            'custom_entity_address' => ['nullable', 'string', 'max:255'],
+            'custom_entity_phone'   => ['nullable', 'string', 'max:100'],
+            'store_id'              => ['nullable', 'exists:stores,id'],
+            'audit_id'              => ['nullable', 'exists:audits,id'],
+            'subject'               => ['required', 'string', 'max:200'],
+            'location_label'        => ['required', 'string', 'max:200'],
+            'bap_date'              => ['required', 'date'],
+            'city'                  => ['required', 'string', 'max:100'],
+            'intro_text'            => ['required', 'string'],
+            'finding_text'          => ['nullable', 'string'],
+            'table_template'        => ['required', 'in:stock_opname,ringkas_kode'],
+            'total_loss'            => ['required', 'numeric', 'min:0'],
+            'loss_narrative'        => ['nullable', 'string'],
+            'item_groups'           => ['nullable', 'array'],
+            'group_images'          => ['nullable', 'array'],
+            'group_images.*'        => ['nullable', 'array'],
+            'group_images.*.*'      => ['image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
+            'responsibles'          => ['nullable', 'array'],
+            'auditor_name'          => ['required', 'string', 'max:150'],
+            'auditor_position'      => ['required', 'string', 'max:150'],
+            'auditor_signature'     => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'remove_signature'      => ['nullable', 'boolean'],
         ], [
-            'business_entity_id.required' => 'Badan usaha (kop surat) wajib dipilih.',
+            'business_entity_id.required_without' => 'Badan usaha (kop surat) wajib dipilih atau diketik manual.',
+            'custom_entity_name.required_without' => 'Nama badan usaha manual wajib diisi jika tidak memilih dari daftar.',
             'subject.required'            => 'Perihal / subjudul BAP wajib diisi.',
             'location_label.required'     => 'Nama lokasi / toko pada judul BAP wajib diisi.',
             'bap_date.required'           => 'Tanggal BAP wajib diisi.',
@@ -430,7 +491,7 @@ class BapController extends Controller
         $itemsLossTotal = 0.0;
         $itemsNetTotal = 0.0;
 
-        foreach (($validated['item_groups'] ?? []) as $group) {
+        foreach (($validated['item_groups'] ?? []) as $gIdx => $group) {
             if (!is_array($group)) {
                 continue;
             }
@@ -474,10 +535,26 @@ class BapController extends Controller
                 ];
             }
 
-            if ($label !== '' || !empty($rows)) {
+            $images = collect($group['images'] ?? [])
+                ->filter(fn ($p) => is_string($p) && str_starts_with(trim($p), 'bap-attachments/'))
+                ->map(fn ($p) => trim($p))
+                ->values()
+                ->all();
+
+            $uploadedFiles = $request->file("group_images.{$gIdx}", []);
+            if (is_array($uploadedFiles)) {
+                foreach ($uploadedFiles as $file) {
+                    if ($file) {
+                        $images[] = PublicAssetHelper::storeImage($file, 'bap-attachments');
+                    }
+                }
+            }
+
+            if ($label !== '' || !empty($rows) || !empty($images)) {
                 $normalizedGroups[] = [
-                    'label' => $label ?: 'RINCIAN ITEM',
-                    'rows'  => $rows,
+                    'label'  => $label ?: 'RINCIAN ITEM',
+                    'rows'   => $rows,
+                    'images' => array_values($images),
                 ];
             }
         }
@@ -518,7 +595,7 @@ class BapController extends Controller
 
     private function serializeBap(Bap $bap): array
     {
-        $entity = $bap->businessEntity;
+        $resolvedEntity = $bap->resolvedEntityData();
 
         return [
             'id'                    => $bap->id,
@@ -526,6 +603,10 @@ class BapController extends Controller
             'sequence'              => $bap->sequence,
             'year'                  => $bap->year,
             'business_entity_id'    => $bap->business_entity_id,
+            'custom_entity_name'    => $bap->custom_entity_name,
+            'custom_entity_code'    => $bap->custom_entity_code,
+            'custom_entity_address' => $bap->custom_entity_address,
+            'custom_entity_phone'   => $bap->custom_entity_phone,
             'store_id'              => $bap->store_id,
             'audit_id'              => $bap->audit_id,
             'subject'               => $bap->subject,
@@ -537,21 +618,20 @@ class BapController extends Controller
             'intro_text'            => $bap->intro_text,
             'finding_text'          => $bap->finding_text,
             'table_template'        => $bap->table_template ?: 'stock_opname',
-            'item_groups'           => $bap->item_groups ?? [],
+            'item_groups'           => collect($bap->item_groups ?? [])->map(function ($group) {
+                $images = array_values(array_filter($group['images'] ?? [], fn ($p) => is_string($p) && $p !== ''));
+                $imageUrls = array_values(array_filter(array_map(fn ($p) => PublicAssetHelper::url($p), $images)));
+                $group['images'] = $images;
+                $group['image_urls'] = $imageUrls;
+                return $group;
+            })->values()->all(),
             'total_loss'            => (float) $bap->total_loss,
+            'loss_narrative'        => $bap->loss_narrative,
             'responsibles'          => $bap->responsibles ?? [],
             'auditor_name'          => $bap->auditor_name,
             'auditor_position'      => $bap->auditor_position,
             'auditor_signature_url' => $bap->auditorSignatureUrl(),
-            'entity'                => $entity ? [
-                'id'          => $entity->id,
-                'name'        => $entity->name,
-                'legal_name'  => $entity->letterheadName(),
-                'letter_code' => $entity->letterCode(),
-                'address'     => $entity->address,
-                'phone'       => $entity->phone,
-                'logo_url'    => $entity->logoUrl(),
-            ] : null,
+            'entity'                => $resolvedEntity,
             'store_name'            => $bap->store?->name,
             'audit_number'          => $bap->audit?->audit_number,
         ];

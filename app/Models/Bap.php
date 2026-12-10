@@ -17,6 +17,10 @@ class Bap extends Model
         'sequence',
         'year',
         'business_entity_id',
+        'custom_entity_name',
+        'custom_entity_code',
+        'custom_entity_address',
+        'custom_entity_phone',
         'store_id',
         'audit_id',
         'subject',
@@ -28,6 +32,7 @@ class Bap extends Model
         'table_template',
         'item_groups',
         'total_loss',
+        'loss_narrative',
         'responsibles',
         'auditor_name',
         'auditor_position',
@@ -87,6 +92,48 @@ class Bap extends Model
     public function auditorSignatureDataUri(): ?string
     {
         return PublicAssetHelper::dataUri($this->auditor_signature_path);
+    }
+
+    public function resolvedEntityData(): ?array
+    {
+        if ($this->businessEntity) {
+            return [
+                'id'          => $this->businessEntity->id,
+                'name'        => $this->businessEntity->name,
+                'legal_name'  => $this->businessEntity->letterheadName(),
+                'letter_code' => $this->businessEntity->letterCode(),
+                'address'     => $this->businessEntity->address,
+                'phone'       => $this->businessEntity->phone,
+                'logo_url'    => $this->businessEntity->logoUrl(),
+                'is_custom'   => false,
+            ];
+        }
+
+        if (filled($this->custom_entity_name)) {
+            $code = strtoupper(trim((string) ($this->custom_entity_code ?? ''))) ?: 'IA';
+
+            return [
+                'id'          => null,
+                'name'        => $this->custom_entity_name,
+                'legal_name'  => $this->custom_entity_name,
+                'letter_code' => $code,
+                'address'     => $this->custom_entity_address,
+                'phone'       => $this->custom_entity_phone,
+                'logo_url'    => null,
+                'is_custom'   => true,
+            ];
+        }
+
+        return null;
+    }
+
+    public function resolvedLetterCode(): string
+    {
+        if ($this->businessEntity) {
+            return $this->businessEntity->letterCode();
+        }
+
+        return strtoupper(trim((string) ($this->custom_entity_code ?? ''))) ?: 'IA';
     }
 
     public static function nextSequenceForYear(int $year): int
