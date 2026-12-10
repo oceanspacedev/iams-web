@@ -12,6 +12,7 @@ const props = defineProps({
 });
 
 const confirmDelete = ref(false);
+const showHistory = ref((props.checklist.histories?.length || 0) > 1);
 
 const sectionStartNumbers = computed(() => {
     const starts = [];
@@ -183,6 +184,60 @@ const handleDelete = () => {
                 </div>
             </div>
 
+            <!-- Compact Collapsible History Card (Always Visible Right Above Items) -->
+            <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                <button
+                    type="button"
+                    @click="showHistory = !showHistory"
+                    class="w-full px-4 py-2.5 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs text-left hover:bg-gray-100/70 transition-colors cursor-pointer"
+                >
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                        <span class="font-semibold text-gray-900">
+                            Riwayat Perubahan ({{ checklist.histories?.length || 0 }})
+                        </span>
+                        <span
+                            v-if="checklist.histories && checklist.histories.length"
+                            class="text-[11px] text-gray-500 truncate"
+                        >
+                            &bull; Terakhir oleh <strong class="font-medium text-gray-800">{{ checklist.histories[0].user_name }}</strong>
+                            ({{ checklist.histories[0].created_at }})
+                        </span>
+                    </div>
+                    <span class="text-[11px] font-medium text-blue-600 shrink-0">
+                        {{ showHistory ? 'Sembunyikan' : 'Lihat Rincian' }}
+                    </span>
+                </button>
+
+                <div v-if="showHistory" class="divide-y divide-gray-100 text-xs border-t border-gray-200">
+                    <div
+                        v-if="!checklist.histories || !checklist.histories.length"
+                        class="px-4 py-3 text-gray-500"
+                    >
+                        Belum ada catatan perubahan.
+                    </div>
+                    <div v-else v-for="h in checklist.histories" :key="h.id" class="px-4 py-3 space-y-1.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="font-semibold text-gray-900">{{ h.user_name }}</span>
+                                <span class="px-1.5 py-0.5 text-[10px] font-medium rounded bg-gray-100 text-gray-700 border border-gray-200">
+                                    {{ h.action === 'CREATED' ? 'Dibuat' : 'Diperbarui' }}
+                                </span>
+                            </div>
+                            <span class="text-[11px] text-gray-400 tabular-nums">{{ h.created_at }}</span>
+                        </div>
+                        <div class="text-gray-700">{{ h.summary }}</div>
+                        <ul v-if="h.changes && h.changes.length" class="pl-3 border-l-2 border-gray-200 space-y-0.5 text-[11px] text-gray-600">
+                            <li v-for="(c, cIdx) in h.changes" :key="cIdx">
+                                <span class="text-gray-800 font-medium">{{ c.label }}:</span>
+                                <span class="text-gray-400">{{ c.from }}</span>
+                                <span class="mx-1">&rarr;</span>
+                                <span class="text-gray-900 font-medium">{{ c.to }}</span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
             <!-- Failed Items Callout -->
             <div
                 v-if="checklist.failed_items && checklist.failed_items.length"
@@ -228,7 +283,15 @@ const handleDelete = () => {
                             <div class="flex items-start justify-between gap-2">
                                 <div class="flex items-start gap-2 min-w-0">
                                     <span class="text-gray-400 tabular-nums shrink-0">{{ sectionStartNumbers[sIdx] + iIdx }}.</span>
-                                    <span class="text-gray-900 leading-relaxed">{{ item.label }}</span>
+                                    <span class="text-gray-900 leading-relaxed">
+                                        {{ item.label }}
+                                        <span
+                                            v-if="item.is_manual"
+                                            class="ml-1 inline-block px-1.5 py-0.5 text-[10px] font-medium rounded bg-gray-100 text-gray-600 border border-gray-200"
+                                        >
+                                            Manual
+                                        </span>
+                                    </span>
                                 </div>
                                 <span
                                     v-if="item.answer === 'VERIFIED'"
@@ -284,6 +347,12 @@ const handleDelete = () => {
                                     </td>
                                     <td class="px-4 py-2.5 text-gray-900 leading-relaxed align-top">
                                         {{ item.label }}
+                                        <span
+                                            v-if="item.is_manual"
+                                            class="ml-1.5 inline-block px-1.5 py-0.5 text-[10px] font-medium rounded bg-gray-100 text-gray-600 border border-gray-200"
+                                        >
+                                            Manual
+                                        </span>
                                     </td>
                                     <td class="px-4 py-2.5 text-center whitespace-nowrap align-top">
                                         <span

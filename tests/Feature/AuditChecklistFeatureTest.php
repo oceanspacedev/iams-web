@@ -495,4 +495,109 @@ class AuditChecklistFeatureTest extends TestCase
                 ->where('initialStoreId', (string) $storeDone->id)
             );
     }
+
+    public function test_checklist_prevents_duplicates_across_users_and_tracks_manual_items_and_history(): void
+    {
+        $this->seed(ChecklistTemplateSeeder::class);
+        $userOne = $this->actingAuditor();
+        $userTwo = User::factory()->create(['is_active' => true, 'name' => 'Auditor Kedua']);
+        $userTwo->assignRole('auditor');
+
+        $entityCs = BusinessEntity::where('letter_code', 'CS')->firstOrFail();
+        $financeTpl = ChecklistTemplate::with('sections.items')->where('slug', 'audit-finance')->firstOrFail();
+
+        $responses = $financeTpl->sections->map(fn ($sec) => [
+            'id'    => $sec->id,
+            'title' => $sec->title,
+            'items' => $sec->items->map(fn ($item) => [
+                'id'     => $item->id,
+                'label'  => $item->label,
+                'answer' => AuditChecklist::ANSWER_VERIFIED,
+                'note'   => '',
+            ])->all(),
+        ])->all();
+
+        // User 1 submits initial checklist
+        $this->actingAs($userOne)
+            ->post(route('audit-checklists.store'), [
+                'checklist_template_id' => $financeTpl->id,
+                'target_type'           => AuditChecklist::TARGET_BUSINESS_ENTITY,
+                'business_entity_id'    => $entityCs->id,
+                'business_entity'       => $entityCs->legal_name,
+                'check_date'            => '2026-12-05',
+                'auditor_name'          => $userOne->name,
+                'status'                => AuditChecklist::STATUS_COMPLETED,
+                'responses'             => $responses,
+            ])
+            ->assertRedirect();
+
+        $checklist = AuditChecklist::firstOrFail();
+        $this->assertSame(1, $checklist->histories()->count());
+        $this->assertSame('CREATED', $checklist->histories()->first()->action);
+
+        // User 2 checks duplicate detection endpoint -> finds User 1's checklist
+        $this->actingAs($userTwo)
+            ->getJson(route('audit-checklists.check-duplicate', [
+                'template_id'        => $financeTpl->id,
+                'target_type'        => AuditChecklist::TARGET_BUSINESS_ENTITY,
+                'business_entity_id' => $entityCs->id,
+                'check_date'         => '2026-12-10',
+            ]))
+            ->assertOk()
+            ->assertJsonPath('duplicate.id', $checklist->id)
+            ->assertJsonPath('duplicate.checklist_number', $checklist->checklist_number);
+
+        // Attempting a second store() for the same unit & month is rejected cleanly (no double record)
+        $this->actingAs($userTwo)
+            ->post(route('audit-checklists.store'), [
+                'checklist_template_id' => $financeTpl->id,
+                'target_type'           => AuditChecklist::TARGET_BUSINESS_ENTITY,
+                'business_entity_id'    => $entityCs->id,
+                'business_entity'       => $entityCs->legal_name,
+                'check_date'            => '2026-12-10',
+                'auditor_name'          => $userTwo->name,
+                'status'                => AuditChecklist::STATUS_COMPLETED,
+                'responses'             => $responses,
+            ])
+            ->assertSessionHasErrors('duplicate');
+
+        $this->assertSame(1, AuditChecklist::count());
+
+        // User 2 edits the shared checklist: flips first item to NOT_VERIFIED and appends a manual item
+        $updatedResponses = $responses;
+        $updatedResponses[0]['items'][0]['answer'] = AuditChecklist::ANSWER_NOT_VERIFIED;
+        $updatedResponses[0]['items'][0]['note'] = 'Temuan dikonfirmasi bersama';
+        $updatedResponses[0]['items'][] = [
+            'id'        => null,
+            'label'     => 'Pengecekan manual dokumen rekonsiliasi tambahan',
+            'answer'    => AuditChecklist::ANSWER_VERIFIED,
+            'note'      => '',
+            'is_manual' => true,
+        ];
+
+        $this->actingAs($userTwo)
+            ->put(route('audit-checklists.update', $checklist->id), [
+                'checklist_template_id' => $financeTpl->id,
+                'target_type'           => AuditChecklist::TARGET_BUSINESS_ENTITY,
+                'business_entity_id'    => $entityCs->id,
+                'business_entity'       => $entityCs->legal_name,
+                'check_date'            => '2026-12-05',
+                'auditor_name'          => $userOne->name,
+                'status'                => AuditChecklist::STATUS_COMPLETED,
+                'responses'             => $updatedResponses,
+            ])
+            ->assertRedirect();
+
+        // Both users see identical shared result & full 2-entry history
+        $this->actingAs($userOne)
+            ->get(route('audit-checklists.show', $checklist->id))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('AuditChecklists/Show')
+                ->has('checklist.histories', 2)
+                ->where('checklist.histories.0.user_name', 'Auditor Kedua')
+                ->where('checklist.histories.0.action', 'UPDATED')
+                ->where('checklist.histories.1.action', 'CREATED')
+            );
+    }
 }

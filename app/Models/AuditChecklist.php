@@ -5,6 +5,7 @@ namespace App\Models;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class AuditChecklist extends Model
@@ -82,6 +83,63 @@ class AuditChecklist extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function histories(): HasMany
+    {
+        return $this->hasMany(AuditChecklistHistory::class, 'audit_checklist_id')->orderByDesc('id');
+    }
+
+    /**
+     * Find an existing non-deleted checklist for the same template, unit/entity, and calendar month.
+     */
+    public static function findExistingForPeriod(
+        ?int $templateId,
+        string $targetType,
+        ?int $storeId,
+        ?int $businessEntityId,
+        ?string $businessEntityName,
+        Carbon $date,
+        ?int $ignoreId = null
+    ): ?self {
+        if (!$templateId) {
+            return null;
+        }
+
+        $query = static::query()
+            ->where('checklist_template_id', $templateId)
+            ->where('target_type', $targetType)
+            ->whereBetween('check_date', [
+                $date->copy()->startOfMonth()->toDateString(),
+                $date->copy()->endOfMonth()->toDateString(),
+            ]);
+
+        if ($ignoreId) {
+            $query->where('id', '!=', $ignoreId);
+        }
+
+        if ($targetType === self::TARGET_STORE) {
+            if (!$storeId) {
+                return null;
+            }
+            $query->where('store_id', $storeId);
+        } else {
+            $normalized = mb_strtolower(trim((string) $businessEntityName));
+            if (!$businessEntityId && $normalized === '') {
+                return null;
+            }
+            $query->where(function ($q) use ($businessEntityId, $normalized) {
+                if ($businessEntityId) {
+                    $q->where('business_entity_id', $businessEntityId);
+                }
+                if ($normalized !== '') {
+                    $method = $businessEntityId ? 'orWhereRaw' : 'whereRaw';
+                    $q->{$method}('LOWER(TRIM(business_entity)) = ?', [$normalized]);
+                }
+            });
+        }
+
+        return $query->orderByDesc('id')->first();
     }
 
     public function statusLabel(): string

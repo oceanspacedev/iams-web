@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Audit;
 use App\Models\AuditChecklist;
+use App\Models\AuditChecklistHistory;
 use App\Models\BusinessEntity;
 use App\Models\ChecklistTemplate;
 use App\Models\Store;
@@ -11,10 +12,12 @@ use App\Models\User;
 use App\Services\AuditChecklistExcelExportService;
 use App\Services\AuditChecklistPdfExportService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -517,15 +520,89 @@ class AuditChecklistController extends Controller
         ]);
     }
 
+    public function checkDuplicate(Request $request): JsonResponse
+    {
+        $templateId = (int) $request->query('template_id', 0);
+        $targetType = trim((string) $request->query('target_type', AuditChecklist::TARGET_STORE));
+        $storeId = $request->filled('store_id') ? (int) $request->query('store_id') : null;
+        $entityId = $request->filled('business_entity_id') ? (int) $request->query('business_entity_id') : null;
+        $entityName = trim((string) $request->query('business_entity', ''));
+        $checkDate = trim((string) $request->query('check_date', ''));
+        $ignoreId = $request->filled('ignore_id') ? (int) $request->query('ignore_id') : null;
+
+        if (!$templateId || $checkDate === '' || !in_array($targetType, [AuditChecklist::TARGET_STORE, AuditChecklist::TARGET_BUSINESS_ENTITY], true)) {
+            return response()->json(['duplicate' => null]);
+        }
+
+        if ($targetType === AuditChecklist::TARGET_BUSINESS_ENTITY && !$entityId && $entityName !== '') {
+            $resolved = BusinessEntity::resolveForStore($entityName)->first();
+            if ($resolved) {
+                $entityId = $resolved->id;
+                $entityName = $resolved->letterheadName();
+            }
+        }
+
+        $dup = AuditChecklist::findExistingForPeriod(
+            $templateId,
+            $targetType,
+            $storeId,
+            $entityId,
+            $entityName,
+            Carbon::parse($checkDate),
+            $ignoreId
+        );
+
+        if (!$dup) {
+            return response()->json(['duplicate' => null]);
+        }
+
+        return response()->json([
+            'duplicate' => [
+                'id'                 => $dup->id,
+                'checklist_number'   => $dup->checklist_number,
+                'status_label'       => $dup->statusLabel(),
+                'auditor_name'       => $dup->auditor_name,
+                'check_date_display' => $dup->check_date?->format('d/m/Y'),
+            ],
+        ]);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $payload = $this->validateAndPrepare($request);
         $date = Carbon::parse($payload['check_date']);
 
+        $existing = AuditChecklist::findExistingForPeriod(
+            $payload['checklist_template_id'],
+            $payload['target_type'],
+            $payload['store_id'],
+            $payload['business_entity_id'],
+            $payload['business_entity'],
+            $date
+        );
+
+        if ($existing) {
+            throw ValidationException::withMessages([
+                'duplicate' => "Ceklis untuk unit/badan usaha dan periode ini sudah ada ({$existing->checklist_number} — {$existing->auditor_name}, {$existing->check_date?->format('d/m/Y')}). Buka & Edit data tersebut agar tidak double.",
+            ]);
+        }
+
         $checklist = AuditChecklist::create([
             ...$payload,
             'checklist_number' => AuditChecklist::nextNumberForDate($date),
             'created_by'       => $request->user()?->id,
+        ]);
+
+        $manualCount = $this->countManualItems($payload['responses']);
+        $manualNote = $manualCount > 0 ? ", +{$manualCount} item manual" : '';
+
+        AuditChecklistHistory::create([
+            'audit_checklist_id' => $checklist->id,
+            'user_id'            => $request->user()?->id,
+            'user_name'          => $request->user()?->name ?? $checklist->auditor_name,
+            'action'             => AuditChecklistHistory::ACTION_CREATED,
+            'summary'            => "Membuat ceklis ({$checklist->statusLabel()}, {$checklist->answered_items}/{$checklist->total_items} terisi{$manualNote})",
+            'changes'            => null,
         ]);
 
         $msg = $checklist->status === AuditChecklist::STATUS_DRAFT
@@ -539,7 +616,7 @@ class AuditChecklistController extends Controller
 
     public function show(AuditChecklist $auditChecklist): Response
     {
-        $auditChecklist->load(['audit:id,audit_number', 'creator:id,name']);
+        $auditChecklist->load(['audit:id,audit_number', 'creator:id,name', 'histories']);
 
         $sections = is_array($auditChecklist->responses) ? $auditChecklist->responses : [];
         $failedItems = [];
@@ -566,6 +643,14 @@ class AuditChecklistController extends Controller
                 'general_notes' => $auditChecklist->general_notes,
                 'responses'     => $sections,
                 'failed_items'  => $failedItems,
+                'histories'     => $auditChecklist->histories->map(fn (AuditChecklistHistory $h) => [
+                    'id'         => $h->id,
+                    'user_name'  => $h->user_name,
+                    'action'     => $h->action,
+                    'summary'    => $h->summary,
+                    'changes'    => is_array($h->changes) ? $h->changes : [],
+                    'created_at' => $h->created_at?->format('d/m/Y H:i'),
+                ])->values(),
             ],
         ]);
     }
@@ -599,8 +684,30 @@ class AuditChecklistController extends Controller
 
     public function update(Request $request, AuditChecklist $auditChecklist): RedirectResponse
     {
+        $before = [
+            'status'        => $auditChecklist->status,
+            'check_date'    => $auditChecklist->check_date?->format('Y-m-d'),
+            'auditor_name'  => $auditChecklist->auditor_name,
+            'auditee_pic'   => $auditChecklist->auditee_pic,
+            'audit_mode'    => $auditChecklist->audit_mode,
+            'general_notes' => $auditChecklist->general_notes,
+            'responses'     => is_array($auditChecklist->responses) ? $auditChecklist->responses : [],
+        ];
+
         $payload = $this->validateAndPrepare($request, $auditChecklist);
         $auditChecklist->update($payload);
+
+        $diff = $this->computeChecklistDiffs($before, $payload);
+        if ($diff['changes'] !== []) {
+            AuditChecklistHistory::create([
+                'audit_checklist_id' => $auditChecklist->id,
+                'user_id'            => $request->user()?->id,
+                'user_name'          => $request->user()?->name ?? $auditChecklist->auditor_name,
+                'action'             => AuditChecklistHistory::ACTION_UPDATED,
+                'summary'            => $diff['summary'],
+                'changes'            => array_slice($diff['changes'], 0, 50),
+            ]);
+        }
 
         $msg = $auditChecklist->status === AuditChecklist::STATUS_DRAFT
             ? "Draft Form Ceklis ({$auditChecklist->checklist_number}) berhasil diperbarui."
@@ -887,6 +994,7 @@ class AuditChecklistController extends Controller
             'responses.*.items.*.label'     => ['required', 'string', 'max:500'],
             'responses.*.items.*.answer'    => ['nullable', 'in:VERIFIED,NOT_VERIFIED,NA'],
             'responses.*.items.*.note'      => ['nullable', 'string', 'max:500'],
+            'responses.*.items.*.is_manual' => ['nullable', 'boolean'],
         ], [
             'store_id.required_if'        => 'Pilih Unit / Toko / Gudang / Cabang terlebih dahulu.',
             'business_entity.required_if' => 'Pilih atau ketik nama Badan Usaha terlebih dahulu.',
@@ -947,10 +1055,11 @@ class AuditChecklistController extends Controller
                     $ans = null;
                 }
                 $cleanItems[] = [
-                    'id'     => isset($item['id']) ? (int) $item['id'] : null,
-                    'label'  => trim((string) $item['label']),
-                    'answer' => $ans,
-                    'note'   => trim((string) ($item['note'] ?? '')),
+                    'id'        => isset($item['id']) ? (int) $item['id'] : null,
+                    'label'     => trim((string) $item['label']),
+                    'answer'    => $ans,
+                    'note'      => trim((string) ($item['note'] ?? '')),
+                    'is_manual' => !empty($item['is_manual']),
                 ];
             }
             $cleanSections[] = [
@@ -1015,6 +1124,138 @@ class AuditChecklistController extends Controller
             'na_count'           => (int) $c->na_count,
             'compliance_score'   => (float) $c->compliance_score,
             'creator_name'       => $c->creator?->name,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $sections
+     */
+    private function countManualItems(array $sections): int
+    {
+        $count = 0;
+        foreach ($sections as $sec) {
+            foreach (($sec['items'] ?? []) as $it) {
+                if (!empty($it['is_manual'])) {
+                    $count++;
+                }
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Compute human-readable change summary & item-level diff between updates.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     * @return array{summary: string, changes: array<int, array{label: string, from: string, to: string}>}
+     */
+    private function computeChecklistDiffs(array $before, array $after): array
+    {
+        $changes = [];
+        $itemChangedCount = 0;
+        $manualAddedCount = 0;
+
+        if (($before['status'] ?? '') !== ($after['status'] ?? '')) {
+            $changes[] = [
+                'label' => 'Status Ceklis',
+                'from'  => ($before['status'] ?? '') === AuditChecklist::STATUS_DRAFT ? 'Draft' : 'Selesai',
+                'to'    => ($after['status'] ?? '') === AuditChecklist::STATUS_DRAFT ? 'Draft' : 'Selesai',
+            ];
+        }
+        if (($before['check_date'] ?? '') !== ($after['check_date'] ?? '')) {
+            $changes[] = [
+                'label' => 'Tanggal Pemeriksaan',
+                'from'  => (string) ($before['check_date'] ?? '-'),
+                'to'    => (string) ($after['check_date'] ?? '-'),
+            ];
+        }
+        if (trim((string) ($before['auditor_name'] ?? '')) !== trim((string) ($after['auditor_name'] ?? ''))) {
+            $changes[] = [
+                'label' => 'Auditor',
+                'from'  => (string) ($before['auditor_name'] ?? '-'),
+                'to'    => (string) ($after['auditor_name'] ?? '-'),
+            ];
+        }
+        if (trim((string) ($before['general_notes'] ?? '')) !== trim((string) ($after['general_notes'] ?? ''))) {
+            $changes[] = [
+                'label' => 'Catatan Umum',
+                'from'  => mb_substr(trim((string) ($before['general_notes'] ?? '')) ?: '-', 0, 80),
+                'to'    => mb_substr(trim((string) ($after['general_notes'] ?? '')) ?: '-', 0, 80),
+            ];
+        }
+
+        // Index old items by id or normalized section||label
+        $oldById = [];
+        $oldByKey = [];
+        foreach (($before['responses'] ?? []) as $sec) {
+            $secKey = mb_strtolower(trim((string) ($sec['title'] ?? '')));
+            foreach (($sec['items'] ?? []) as $it) {
+                if (!empty($it['id'])) {
+                    $oldById[(int) $it['id']] = $it;
+                }
+                $key = $secKey . '||' . mb_strtolower(trim((string) ($it['label'] ?? '')));
+                $oldByKey[$key] = $it;
+            }
+        }
+
+        foreach (($after['responses'] ?? []) as $sec) {
+            $secKey = mb_strtolower(trim((string) ($sec['title'] ?? '')));
+            foreach (($sec['items'] ?? []) as $it) {
+                $label = trim((string) ($it['label'] ?? ''));
+                $key = $secKey . '||' . mb_strtolower($label);
+                $prev = !empty($it['id']) && isset($oldById[(int) $it['id']])
+                    ? $oldById[(int) $it['id']]
+                    : ($oldByKey[$key] ?? null);
+
+                if ($prev === null) {
+                    $manualAddedCount++;
+                    $changes[] = [
+                        'label' => 'Item Manual Ditambah: ' . $label,
+                        'from'  => '-',
+                        'to'    => AuditChecklist::answerLabel($it['answer'] ?? null),
+                    ];
+                    continue;
+                }
+
+                $prevAns = $prev['answer'] ?? null;
+                $newAns = $it['answer'] ?? null;
+                $prevNote = trim((string) ($prev['note'] ?? ''));
+                $newNote = trim((string) ($it['note'] ?? ''));
+
+                if ($prevAns !== $newAns) {
+                    $itemChangedCount++;
+                    $changes[] = [
+                        'label' => $label,
+                        'from'  => AuditChecklist::answerLabel($prevAns),
+                        'to'    => AuditChecklist::answerLabel($newAns),
+                    ];
+                } elseif ($prevNote !== $newNote) {
+                    $itemChangedCount++;
+                    $changes[] = [
+                        'label' => 'Catatan: ' . $label,
+                        'from'  => $prevNote !== '' ? $prevNote : '-',
+                        'to'    => $newNote !== '' ? $newNote : '-',
+                    ];
+                }
+            }
+        }
+
+        $parts = [];
+        if ($itemChangedCount > 0) {
+            $parts[] = "{$itemChangedCount} item diubah";
+        }
+        if ($manualAddedCount > 0) {
+            $parts[] = "{$manualAddedCount} item manual ditambah";
+        }
+        if ($parts === [] && $changes !== []) {
+            $parts[] = count($changes) . ' informasi diperbarui';
+        }
+
+        return [
+            'summary' => $parts !== [] ? 'Memperbarui ceklis (' . implode(', ', $parts) . ')' : 'Memperbarui ceklis',
+            'changes' => $changes,
         ];
     }
 }

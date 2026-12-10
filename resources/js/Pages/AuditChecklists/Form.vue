@@ -1,6 +1,6 @@
 <script setup>
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
@@ -63,6 +63,7 @@ const cloneSections = (sections) =>
             label: item.label || '',
             answer: item.answer ?? null,
             note: item.note ?? '',
+            is_manual: Boolean(item.is_manual),
         })),
     }));
 
@@ -343,10 +344,94 @@ const markSectionAllVerified = (sec) => {
     }
 };
 
+const addManualItem = (sec, sIdx) => {
+    if (!sec.items) sec.items = [];
+    sec.items.push({
+        id: null,
+        label: '',
+        answer: null,
+        note: '',
+        is_manual: true,
+    });
+    const next = new Set(openSections.value);
+    next.add(sIdx);
+    openSections.value = next;
+};
+
+const removeManualItem = (sec, iIdx) => {
+    if (!sec.items || sec.items.length <= 1) return;
+    sec.items.splice(iIdx, 1);
+};
+
+// Live anti-double detection when creating a new checklist
+const duplicateMatch = ref(null);
+let dupTimer = null;
+
+const runDuplicateCheck = async () => {
+    if (isEdit.value || !form.checklist_template_id || !form.check_date) {
+        duplicateMatch.value = null;
+        return;
+    }
+    const targetReady =
+        (form.target_type === 'store' && Boolean(form.store_id)) ||
+        (form.target_type === 'business_entity' && (Boolean(form.business_entity_id) || Boolean(form.business_entity?.trim())));
+
+    if (!targetReady) {
+        duplicateMatch.value = null;
+        return;
+    }
+
+    try {
+        const params = new URLSearchParams({
+            template_id: String(form.checklist_template_id),
+            target_type: form.target_type,
+            check_date: form.check_date,
+        });
+        if (form.store_id) params.set('store_id', String(form.store_id));
+        if (form.business_entity_id) params.set('business_entity_id', String(form.business_entity_id));
+        if (form.business_entity) params.set('business_entity', String(form.business_entity));
+
+        const res = await fetch(`${route('audit-checklists.check-duplicate')}?${params.toString()}`, {
+            headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+            const json = await res.json();
+            duplicateMatch.value = json.duplicate || null;
+        }
+    } catch {
+        // Non-blocking fallback: backend store() still guards against duplicates
+    }
+};
+
+watch(
+    () => [form.checklist_template_id, form.target_type, form.store_id, form.business_entity_id, form.business_entity, form.check_date],
+    () => {
+        if (isEdit.value) return;
+        clearTimeout(dupTimer);
+        dupTimer = setTimeout(runDuplicateCheck, 220);
+    }
+);
+
+onMounted(() => {
+    if (!isEdit.value) {
+        runDuplicateCheck();
+    }
+});
+
 const errorMessages = computed(() => Object.values(form.errors || {}).filter(Boolean));
 
 const submitWithStatus = (targetStatus) => {
     form.status = targetStatus;
+    form.transform((data) => ({
+        ...data,
+        responses: (data.responses || [])
+            .map((sec) => ({
+                ...sec,
+                items: (sec.items || []).filter((it) => !it.is_manual || String(it.label || '').trim() !== ''),
+            }))
+            .filter((sec) => sec.items.length > 0),
+    }));
+
     const options = {
         preserveScroll: true,
         onError: () => {
@@ -605,6 +690,35 @@ const formatPct = (val) =>
                         search-placeholder="Cari nomor audit atau toko..."
                     />
                 </div>
+
+                <!-- Anti-Double Alert when Unit + Period Already Checked -->
+                <div
+                    v-if="!isEdit && duplicateMatch"
+                    class="rounded-lg border border-amber-300 bg-amber-50/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs"
+                >
+                    <div class="space-y-0.5 text-amber-950">
+                        <div class="font-semibold">
+                            Ceklis periode ini sudah dibuat ({{ duplicateMatch.checklist_number }})
+                        </div>
+                        <div class="text-[11px] text-amber-800">
+                            Diisi oleh {{ duplicateMatch.auditor_name }} &bull; {{ duplicateMatch.check_date_display }} &bull; Status: {{ duplicateMatch.status_label }}. Gunakan tombol Edit agar tidak double.
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <Link
+                            :href="route('audit-checklists.show', duplicateMatch.id)"
+                            class="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 font-medium hover:bg-amber-100/60"
+                        >
+                            Lihat Detail
+                        </Link>
+                        <Link
+                            :href="route('audit-checklists.edit', duplicateMatch.id)"
+                            class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700"
+                        >
+                            Lanjutkan / Edit {{ duplicateMatch.checklist_number }}
+                        </Link>
+                    </div>
+                </div>
             </div>
 
             <!-- STEP 2: Sticky Progress & Action Bar -->
@@ -650,7 +764,7 @@ const formatPct = (val) =>
 
                     <button
                         type="button"
-                        :disabled="form.processing || !form.responses.length"
+                        :disabled="form.processing || !form.responses.length || Boolean(duplicateMatch)"
                         @click="submitWithStatus('DRAFT')"
                         class="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
                     >
@@ -659,7 +773,7 @@ const formatPct = (val) =>
 
                     <button
                         type="submit"
-                        :disabled="form.processing || !form.responses.length"
+                        :disabled="form.processing || !form.responses.length || Boolean(duplicateMatch)"
                         class="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
                     >
                         {{ form.processing ? 'Menyimpan...' : 'Simpan Selesai' }}
@@ -711,6 +825,13 @@ const formatPct = (val) =>
                                 {{ sectionStats(sec).notVerified }} tidak sesuai
                             </span>
                             <button
+                                type="button"
+                                @click.stop="addManualItem(sec, sIdx)"
+                                class="px-2 py-0.5 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                            >
+                                + Item Manual
+                            </button>
+                            <button
                                 v-if="openSections.has(sIdx)"
                                 type="button"
                                 @click.stop="markSectionAllVerified(sec)"
@@ -743,7 +864,23 @@ const formatPct = (val) =>
                                     <span class="w-6 text-right text-xs text-gray-400 tabular-nums shrink-0 pt-0.5">
                                         {{ sectionStartNumbers[sIdx] + iIdx }}.
                                     </span>
-                                    <span class="text-xs text-gray-900 leading-relaxed pt-0.5">
+                                    <div v-if="item.is_manual" class="flex-1 flex items-center gap-2">
+                                        <input
+                                            v-model="item.label"
+                                            type="text"
+                                            placeholder="Tulis item pemeriksaan tambahan (manual)..."
+                                            class="flex-1 h-8 text-xs text-gray-900 rounded border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                                        />
+                                        <button
+                                            v-if="sec.items.length > 1"
+                                            type="button"
+                                            @click="removeManualItem(sec, iIdx)"
+                                            class="text-[11px] text-red-600 hover:text-red-800 cursor-pointer shrink-0"
+                                        >
+                                            Hapus
+                                        </button>
+                                    </div>
+                                    <span v-else class="text-xs text-gray-900 leading-relaxed pt-0.5">
                                         {{ item.label }}
                                     </span>
                                 </div>
@@ -801,6 +938,17 @@ const formatPct = (val) =>
                                 />
                             </div>
                         </div>
+
+                        <!-- Inline Add Manual Item Row -->
+                        <div class="px-4 py-2 bg-gray-50/70">
+                            <button
+                                type="button"
+                                @click="addManualItem(sec, sIdx)"
+                                class="text-xs font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
+                            >
+                                + Tambah Item Manual
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -830,7 +978,7 @@ const formatPct = (val) =>
                     <div class="flex items-center gap-2">
                         <button
                             type="button"
-                            :disabled="form.processing || !form.responses.length"
+                            :disabled="form.processing || !form.responses.length || Boolean(duplicateMatch)"
                             @click="submitWithStatus('DRAFT')"
                             class="px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
                         >
@@ -838,7 +986,7 @@ const formatPct = (val) =>
                         </button>
                         <button
                             type="submit"
-                            :disabled="form.processing || !form.responses.length"
+                            :disabled="form.processing || !form.responses.length || Boolean(duplicateMatch)"
                             class="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
                         >
                             {{ form.processing ? 'Menyimpan...' : 'Simpan Selesai' }}
