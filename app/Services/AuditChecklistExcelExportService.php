@@ -40,8 +40,8 @@ class AuditChecklistExcelExportService
     private const ERR_BG = 'FEF2F2';
 
     /**
-     * Export complete 5-sheet workbook aligned with the official Excel template:
-     * 10. ✓ FINANCE | 10. ✓ RETAIL | 10. ✓ DISTRIBUSI | 10. ✓ KOSPIN | 10. ✓ LIFE STYLE
+     * Export complete 3-sheet workbook aligned with the official Excel template:
+     * 10. ✓ FINANCE | 10. ✓ RETAIL | 10. ✓ DISTRIBUSI
      */
     public function exportFullWorkbook(?string $period = null, ?string $businessEntity = null): BinaryFileResponse
     {
@@ -110,41 +110,6 @@ class AuditChecklistExcelExportService
             $distribusiSheet,
             $templates->get('audit-distribusi-gudang'),
             $bySlug->get('audit-distribusi-gudang', collect()),
-            $periodLabel
-        );
-
-        // Sheet 4: 10. ✓ KOSPIN
-        $kospinSheet = $spreadsheet->createSheet();
-        $this->buildKospinDivisionSheet(
-            $kospinSheet,
-            $templates->get('audit-kospin-kspps'),
-            $bySlug->get('audit-kospin-kspps', collect()),
-            $templates->get('audit-kospin-kospin'),
-            $bySlug->get('audit-kospin-kospin', collect()),
-            $periodLabel
-        );
-
-        // Sheet 5: 10. ✓ LIFE STYLE
-        $lifeStyleSlugs = [
-            'audit-lifestyle-fnb',
-            'audit-lifestyle-padel',
-            'audit-lifestyle-playground',
-            'audit-lifestyle-billiard',
-            'audit-lifestyle-back-office',
-        ];
-        $lifeStyleChecklists = collect();
-        $lifeStyleTemplates = collect();
-        foreach ($lifeStyleSlugs as $slug) {
-            if ($t = $templates->get($slug)) {
-                $lifeStyleTemplates->put($slug, $t);
-            }
-            $lifeStyleChecklists = $lifeStyleChecklists->merge($bySlug->get($slug, collect()));
-        }
-        $lifeStyleSheet = $spreadsheet->createSheet();
-        $this->buildLifeStyleDivisionSheet(
-            $lifeStyleSheet,
-            $lifeStyleTemplates,
-            $lifeStyleChecklists->sortBy('check_date')->values(),
             $periodLabel
         );
 

@@ -46,13 +46,14 @@ class AuditChecklistFeatureTest extends TestCase
 
         $this->seed(ChecklistTemplateSeeder::class);
 
-        $this->assertSame(11, $firstCount);
-        $this->assertSame(11, ChecklistTemplate::count());
+        $this->assertSame(4, $firstCount);
+        $this->assertSame(4, ChecklistTemplate::count());
         $this->assertTrue(ChecklistTemplate::where('slug', 'audit-finance')->exists());
         $this->assertTrue(ChecklistTemplate::where('slug', 'audit-retail-toko-hp')->exists());
+        $this->assertTrue(ChecklistTemplate::where('slug', 'audit-retail-auto-ev')->exists());
         $this->assertTrue(ChecklistTemplate::where('slug', 'audit-distribusi-gudang')->exists());
-        $this->assertTrue(ChecklistTemplate::where('slug', 'audit-kospin-kspps')->exists());
-        $this->assertTrue(ChecklistTemplate::where('slug', 'audit-lifestyle-fnb')->exists());
+        $this->assertFalse(ChecklistTemplate::where('slug', 'audit-kospin-kspps')->exists());
+        $this->assertFalse(ChecklistTemplate::where('slug', 'audit-lifestyle-fnb')->exists());
     }
 
     public function test_auditor_can_submit_checklist_for_business_entity_and_export_matrix_excel(): void
@@ -217,7 +218,7 @@ class AuditChecklistFeatureTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('AuditChecklists/Index')
-                ->has('templates', 11)
+                ->has('templates', 4)
                 ->has('businessEntities')
                 ->has('checklists', 1)
             );
@@ -227,19 +228,19 @@ class AuditChecklistFeatureTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('AuditChecklists/Form')
-                ->has('templates', 11)
+                ->has('templates', 4)
                 ->has('businessEntities')
             );
     }
 
-    public function test_auditor_can_export_full_five_sheet_workbook_matching_excel_template(): void
+    public function test_auditor_can_export_full_three_sheet_workbook_matching_excel_template(): void
     {
         $this->seed(ChecklistTemplateSeeder::class);
         $user = $this->actingAuditor();
 
         $financeTpl = ChecklistTemplate::with('sections.items')->where('slug', 'audit-finance')->firstOrFail();
         $retailTpl = ChecklistTemplate::with('sections.items')->where('slug', 'audit-retail-toko-hp')->firstOrFail();
-        $fnbTpl = ChecklistTemplate::with('sections.items')->where('slug', 'audit-lifestyle-fnb')->firstOrFail();
+        $distTpl = ChecklistTemplate::with('sections.items')->where('slug', 'audit-distribusi-gudang')->firstOrFail();
 
         $buildResponses = function (ChecklistTemplate $tpl, ?int $failFirstItemId = null, string $failNote = 'Belum lengkap') {
             $failedUsed = false;
@@ -307,28 +308,28 @@ class AuditChecklistFeatureTest extends TestCase
             'responses'             => $buildResponses($retailTpl, null, 'Selisih harga SRP'),
         ] + AuditChecklist::summarizeResponses($buildResponses($retailTpl, null, 'Selisih harga SRP')));
 
-        $storeFnb = Store::create([
-            'code'            => 'ULON1',
-            'name'            => 'ULON SIGNATURE',
-            'type'            => 'toko',
-            'business_entity' => 'PT. MONDE SELULAR GEMILANG',
+        $storeGudang = Store::create([
+            'code'            => 'GDG-JKT',
+            'name'            => 'JAKARTA Gudang Online',
+            'type'            => 'gudang',
+            'business_entity' => 'PT. DATA SELULAR TEKNOLOGI',
             'is_active'       => true,
         ]);
         AuditChecklist::create([
             'checklist_number'      => 'CHK/2026/012',
-            'checklist_template_id' => $fnbTpl->id,
-            'template_name'         => $fnbTpl->name,
+            'checklist_template_id' => $distTpl->id,
+            'template_name'         => $distTpl->name,
             'target_type'           => AuditChecklist::TARGET_STORE,
-            'store_id'              => $storeFnb->id,
-            'store_code'            => 'ULON1',
-            'store_name'            => 'ULON SIGNATURE',
-            'business_entity'       => 'PT. MONDE SELULAR GEMILANG',
+            'store_id'              => $storeGudang->id,
+            'store_code'            => 'GDG-JKT',
+            'store_name'            => 'JAKARTA Gudang Online',
+            'business_entity'       => 'PT. DATA SELULAR TEKNOLOGI',
             'check_date'            => '2026-10-14',
             'audit_mode'            => 'Operational / Visit',
             'auditor_name'          => $user->name,
             'status'                => AuditChecklist::STATUS_COMPLETED,
-            'responses'             => $buildResponses($fnbTpl, null, 'Lampu signage redup'),
-        ] + AuditChecklist::summarizeResponses($buildResponses($fnbTpl, null, 'Lampu signage redup')));
+            'responses'             => $buildResponses($distTpl, null, 'Body checking belum ditandatangani'),
+        ] + AuditChecklist::summarizeResponses($buildResponses($distTpl, null, 'Body checking belum ditandatangani')));
 
         $resp = $this->actingAs($user)->get(route('audit-checklists.export-matrix-excel', [
             'template_id' => 'all',
@@ -342,8 +343,6 @@ class AuditChecklistFeatureTest extends TestCase
             '10. ✓ FINANCE',
             '10. ✓ RETAIL',
             '10. ✓ DISTRIBUSI',
-            '10. ✓ KOSPIN',
-            '10. ✓ LIFE STYLE',
         ], $ss->getSheetNames());
 
         foreach ($ss->getAllSheets() as $s) {
@@ -370,13 +369,130 @@ class AuditChecklistFeatureTest extends TestCase
         $this->assertContains('REKAP HASIL CEKLIST AUDIT', $retText);
         $this->assertContains('REKAP ITEM TIDAK SESUAI (X) – RETAIL HP', $retText);
 
-        // Verify Life Style has ULON SIGNATURE + SUMMARY TEMUAN
-        $lsSheet = $ss->getSheetByName('10. ✓ LIFE STYLE');
-        $lsText = [];
-        for ($r = 1; $r <= $lsSheet->getHighestRow(); $r++) {
-            $lsText[] = (string) $lsSheet->getCell("A{$r}")->getValue();
+        // Verify Distribusi has A. CEKLIST PEKERJAAN GUDANG + REKAP ITEM TIDAK SESUAI (X)
+        $distSheet = $ss->getSheetByName('10. ✓ DISTRIBUSI');
+        $distText = [];
+        for ($r = 1; $r <= $distSheet->getHighestRow(); $r++) {
+            $distText[] = (string) $distSheet->getCell("A{$r}")->getValue();
         }
-        $this->assertContains('▼ ULON SIGNATURE', $lsText);
-        $this->assertTrue(collect($lsText)->contains(fn ($v) => str_contains($v, 'SUMMARY TEMUAN (ITEM ✗)')));
+        $this->assertContains('A. CEKLIST PEKERJAAN GUDANG', $distText);
+        $this->assertContains('REKAP HASIL CEKLIST AUDIT', $distText);
+        $this->assertContains('REKAP ITEM TIDAK SESUAI (X)', $distText);
+    }
+
+    public function test_auditor_can_view_checklist_monitoring_dashboard_weekly_and_monthly(): void
+    {
+        $this->seed(ChecklistTemplateSeeder::class);
+        $user = $this->actingAuditor();
+
+        $financeTpl = ChecklistTemplate::with('sections.items')->where('slug', 'audit-finance')->firstOrFail();
+        $retailTpl = ChecklistTemplate::with('sections.items')->where('slug', 'audit-retail-toko-hp')->firstOrFail();
+
+        $entityCs = BusinessEntity::where('letter_code', 'CS')->firstOrFail();
+        BusinessEntity::where('letter_code', 'MSI')->firstOrFail();
+
+        $storeDone = Store::create([
+            'code'            => 'THM02',
+            'name'            => 'HPM SINDANG',
+            'type'            => 'toko',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+            'is_active'       => true,
+        ]);
+        Store::create([
+            'code'            => 'GS',
+            'name'            => 'CS SINDANG',
+            'type'            => 'toko',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+            'is_active'       => true,
+        ]);
+        Store::create([
+            'code'            => 'TMSDG',
+            'name'            => 'AUTO EV SINDANG',
+            'type'            => 'toko',
+            'business_entity' => 'PT. MAJU KENDARAAN LISTRIK INDONESIA',
+            'is_active'       => true,
+        ]);
+        Store::create([
+            'code'            => 'GDG-CRB',
+            'name'            => 'CIREBON GCRB',
+            'type'            => 'gudang',
+            'business_entity' => 'PT. DATA SELULAR TEKNOLOGI',
+            'is_active'       => true,
+        ]);
+
+        $buildOk = fn (ChecklistTemplate $tpl) => $tpl->sections->map(fn ($sec) => [
+            'id'    => $sec->id,
+            'title' => $sec->title,
+            'items' => $sec->items->map(fn ($item) => [
+                'id'     => $item->id,
+                'label'  => $item->label,
+                'answer' => AuditChecklist::ANSWER_VERIFIED,
+                'note'   => '',
+            ])->all(),
+        ])->all();
+
+        // Mark Finance CS completed on Week 1 (2026-12-03) and Retail THM02 completed on Week 2 (2026-12-10)
+        AuditChecklist::create([
+            'checklist_number'      => 'CHK/2026/090',
+            'checklist_template_id' => $financeTpl->id,
+            'template_name'         => $financeTpl->name,
+            'target_type'           => AuditChecklist::TARGET_BUSINESS_ENTITY,
+            'business_entity_id'    => $entityCs->id,
+            'store_code'            => 'CS',
+            'store_name'            => $entityCs->legal_name,
+            'business_entity'       => $entityCs->legal_name,
+            'check_date'            => '2026-12-03',
+            'auditor_name'          => $user->name,
+            'status'                => AuditChecklist::STATUS_COMPLETED,
+            'responses'             => $buildOk($financeTpl),
+        ] + AuditChecklist::summarizeResponses($buildOk($financeTpl)));
+
+        AuditChecklist::create([
+            'checklist_number'      => 'CHK/2026/091',
+            'checklist_template_id' => $retailTpl->id,
+            'template_name'         => $retailTpl->name,
+            'target_type'           => AuditChecklist::TARGET_STORE,
+            'store_id'              => $storeDone->id,
+            'store_code'            => 'THM02',
+            'store_name'            => 'HPM SINDANG',
+            'business_entity'       => 'CV. COMPLETE SELULAR',
+            'check_date'            => '2026-12-10',
+            'auditor_name'          => $user->name,
+            'status'                => AuditChecklist::STATUS_COMPLETED,
+            'responses'             => $buildOk($retailTpl),
+        ] + AuditChecklist::summarizeResponses($buildOk($retailTpl)));
+
+        // Monthly view should report 2 completed and pending units for remaining stores/entities/warehouses
+        $this->actingAs($user)
+            ->get(route('audit-checklists.dashboard', ['mode' => 'monthly', 'period' => '2026-12']))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('AuditChecklists/Dashboard')
+                ->where('kpi.completed_units', 2)
+                ->where('kpi.pending_units', fn ($n) => $n >= 3)
+                ->has('divisionCards', 4)
+                ->has('weeklySeries', 5)
+            );
+
+        // Weekly view Week 1 should show only Week 1 checklist (Finance CS -> 1 completed)
+        $this->actingAs($user)
+            ->get(route('audit-checklists.dashboard', ['mode' => 'weekly', 'period' => '2026-12', 'week' => '1']))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('AuditChecklists/Dashboard')
+                ->where('filters.mode', 'weekly')
+                ->where('filters.week', '1')
+                ->where('kpi.completed_units', 1)
+            );
+
+        // Create page pre-selection passes initialStoreId cleanly
+        $this->actingAs($user)
+            ->get(route('audit-checklists.create', ['template_id' => $retailTpl->id, 'store_id' => $storeDone->id]))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('AuditChecklists/Form')
+                ->where('initialTemplateId', $retailTpl->id)
+                ->where('initialStoreId', (string) $storeDone->id)
+            );
     }
 }

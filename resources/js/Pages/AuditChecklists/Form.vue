@@ -14,6 +14,14 @@ const props = defineProps({
         type: Number,
         default: null,
     },
+    initialStoreId: {
+        type: String,
+        default: '',
+    },
+    initialBusinessEntityId: {
+        type: Number,
+        default: null,
+    },
     templates: {
         type: Array,
         default: () => [],
@@ -77,7 +85,15 @@ const isEntityTemplate = (tpl) => {
 
 const initTargetType = isEdit.value
     ? (props.checklist.target_type || 'store')
-    : (isEntityTemplate(initTpl) ? 'business_entity' : 'store');
+    : (props.initialBusinessEntityId ? 'business_entity' : (props.initialStoreId ? 'store' : (isEntityTemplate(initTpl) ? 'business_entity' : 'store')));
+
+const preselectedStore = !isEdit.value && props.initialStoreId
+    ? props.stores.find((s) => String(s.id) === String(props.initialStoreId)) || null
+    : null;
+
+const preselectedEntity = !isEdit.value && props.initialBusinessEntityId
+    ? props.businessEntities.find((e) => Number(e.id) === Number(props.initialBusinessEntityId)) || null
+    : null;
 
 const form = useForm({
     checklist_template_id: isEdit.value
@@ -87,9 +103,15 @@ const form = useForm({
         ? (props.checklist.template_name || '')
         : (initTpl?.name || ''),
     target_type: initTargetType,
-    store_id: isEdit.value ? (props.checklist.store_id ? String(props.checklist.store_id) : '') : '',
-    business_entity: isEdit.value ? (props.checklist.business_entity || '') : '',
-    business_entity_id: isEdit.value ? (props.checklist.business_entity_id ?? null) : null,
+    store_id: isEdit.value
+        ? (props.checklist.store_id ? String(props.checklist.store_id) : '')
+        : (preselectedStore ? String(preselectedStore.id) : ''),
+    business_entity: isEdit.value
+        ? (props.checklist.business_entity || '')
+        : (preselectedEntity ? preselectedEntity.legal_name : (preselectedStore?.business_entity || '')),
+    business_entity_id: isEdit.value
+        ? (props.checklist.business_entity_id ?? null)
+        : (preselectedEntity ? preselectedEntity.id : null),
     audit_id: isEdit.value ? (props.checklist.audit_id ? String(props.checklist.audit_id) : '') : '',
     check_date: isEdit.value ? (props.checklist.check_date || props.today) : props.today,
     audit_mode: isEdit.value ? (props.checklist.audit_mode || '') : '',

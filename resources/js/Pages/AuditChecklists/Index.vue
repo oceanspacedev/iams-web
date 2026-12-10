@@ -192,6 +192,19 @@ const handleConfirm = () => {
                 </div>
             </div>
 
+            <!-- Sub-navigation Tabs inside Form Ceklis Audit -->
+            <div class="border-b border-gray-200 flex items-center gap-6 text-xs">
+                <span class="py-2.5 border-b-2 border-blue-600 font-semibold text-gray-900 -mb-px">
+                    Daftar Ceklis
+                </span>
+                <Link
+                    :href="route('audit-checklists.dashboard')"
+                    class="py-2.5 border-b-2 border-transparent font-medium text-gray-500 hover:text-gray-900 -mb-px transition-colors"
+                >
+                    Monitoring &amp; Laporan
+                </Link>
+            </div>
+
             <!-- When no templates exist yet, guide the user clearly -->
             <div
                 v-if="!templates.length && !checklists.length"
@@ -619,7 +632,7 @@ const handleConfirm = () => {
                             class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         >
                             <option value="all">
-                                Semua Divisi — Workbook 5 Sheet (Finance, Retail, Distribusi, Kospin, Life Style)
+                                Semua Divisi — Workbook 3 Sheet (Finance, Retail, Distribusi)
                             </option>
                             <option v-for="tpl in templates" :key="tpl.id" :value="String(tpl.id)">
                                 {{ tpl.name }}

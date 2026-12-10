@@ -151,11 +151,368 @@ class AuditChecklistController extends Controller
         ]);
     }
 
+    public function dashboard(Request $request): Response
+    {
+        $dbPeriods = AuditChecklist::query()
+            ->whereNotNull('check_date')
+            ->distinct()
+            ->pluck('check_date')
+            ->map(fn ($d) => Carbon::parse($d)->format('Y-m'))
+            ->filter();
+
+        $recentPeriods = collect(range(0, 5))
+            ->map(fn (int $i) => Carbon::now()->startOfMonth()->subMonths($i)->format('Y-m'));
+
+        $allPeriods = $dbPeriods->merge($recentPeriods)->unique()->sortDesc()->values();
+        $defaultPeriod = $dbPeriods->sortDesc()->first() ?: Carbon::now()->format('Y-m');
+
+        $mode = in_array($request->input('mode'), ['monthly', 'weekly'], true)
+            ? (string) $request->input('mode')
+            : 'monthly';
+
+        $period = trim((string) $request->input('period', $defaultPeriod));
+        if (!preg_match('/^\d{4}-\d{2}$/', $period)) {
+            $period = $defaultPeriod;
+        }
+
+        $week = trim((string) $request->input('week', ''));
+        if (!in_array($week, ['', '1', '2', '3', '4', '5'], true)) {
+            $week = '';
+        }
+
+        $division = trim((string) $request->input('division', 'all'));
+        if (!in_array($division, ['all', 'finance', 'retail_hp', 'retail_ev', 'distribusi'], true)) {
+            $division = 'all';
+        }
+
+        $statusFilter = trim((string) $request->input('status', 'all'));
+        if (!in_array($statusFilter, ['all', 'pending', 'completed', 'draft'], true)) {
+            $statusFilter = 'all';
+        }
+
+        $search = trim((string) $request->input('search', ''));
+
+        [$year, $month] = array_map('intval', explode('-', $period));
+        $monthStart = Carbon::create($year, $month, 1)->startOfMonth();
+        $monthEnd = $monthStart->copy()->endOfMonth();
+
+        $templatesBySlug = ChecklistTemplate::active()
+            ->whereIn('slug', ['audit-finance', 'audit-retail-toko-hp', 'audit-retail-auto-ev', 'audit-distribusi-gudang'])
+            ->get()
+            ->keyBy('slug');
+
+        // Load all checklists within the selected month for weekly breakdown + filtering
+        $monthChecklists = AuditChecklist::with('template:id,slug,name')
+            ->whereBetween('check_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->orderByDesc('check_date')
+            ->orderByDesc('id')
+            ->get();
+
+        // Filter checklists by week if weekly mode + specific week chosen
+        $weekRanges = $this->monthWeekRanges($monthStart);
+        $activeChecklists = $monthChecklists;
+        if ($mode === 'weekly' && $week !== '' && isset($weekRanges[(int) $week])) {
+            $wr = $weekRanges[(int) $week];
+            $activeChecklists = $monthChecklists->filter(function (AuditChecklist $c) use ($wr) {
+                $day = (int) $c->check_date->day;
+                return $day >= $wr['start_day'] && $day <= $wr['end_day'];
+            })->values();
+        }
+
+        // Build target units per division
+        $entities = BusinessEntity::active()
+            ->whereNotIn('letter_code', ['AEV', 'ONL', 'LN', 'AF'])
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (BusinessEntity $e) => !in_array(strtoupper(trim($e->name)), ['AUTOEV', 'ONLINE', 'LAINNYA', 'AUDIT FINANCE'], true))
+            ->values();
+
+        $allActiveStores = Store::active()
+            ->where('code', 'not like', 'EX-%')
+            ->orderBy('name')
+            ->get();
+
+        $isAutoEvStore = function (Store $s): bool {
+            $code = strtoupper(trim((string) $s->code));
+            $name = strtoupper(trim((string) $s->name));
+            $be = strtoupper(trim((string) $s->business_entity));
+            return str_starts_with($code, 'TM') && $code !== 'TMEGU'
+                || str_contains($name, 'AUTO EV')
+                || str_contains($be, 'AUTOEV')
+                || str_contains($be, 'AUTO EV')
+                || str_contains($be, 'KENDARAAN LISTRIK');
+        };
+
+        $retailEvStores = $allActiveStores
+            ->filter(fn (Store $s) => $s->type === 'toko' && $isAutoEvStore($s))
+            ->values();
+
+        $retailHpStores = $allActiveStores
+            ->filter(function (Store $s) use ($isAutoEvStore) {
+                $code = strtoupper(trim((string) $s->code));
+                return $s->type === 'toko'
+                    && !$isAutoEvStore($s)
+                    && !str_starts_with($code, 'KSP')
+                    && !str_starts_with($code, 'LS-');
+            })
+            ->values();
+
+        $distribusiStores = $allActiveStores
+            ->filter(fn (Store $s) => $s->type === 'gudang')
+            ->values();
+
+        $divisionMeta = [
+            'finance' => [
+                'key'         => 'finance',
+                'label'       => 'Audit Finance',
+                'short'       => 'Finance',
+                'slug'        => 'audit-finance',
+                'template_id' => $templatesBySlug->get('audit-finance')?->id,
+                'target_type' => AuditChecklist::TARGET_BUSINESS_ENTITY,
+            ],
+            'retail_hp' => [
+                'key'         => 'retail_hp',
+                'label'       => 'Retail — Toko HP',
+                'short'       => 'Retail HP',
+                'slug'        => 'audit-retail-toko-hp',
+                'template_id' => $templatesBySlug->get('audit-retail-toko-hp')?->id,
+                'target_type' => AuditChecklist::TARGET_STORE,
+            ],
+            'retail_ev' => [
+                'key'         => 'retail_ev',
+                'label'       => 'Retail — Auto EV',
+                'short'       => 'Auto EV',
+                'slug'        => 'audit-retail-auto-ev',
+                'template_id' => $templatesBySlug->get('audit-retail-auto-ev')?->id,
+                'target_type' => AuditChecklist::TARGET_STORE,
+            ],
+            'distribusi' => [
+                'key'         => 'distribusi',
+                'label'       => 'Audit Distribusi',
+                'short'       => 'Distribusi',
+                'slug'        => 'audit-distribusi-gudang',
+                'template_id' => $templatesBySlug->get('audit-distribusi-gudang')?->id,
+                'target_type' => AuditChecklist::TARGET_STORE,
+            ],
+        ];
+
+        $matchFinance = function (BusinessEntity $be, AuditChecklist $chk): bool {
+            if ($chk->business_entity_id && (int) $chk->business_entity_id === (int) $be->id) {
+                return true;
+            }
+            $code = strtoupper(trim((string) $be->letterCode()));
+            if ($code !== '' && strtoupper(trim((string) $chk->store_code)) === $code) {
+                return true;
+            }
+            $legal = mb_strtolower(trim((string) $be->letterheadName()));
+            $chkBe = mb_strtolower(trim((string) $chk->business_entity));
+            return $legal !== '' && ($chkBe === $legal || mb_strtolower(trim((string) $chk->store_name)) === $legal);
+        };
+
+        $matchStore = function (Store $st, AuditChecklist $chk): bool {
+            if ($chk->store_id && (int) $chk->store_id === (int) $st->id) {
+                return true;
+            }
+            $code = strtoupper(trim((string) $st->code));
+            return $code !== '' && strtoupper(trim((string) $chk->store_code)) === $code;
+        };
+
+        $units = collect();
+
+        foreach ($divisionMeta as $divKey => $meta) {
+            $divChecklists = $activeChecklists->filter(fn (AuditChecklist $c) => $c->template?->slug === $meta['slug']);
+
+            if ($divKey === 'finance') {
+                foreach ($entities as $be) {
+                    $matched = $divChecklists->filter(fn (AuditChecklist $c) => $matchFinance($be, $c))->values();
+                    $units->push($this->buildMonitorUnitRow(
+                        $meta,
+                        'be-' . $be->id,
+                        $be->letterCode(),
+                        $be->letterheadName(),
+                        'Badan Usaha',
+                        null,
+                        $be->id,
+                        $matched
+                    ));
+                }
+            } else {
+                $targetStores = match ($divKey) {
+                    'retail_hp'  => $retailHpStores,
+                    'retail_ev'  => $retailEvStores,
+                    'distribusi' => $distribusiStores,
+                };
+                foreach ($targetStores as $st) {
+                    $matched = $divChecklists->filter(fn (AuditChecklist $c) => $matchStore($st, $c))->values();
+                    $units->push($this->buildMonitorUnitRow(
+                        $meta,
+                        'st-' . $st->id,
+                        $st->code,
+                        $st->name,
+                        $st->business_entity ?: '-',
+                        $st->id,
+                        null,
+                        $matched
+                    ));
+                }
+            }
+        }
+
+        // Division Cards Summary (unaffected by division pill so all 4 cards remain clickable!)
+        $divisionCards = collect($divisionMeta)->map(function (array $meta) use ($units) {
+            $divUnits = $units->where('division', $meta['key']);
+            $target = $divUnits->count();
+            $completedUnits = $divUnits->where('status', 'COMPLETED');
+            $draftUnits = $divUnits->where('status', 'DRAFT');
+            $pendingUnits = $divUnits->where('status', 'PENDING');
+            $avgComp = $completedUnits->count() > 0
+                ? round((float) $completedUnits->avg('compliance_score'), 1)
+                : 0.0;
+
+            return [
+                'key'             => $meta['key'],
+                'label'           => $meta['label'],
+                'short'           => $meta['short'],
+                'template_id'     => $meta['template_id'],
+                'target_count'    => $target,
+                'completed_count' => $completedUnits->count(),
+                'draft_count'     => $draftUnits->count(),
+                'pending_count'   => $pendingUnits->count(),
+                'coverage_pct'    => $target > 0 ? round(($completedUnits->count() / $target) * 100, 1) : 0.0,
+                'avg_compliance'  => $avgComp,
+            ];
+        })->values();
+
+        // Filter units by division
+        $divisionUnits = $division === 'all'
+            ? $units
+            : $units->where('division', $division)->values();
+
+        // KPI Summary for active division
+        $completedDiv = $divisionUnits->where('status', 'COMPLETED');
+        $draftDiv = $divisionUnits->where('status', 'DRAFT');
+        $pendingDiv = $divisionUnits->where('status', 'PENDING');
+        $targetTotal = $divisionUnits->count();
+        $kpi = [
+            'target_units'    => $targetTotal,
+            'completed_units' => $completedDiv->count(),
+            'pending_units'   => $pendingDiv->count(),
+            'draft_units'     => $draftDiv->count(),
+            'coverage_pct'    => $targetTotal > 0 ? round(($completedDiv->count() / $targetTotal) * 100, 1) : 0.0,
+            'avg_compliance'  => $completedDiv->count() > 0 ? round((float) $completedDiv->avg('compliance_score'), 1) : 0.0,
+            'total_failed'    => (int) $divisionUnits->sum('not_verified_count'),
+        ];
+
+        // Status & Search filter for unit list
+        $filteredUnits = $divisionUnits;
+        if ($statusFilter !== 'all') {
+            $targetStatus = match ($statusFilter) {
+                'pending'   => 'PENDING',
+                'completed' => 'COMPLETED',
+                'draft'     => 'DRAFT',
+            };
+            $filteredUnits = $filteredUnits->where('status', $targetStatus)->values();
+        }
+        if ($search !== '') {
+            $needle = mb_strtolower($search);
+            $filteredUnits = $filteredUnits->filter(function (array $u) use ($needle) {
+                return str_contains(mb_strtolower($u['code']), $needle)
+                    || str_contains(mb_strtolower($u['name']), $needle)
+                    || str_contains(mb_strtolower($u['sublabel']), $needle)
+                    || str_contains(mb_strtolower($u['auditor_name'] ?? ''), $needle);
+            })->values();
+        }
+
+        // Sort: Belum Diceklis first, then Draft, then Sudah Diceklis
+        $statusOrder = ['PENDING' => 0, 'DRAFT' => 1, 'COMPLETED' => 2];
+        $sortedUnits = $filteredUnits->sortBy([
+            fn ($a, $b) => ($statusOrder[$a['status']] ?? 9) <=> ($statusOrder[$b['status']] ?? 9),
+            fn ($a, $b) => strcmp($a['division'], $b['division']),
+            fn ($a, $b) => strcmp($a['name'], $b['name']),
+        ])->values();
+
+        // Weekly Series inside the selected month (filtered by division if selected)
+        $targetSlugForDiv = $division === 'all' ? null : ($divisionMeta[$division]['slug'] ?? null);
+        $weeklyChecklists = $targetSlugForDiv
+            ? $monthChecklists->filter(fn (AuditChecklist $c) => $c->template?->slug === $targetSlugForDiv)
+            : $monthChecklists;
+
+        $weeklySeries = collect($weekRanges)->map(function (array $wr, int $wNum) use ($weeklyChecklists) {
+            $wItems = $weeklyChecklists->filter(function (AuditChecklist $c) use ($wr) {
+                $d = (int) $c->check_date->day;
+                return $d >= $wr['start_day'] && $d <= $wr['end_day'];
+            });
+            $completed = $wItems->where('status', AuditChecklist::STATUS_COMPLETED);
+            return [
+                'week'           => (string) $wNum,
+                'label'          => "M{$wNum}",
+                'range_label'    => $wr['label'],
+                'completed'      => $completed->count(),
+                'draft'          => $wItems->where('status', AuditChecklist::STATUS_DRAFT)->count(),
+                'total'          => $wItems->count(),
+                'avg_compliance' => $completed->count() > 0 ? round((float) $completed->avg('compliance_score'), 1) : 0.0,
+                'failed_items'   => (int) $completed->sum('not_verified_count'),
+            ];
+        })->values();
+
+        // Monthly Trend (last 6 periods)
+        $monthlySeries = $allPeriods->take(6)->reverse()->values()->map(function (string $ym) use ($targetSlugForDiv) {
+            [$y, $m] = array_map('intval', explode('-', $ym));
+            $q = AuditChecklist::query()
+                ->whereYear('check_date', $y)
+                ->whereMonth('check_date', $m)
+                ->where('status', AuditChecklist::STATUS_COMPLETED);
+            if ($targetSlugForDiv) {
+                $q->whereHas('template', fn ($t) => $t->where('slug', $targetSlugForDiv));
+            }
+            $rows = $q->get(['compliance_score', 'not_verified_count']);
+            return [
+                'period'         => $ym,
+                'label'          => Carbon::createFromFormat('Y-m', $ym)->locale('id')->translatedFormat('M Y'),
+                'completed'      => $rows->count(),
+                'avg_compliance' => $rows->count() > 0 ? round((float) $rows->avg('compliance_score'), 1) : 0.0,
+                'failed_items'   => (int) $rows->sum('not_verified_count'),
+            ];
+        })->values();
+
+        $periodOptions = $allPeriods->map(fn (string $ym) => [
+            'value' => $ym,
+            'label' => Carbon::createFromFormat('Y-m', $ym)->locale('id')->translatedFormat('F Y'),
+        ])->all();
+
+        $weekOptions = collect($weekRanges)->map(fn (array $wr, int $wNum) => [
+            'value' => (string) $wNum,
+            'label' => "Minggu {$wNum} ({$wr['label']})",
+        ])->values()->all();
+
+        return Inertia::render('AuditChecklists/Dashboard', [
+            'filters' => [
+                'mode'     => $mode,
+                'period'   => $period,
+                'week'     => $week,
+                'division' => $division,
+                'status'   => $statusFilter,
+                'search'   => $search,
+            ],
+            'periodLabel'   => $monthStart->copy()->locale('id')->translatedFormat('F Y'),
+            'periodOptions' => $periodOptions,
+            'weekOptions'   => $weekOptions,
+            'kpi'           => $kpi,
+            'divisionCards' => $divisionCards,
+            'weeklySeries'  => $weeklySeries,
+            'monthlySeries' => $monthlySeries,
+            'units'         => $sortedUnits,
+        ]);
+    }
+
     public function create(Request $request): Response
     {
         return Inertia::render('AuditChecklists/Form', [
-            'checklist'         => null,
-            'initialTemplateId' => $request->filled('template_id') ? (int) $request->query('template_id') : null,
+            'checklist'               => null,
+            'initialTemplateId'       => $request->filled('template_id') ? (int) $request->query('template_id') : null,
+            'initialStoreId'          => $request->filled('store_id') ? (string) $request->query('store_id') : '',
+            'initialBusinessEntityId' => $request->filled('business_entity_id') ? (int) $request->query('business_entity_id') : null,
             ...$this->formOptions($request),
         ]);
     }
@@ -422,6 +779,86 @@ class AuditChecklistController extends Controller
             'auditorSuggestions' => $auditorSuggestions,
             'defaultAuditor'     => $request->user()?->name ?? '',
             'today'              => Carbon::now()->format('Y-m-d'),
+        ];
+    }
+
+    /**
+     * Split a calendar month into up to 5 clean weekly date buckets (1-7, 8-14, 15-21, 22-28, 29-end).
+     *
+     * @return array<int, array{start_day: int, end_day: int, label: string}>
+     */
+    private function monthWeekRanges(Carbon $monthStart): array
+    {
+        $daysInMonth = $monthStart->daysInMonth;
+        $shortMonth = $monthStart->copy()->locale('id')->translatedFormat('M');
+        $buckets = [
+            1 => [1, min(7, $daysInMonth)],
+            2 => [8, min(14, $daysInMonth)],
+            3 => [15, min(21, $daysInMonth)],
+            4 => [22, min(28, $daysInMonth)],
+        ];
+        if ($daysInMonth > 28) {
+            $buckets[5] = [29, $daysInMonth];
+        }
+
+        $out = [];
+        foreach ($buckets as $num => [$s, $e]) {
+            $out[$num] = [
+                'start_day' => $s,
+                'end_day'   => $e,
+                'label'     => "{$s}–{$e} {$shortMonth}",
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Build one clean unit row for the Monitoring Dashboard (Pending vs Draft vs Completed).
+     *
+     * @param  array<string, mixed>  $meta
+     * @param  \Illuminate\Support\Collection<int, AuditChecklist>  $matched
+     * @return array<string, mixed>
+     */
+    private function buildMonitorUnitRow(
+        array $meta,
+        string $uid,
+        string $code,
+        string $name,
+        string $sublabel,
+        ?int $storeId,
+        ?int $businessEntityId,
+        \Illuminate\Support\Collection $matched
+    ): array {
+        $completed = $matched->firstWhere('status', AuditChecklist::STATUS_COMPLETED);
+        $draft = $matched->firstWhere('status', AuditChecklist::STATUS_DRAFT);
+        $latest = $completed ?? $draft;
+
+        $status = $completed
+            ? 'COMPLETED'
+            : ($draft ? 'DRAFT' : 'PENDING');
+
+        return [
+            'uid'                => $uid,
+            'division'           => $meta['key'],
+            'division_label'     => $meta['short'],
+            'template_id'        => $meta['template_id'],
+            'target_type'        => $meta['target_type'],
+            'store_id'           => $storeId,
+            'business_entity_id' => $businessEntityId,
+            'code'               => $code,
+            'name'               => $name,
+            'sublabel'           => $sublabel,
+            'status'             => $status,
+            'checks_count'       => $matched->count(),
+            'checklist_id'       => $latest?->id,
+            'checklist_number'   => $latest?->checklist_number,
+            'check_date_display' => $latest?->check_date?->format('d/m/Y'),
+            'auditor_name'       => $latest?->auditor_name,
+            'audit_mode'         => $latest?->audit_mode,
+            'compliance_score'   => $latest ? (float) $latest->compliance_score : null,
+            'not_verified_count' => $latest ? (int) $latest->not_verified_count : 0,
+            'verified_count'     => $latest ? (int) $latest->verified_count : 0,
         ];
     }
 
