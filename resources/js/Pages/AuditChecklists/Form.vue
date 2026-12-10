@@ -666,7 +666,7 @@ const formatPct = (val) =>
                         tabindex="0"
                         @click="toggleSection(sIdx)"
                         @keydown.enter.prevent="toggleSection(sIdx)"
-                        class="px-4 py-3 bg-slate-50 flex items-center justify-between gap-3 cursor-pointer select-none hover:bg-gray-100/80 transition-colors"
+                        class="px-3.5 sm:px-4 py-3 bg-slate-50 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none hover:bg-gray-100/80 transition-colors"
                         :class="openSections.has(sIdx) ? 'border-b border-gray-200' : ''"
                     >
                         <div class="flex items-center gap-2.5 min-w-0">
@@ -726,7 +726,7 @@ const formatPct = (val) =>
                                     </span>
                                 </div>
 
-                                <div class="flex items-center gap-1.5 pl-8 lg:pl-0 shrink-0">
+                                <div class="flex flex-wrap items-center gap-1.5 pl-8 lg:pl-0 shrink-0">
                                     <button
                                         type="button"
                                         @click="setAnswer(item, 'VERIFIED')"

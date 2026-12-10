@@ -213,7 +213,51 @@ const handleDelete = () => {
 
             <!-- Full Checklist Table -->
             <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <div class="overflow-x-auto">
+                <!-- Mobile Stacked Card View -->
+                <div class="md:hidden divide-y divide-gray-200">
+                    <template v-for="(sec, sIdx) in checklist.responses" :key="`m-${sIdx}`">
+                        <div class="px-3.5 py-2 bg-gray-100 text-xs font-semibold text-gray-900 border-y border-gray-200 first:border-t-0">
+                            {{ String.fromCharCode(65 + (sIdx % 26)) }}. {{ sec.title }}
+                        </div>
+                        <div
+                            v-for="(item, iIdx) in sec.items"
+                            :key="`m-${sIdx}-${iIdx}`"
+                            class="px-3.5 py-2.5 space-y-1.5 text-xs"
+                            :class="item.answer === 'NOT_VERIFIED' ? 'bg-red-50/40' : ''"
+                        >
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-start gap-2 min-w-0">
+                                    <span class="text-gray-400 tabular-nums shrink-0">{{ sectionStartNumbers[sIdx] + iIdx }}.</span>
+                                    <span class="text-gray-900 leading-relaxed">{{ item.label }}</span>
+                                </div>
+                                <span
+                                    v-if="item.answer === 'VERIFIED'"
+                                    class="text-[11px] font-medium text-gray-700 shrink-0"
+                                >
+                                    ✓ Sesuai
+                                </span>
+                                <span
+                                    v-else-if="item.answer === 'NOT_VERIFIED'"
+                                    class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200 shrink-0"
+                                >
+                                    ✗ Tidak Sesuai
+                                </span>
+                                <span
+                                    v-else
+                                    class="text-[11px] text-gray-500 shrink-0"
+                                >
+                                    {{ answerText(item.answer) }}
+                                </span>
+                            </div>
+                            <div v-if="item.note" class="text-[11px] text-gray-600 pl-5">
+                                Catatan: {{ item.note }}
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Desktop Table View -->
+                <div class="hidden md:block overflow-x-auto">
                     <table class="w-full text-left text-xs border-collapse">
                         <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                             <tr>

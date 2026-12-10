@@ -354,7 +354,7 @@ const handleConfirm = () => {
                     </p>
                 </div>
 
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
                     <a
                         :href="exportExcelUrl"
                         class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
@@ -494,8 +494,88 @@ const handleConfirm = () => {
                     </p>
                 </div>
 
-                <div v-else class="overflow-x-auto">
-                    <table class="w-full text-left text-xs border-collapse">
+                <template v-else>
+                    <!-- Mobile Card View -->
+                    <div class="md:hidden divide-y divide-gray-200">
+                        <div v-for="item in paginatedItems" :key="`m-${item.id}`" class="p-3.5 space-y-2 text-xs bg-white">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="font-semibold text-gray-900 tabular-nums">{{ item.formatted_bap_number }}</div>
+                                    <div class="text-[11px] text-gray-500 tabular-nums mt-0.5">
+                                        {{ item.bap_date_display }} &bull; No. {{ item.bap_number }}
+                                    </div>
+                                </div>
+                                <span
+                                    class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium shrink-0"
+                                    :class="item.status === 'SELESAI'
+                                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                        : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                                >
+                                    {{ item.status_label }}
+                                </span>
+                            </div>
+
+                            <div>
+                                <div class="font-medium text-gray-900">
+                                    {{ item.business_entities[0] || item.primary_business_entity }}
+                                </div>
+                                <div v-if="item.business_entities.length > 1" class="text-[11px] text-gray-500 mt-0.5">
+                                    + {{ item.business_entities.slice(1).join(', ') }}
+                                </div>
+                                <div class="text-[11px] text-gray-600 mt-1">
+                                    PIC: <span class="text-gray-800">{{ item.pic }}</span>
+                                    <span v-if="item.store_code"> &bull; Gudang: {{ item.store_code }}</span>
+                                </div>
+                                <div class="text-xs text-gray-800 mt-1 leading-snug">
+                                    {{ item.purpose }}
+                                </div>
+                            </div>
+
+                            <div v-if="item.so_result_types.length" class="flex flex-wrap gap-1">
+                                <span
+                                    v-for="so in item.so_result_types"
+                                    :key="`m-${item.id}-${so}`"
+                                    class="inline-block px-1.5 py-0.5 text-[10px] font-medium rounded border border-gray-200 bg-gray-100 text-gray-700"
+                                >
+                                    {{ so }}
+                                </span>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
+                                <span class="font-semibold text-gray-900 tabular-nums">{{ formatRp(item.nominal) }}</span>
+                                <a
+                                    v-if="item.attachment_url && item.attachment_name"
+                                    :href="item.attachment_url"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline max-w-[180px] truncate"
+                                >
+                                    {{ item.attachment_name }}
+                                </a>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+                                <button
+                                    type="button"
+                                    @click="openEditModal(item)"
+                                    class="text-xs font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2 cursor-pointer"
+                                >
+                                    Edit
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="askDelete(item)"
+                                    class="text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                >
+                                    Hapus
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Desktop Table View -->
+                    <div class="hidden md:block overflow-x-auto">
+                        <table class="w-full text-left text-xs border-collapse">
                         <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                             <tr>
                                 <th class="px-3 py-2.5 whitespace-nowrap">Tanggal</th>
@@ -610,12 +690,13 @@ const handleConfirm = () => {
                             </tr>
                         </tbody>
                     </table>
-                </div>
+                    </div>
+                </template>
 
                 <!-- Pagination Footer -->
                 <div
                     v-if="totalPages > 1"
-                    class="px-4 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between text-xs text-gray-600"
+                    class="px-4 py-3 border-t border-gray-200 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600"
                 >
                     <span>Halaman {{ currentPage }} dari {{ totalPages }}</span>
                     <div class="flex items-center gap-1.5">

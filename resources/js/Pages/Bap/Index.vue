@@ -142,8 +142,51 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                     </p>
                 </div>
 
-                <div v-else class="overflow-x-auto">
-                    <table class="w-full text-left text-xs border-collapse">
+                <template v-else>
+                    <!-- Mobile Card View -->
+                    <div class="md:hidden divide-y divide-gray-200">
+                        <div v-for="item in baps" :key="`m-${item.id}`" class="p-3.5 space-y-2 text-xs">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="font-semibold text-gray-900 tabular-nums">{{ item.number }}</div>
+                                    <div class="text-[11px] text-gray-500 mt-0.5">{{ item.bap_date_label }} &bull; {{ item.business_entity_name }}</div>
+                                </div>
+                                <span class="text-[11px] text-gray-600 tabular-nums shrink-0">{{ item.responsibles_count }} PJ</span>
+                            </div>
+
+                            <div>
+                                <div class="font-medium text-gray-900">{{ item.location_label }}</div>
+                                <div class="text-[11px] text-gray-500 mt-0.5">
+                                    {{ item.subject }}
+                                    <span v-if="item.audit_number" class="text-gray-400"> • {{ item.audit_number }}</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-1.5 border-t border-gray-100">
+                                <span class="text-[11px] text-gray-500">Nilai Barang Hilang:</span>
+                                <span class="font-semibold text-gray-900 tabular-nums">{{ item.total_loss > 0 ? formatRp(item.total_loss) : '—' }}</span>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+                                <Link :href="route('bap.show', item.id)" class="text-gray-800 hover:text-black font-medium underline underline-offset-2">
+                                    Detail
+                                </Link>
+                                <a :href="route('bap.export-pdf', item.id)" class="text-gray-700 hover:text-black font-medium underline underline-offset-2">
+                                    PDF
+                                </a>
+                                <Link :href="route('bap.edit', item.id)" class="text-gray-600 hover:text-black font-medium underline underline-offset-2">
+                                    Edit
+                                </Link>
+                                <button type="button" @click="askDelete(item)" class="text-red-600 hover:text-red-800 font-medium underline underline-offset-2 cursor-pointer">
+                                    Hapus
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Desktop Table View -->
+                    <div class="hidden md:block overflow-x-auto">
+                        <table class="w-full text-left text-xs border-collapse">
                         <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                             <tr>
                                 <th class="px-4 py-3">No. BAP &amp; Tanggal</th>
@@ -211,7 +254,8 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
                             </tr>
                         </tbody>
                     </table>
-                </div>
+                    </div>
+                </template>
             </div>
         </div>
 

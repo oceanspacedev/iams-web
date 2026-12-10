@@ -875,7 +875,7 @@ const logout = () => {
         </div>
 
         <!-- ================= MAIN CONTENT AREA ================= -->
-        <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto print:h-auto print:overflow-visible">
+        <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overflow-x-hidden print:h-auto print:overflow-visible">
             <!-- Topbar Header -->
             <header class="h-14 sm:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-6 shrink-0 sticky top-0 z-20 print:hidden">
                 <div class="flex items-center gap-2 sm:gap-3">
@@ -947,7 +947,7 @@ const logout = () => {
                         <!-- Notification Dropdown Menu -->
                         <div
                             v-if="notificationsOpen"
-                            class="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50 text-xs"
+                            class="absolute right-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50 text-xs"
                         >
                             <div class="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between gap-2">
                                 <div class="flex items-center gap-2">
@@ -1060,7 +1060,7 @@ const logout = () => {
             </div>
 
             <!-- Main Content Container with Smooth Transition -->
-            <main class="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto animate-in fade-in duration-200 print:p-0 print:max-w-none print:m-0">
+            <main class="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full min-w-0 mx-auto animate-in fade-in duration-200 print:p-0 print:max-w-none print:m-0">
                 <FlashMessage />
                 <slot />
             </main>

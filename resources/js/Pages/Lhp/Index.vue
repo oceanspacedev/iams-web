@@ -933,8 +933,87 @@ const storeTypeLabel = (type) => {
                             Tidak ada temuan tercatat sesuai filter saat ini.
                         </div>
 
-                        <div v-else class="overflow-x-auto border border-gray-300">
-                            <table class="min-w-[840px] w-full table-fixed text-left border-collapse text-xs">
+                        <template v-else>
+                            <!-- Mobile Stacked Cards (Hidden on Desktop & Print) -->
+                            <div class="md:hidden print:hidden space-y-3">
+                                <div
+                                    v-for="group in compiled.groups"
+                                    :key="`m-grp-${group.index}-${group.scope_name}`"
+                                    class="border border-gray-300 rounded overflow-hidden"
+                                >
+                                    <div class="px-3 py-2 bg-gray-100 border-b border-gray-300 flex items-center justify-between gap-2">
+                                        <span class="text-[11px] font-bold uppercase tracking-wide text-gray-900">
+                                            {{ group.index }}. {{ group.scope_name }}
+                                        </span>
+                                        <span class="text-[11px] text-gray-500 shrink-0">
+                                            {{ group.findings_count }} temuan ({{ group.closed_count }} closed)
+                                        </span>
+                                    </div>
+
+                                    <div class="divide-y divide-gray-200 bg-white">
+                                        <div
+                                            v-for="item in group.items"
+                                            :key="`m-item-${item.id}`"
+                                            class="p-3 space-y-2 text-xs"
+                                        >
+                                            <div class="flex items-start justify-between gap-2">
+                                                <div class="text-[11px] text-gray-500 tabular-nums">
+                                                    <span class="font-bold text-gray-900 mr-1">#{{ item.no }}</span>
+                                                    {{ item.audit_date_label }}
+                                                    <span v-if="compiled.summary.audits_count > 1"> &bull; {{ item.audit_number }}</span>
+                                                </div>
+                                                <div class="flex items-center gap-1.5 shrink-0 text-[11px]">
+                                                    <span :class="item.severity === 'MAJOR' || item.severity === 'CRITICAL' ? 'font-semibold text-gray-900' : 'text-gray-700'">
+                                                        {{ item.severity_label }}
+                                                    </span>
+                                                    <span class="text-gray-300">|</span>
+                                                    <span class="font-medium text-gray-800">{{ item.status_label }}</span>
+                                                </div>
+                                            </div>
+
+                                            <div class="space-y-1">
+                                                <div class="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Uraian Temuan</div>
+                                                <p class="text-gray-900 leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere]">
+                                                    {{ item.finding_text }}
+                                                </p>
+                                                <div v-if="itemMetaNotes(item)" class="text-[11px] text-gray-500">
+                                                    {{ itemMetaNotes(item) }}
+                                                </div>
+                                            </div>
+
+                                            <div class="grid grid-cols-1 gap-1.5 text-[11px] bg-gray-50 p-2 rounded border border-gray-100">
+                                                <div>
+                                                    <span class="font-semibold text-gray-600">Opini: </span>
+                                                    <span class="text-gray-800 whitespace-pre-line break-words">{{ item.auditor_opinion || '—' }}</span>
+                                                </div>
+                                                <div>
+                                                    <span class="font-semibold text-gray-600">Rekomendasi: </span>
+                                                    <span class="text-gray-800 whitespace-pre-line break-words">{{ item.recommendation || '—' }}</span>
+                                                </div>
+                                            </div>
+
+                                            <div class="text-[11px] space-y-0.5 pt-1 border-t border-gray-100">
+                                                <div>
+                                                    <span class="font-semibold text-gray-600">Tindak Lanjut: </span>
+                                                    <span v-if="item.action_plan" class="text-gray-800 whitespace-pre-line break-words">{{ item.action_plan }}</span>
+                                                    <span v-else class="italic text-gray-400">Belum diisi</span>
+                                                </div>
+                                                <div v-if="item.pic || item.deadline_label" class="text-[10px] text-gray-500">
+                                                    <span v-if="item.pic">PIC: {{ item.pic }}</span>
+                                                    <span v-if="item.pic && item.deadline_label"> • </span>
+                                                    <span v-if="item.deadline_label" :class="item.is_overdue ? 'font-semibold text-gray-900' : ''">
+                                                        Target: {{ item.deadline_label }}{{ item.is_overdue ? ' (Terlambat)' : '' }}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Desktop & Print Table -->
+                            <div class="hidden md:block print:block overflow-x-auto border border-gray-300">
+                                <table class="min-w-[840px] w-full table-fixed text-left border-collapse text-xs">
                                 <thead class="bg-gray-100 text-gray-800 border-b border-gray-300 text-[11px] uppercase tracking-wide">
                                     <tr>
                                         <th class="px-3 py-2.5 w-[5%] text-center font-semibold border-r border-gray-200">No</th>
@@ -1026,7 +1105,8 @@ const storeTypeLabel = (type) => {
                                     </template>
                                 </tbody>
                             </table>
-                        </div>
+                            </div>
+                        </template>
                     </section>
 
                     <!-- SECTION III: KESIMPULAN AUDIT -->

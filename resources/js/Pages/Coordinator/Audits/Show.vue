@@ -310,7 +310,25 @@ const sendNotificationNow = (notif) => {
                 Belum ada dokumen LHP / BAP bertanda tangan yang diunggah untuk audit ini.
             </div>
 
-            <div v-else class="overflow-x-auto border border-gray-200 rounded">
+            <div v-else class="md:hidden divide-y divide-gray-200">
+                <div v-for="doc in audit.documents" :key="`m-doc-${doc.id}`" class="p-3 border border-gray-200 rounded mb-2 space-y-1.5 bg-white">
+                    <div class="flex items-start justify-between gap-2">
+                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-gray-100 text-gray-700 border border-gray-200">
+                            {{ doc.document_type }}
+                        </span>
+                        <div class="space-x-2.5 shrink-0">
+                            <a :href="doc.file_url" target="_blank" class="text-blue-600 hover:underline font-medium">Lihat</a>
+                            <button type="button" @click="deleteDoc(doc)" class="text-red-600 hover:underline font-medium cursor-pointer">Hapus</button>
+                        </div>
+                    </div>
+                    <div class="font-medium text-gray-900">{{ doc.title }}</div>
+                    <div v-if="doc.notes" class="text-[11px] text-gray-500">{{ doc.notes }}</div>
+                    <div class="text-[11px] text-gray-600 break-words">{{ doc.file_name }} ({{ doc.file_size }})</div>
+                    <div class="text-[11px] text-gray-500">{{ doc.uploaded_by }} · <span class="text-gray-400 tabular-nums">{{ doc.created_at }}</span></div>
+                </div>
+            </div>
+
+            <div v-if="audit.documents && audit.documents.length > 0" class="hidden md:block overflow-x-auto border border-gray-200 rounded">
                 <table class="w-full text-left text-xs">
                     <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
@@ -345,7 +363,7 @@ const sendNotificationNow = (notif) => {
         </div>
 
         <!-- Findings Monitoring -->
-        <div class="mb-4 flex items-center justify-between">
+        <div class="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <h2 class="text-sm font-semibold text-gray-900 uppercase tracking-wider">
                 Monitoring Temuan &amp; Review Severity ({{ audit.findings.length }})
             </h2>

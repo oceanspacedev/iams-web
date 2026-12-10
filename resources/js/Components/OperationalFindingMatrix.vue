@@ -393,7 +393,122 @@ const severityShortLabel = (sev) => {
 
         <!-- Colored Checklist Matrix Table -->
         <div class="bg-white rounded-lg border border-gray-200 shadow-2xs overflow-hidden" style="font-family: Arial, Helvetica, sans-serif;">
-            <div class="overflow-x-auto">
+            <!-- Mobile Card View (No horizontal table scroll on HP) -->
+            <div class="md:hidden divide-y divide-gray-200 text-xs">
+                <div
+                    v-for="(row, idx) in rows"
+                    :key="`m-${row.uid}`"
+                    class="p-3.5 space-y-2.5 transition-colors"
+                    :class="row.included ? 'bg-white' : 'bg-gray-50/40'"
+                >
+                    <div class="flex items-start gap-2.5">
+                        <input
+                            v-model="row.included"
+                            type="checkbox"
+                            class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                        />
+                        <div class="flex-1 min-w-0">
+                            <div v-if="!row.isCustom" class="font-medium text-gray-900 leading-snug">
+                                <span class="text-gray-400 tabular-nums mr-1">{{ idx + 1 }}.</span>
+                                {{ row.finding_topic }}
+                            </div>
+                            <div v-else class="flex items-center gap-1.5">
+                                <input
+                                    v-model="row.finding_topic"
+                                    type="text"
+                                    placeholder="Nama item temuan..."
+                                    class="w-full h-8 px-2 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                                />
+                                <button
+                                    v-if="!row.existing_finding_id"
+                                    type="button"
+                                    @click="removeCustomRow(idx)"
+                                    class="text-gray-400 hover:text-red-600 px-1 cursor-pointer"
+                                    title="Hapus baris"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-1.5 pl-6">
+                        <button
+                            type="button"
+                            @click="selectStatus(row, 'OPEN')"
+                            class="h-8 rounded text-[11px] font-semibold transition-all cursor-pointer border"
+                            :class="row.included && row.status === 'OPEN'
+                                ? 'bg-red-600 text-white border-red-700'
+                                : 'bg-red-50/50 text-red-600 border-red-200'"
+                        >
+                            Open
+                        </button>
+                        <button
+                            type="button"
+                            @click="selectStatus(row, 'CLOSED')"
+                            class="h-8 rounded text-[11px] font-semibold transition-all cursor-pointer border"
+                            :class="row.included && row.status === 'CLOSED'
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-emerald-50/50 text-emerald-700 border-emerald-200'"
+                        >
+                            Closed
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap gap-1.5 pl-6">
+                        <button
+                            v-for="sev in [
+                                { key: 'MINOR', label: 'Minor', active: 'bg-emerald-600 text-white border-emerald-600', idle: 'bg-lime-50 text-emerald-800 border-lime-200' },
+                                { key: 'MEDIUM', label: 'Medium', active: 'bg-amber-500 text-white border-amber-500', idle: 'bg-amber-50 text-amber-800 border-amber-200' },
+                                { key: 'MAJOR', label: 'Major', active: 'bg-rose-600 text-white border-rose-600', idle: 'bg-rose-50 text-rose-800 border-rose-200' },
+                                { key: 'CONTINUOUS', label: 'Continuous', active: 'bg-purple-600 text-white border-purple-600', idle: 'bg-purple-50 text-purple-800 border-purple-200' },
+                                { key: 'KESESUAIAN', label: 'Kesesuaian', active: 'bg-sky-600 text-white border-sky-600', idle: 'bg-sky-50 text-sky-800 border-sky-200' },
+                            ]"
+                            :key="sev.key"
+                            type="button"
+                            :disabled="row.is_severity_locked"
+                            @click="selectSeverity(row, sev.key)"
+                            class="px-2.5 py-1 rounded text-[11px] font-semibold border transition-all"
+                            :class="[
+                                row.included && row.severity === sev.key ? sev.active : sev.idle,
+                                row.is_severity_locked ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer',
+                            ]"
+                        >
+                            {{ sev.label }}
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 pl-6">
+                        <div>
+                            <label class="block text-[10px] text-gray-500 mb-0.5">NBH (Rp)</label>
+                            <input
+                                v-model="row.loss_amount"
+                                @input="onAmountInput(row)"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="0"
+                                class="w-full h-8 px-2 text-right text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 tabular-nums"
+                            />
+                        </div>
+                        <div>
+                            <label class="block text-[10px] text-gray-500 mb-0.5">NBL (Rp)</label>
+                            <input
+                                v-model="row.surplus_amount"
+                                @input="onAmountInput(row)"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="0"
+                                class="w-full h-8 px-2 text-right text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 tabular-nums"
+                            />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Desktop Table View -->
+            <div class="hidden md:block overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
                     <thead>
                         <tr class="border-b border-gray-200 text-[11px] font-semibold uppercase tracking-wider text-gray-700">
@@ -610,7 +725,7 @@ const severityShortLabel = (sev) => {
                 </table>
             </div>
 
-            <div class="px-3.5 py-2.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2">
+            <div class="px-3.5 py-2.5 bg-gray-50 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <button
                     type="button"
                     @click="addCustomRow"

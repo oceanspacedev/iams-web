@@ -313,7 +313,7 @@ const handleConfirm = () => {
                     </p>
                 </div>
 
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
                     <Link
                         :href="route('audit-checklists.index')"
                         class="inline-flex items-center justify-center px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
@@ -391,7 +391,7 @@ const handleConfirm = () => {
                             />
                         </div>
 
-                        <div v-if="activeTemplate" class="flex items-center gap-2 shrink-0">
+                        <div v-if="activeTemplate" class="flex flex-wrap items-center gap-2 shrink-0">
                             <button
                                 type="button"
                                 @click="openEditTemplate(activeTemplate)"
@@ -562,7 +562,7 @@ const handleConfirm = () => {
                             <div
                                 v-for="(item, iIdx) in sec.items"
                                 :key="item.id"
-                                class="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-gray-50/70 transition-colors"
+                                class="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs hover:bg-gray-50/70 transition-colors"
                             >
                                 <div class="flex items-start gap-2.5 flex-1 min-w-0">
                                     <span class="w-6 text-right text-gray-400 tabular-nums shrink-0 pt-0.5">
@@ -600,7 +600,7 @@ const handleConfirm = () => {
                                     </span>
                                 </div>
 
-                                <div v-if="editingItemId !== item.id" class="flex items-center gap-2 shrink-0 text-[11px]">
+                                <div v-if="editingItemId !== item.id" class="flex items-center gap-2 pl-8 sm:pl-0 shrink-0 text-[11px]">
                                     <button
                                         type="button"
                                         :disabled="iIdx === 0"

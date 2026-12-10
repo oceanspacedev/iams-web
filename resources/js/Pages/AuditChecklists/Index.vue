@@ -333,128 +333,224 @@ const handleConfirm = () => {
                         </p>
                     </div>
 
-                    <div v-else class="overflow-x-auto">
-                        <table class="w-full text-left text-xs border-collapse">
-                            <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
-                                <tr>
-                                    <th class="px-3 py-3 whitespace-nowrap">No. Ceklis</th>
-                                    <th class="px-3 py-3">Template</th>
-                                    <th class="px-3 py-3">Unit / Badan Usaha</th>
-                                    <th class="px-3 py-3">Auditor</th>
-                                    <th class="px-3 py-3 text-center whitespace-nowrap">Ringkasan Item</th>
-                                    <th class="px-3 py-3 text-right whitespace-nowrap">Kepatuhan</th>
-                                    <th class="px-3 py-3 text-center whitespace-nowrap">Status</th>
-                                    <th class="px-3 py-3 text-center whitespace-nowrap">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-200 bg-white">
-                                <tr
-                                    v-for="item in paginated"
-                                    :key="item.id"
-                                    class="hover:bg-gray-50/80 transition-colors"
-                                >
-                                    <td class="px-3 py-3 whitespace-nowrap align-top">
+                    <template v-else>
+                        <!-- Mobile Card List (No Horizontal Scroll) -->
+                        <div class="md:hidden divide-y divide-gray-200">
+                            <div
+                                v-for="item in paginated"
+                                :key="`m-${item.id}`"
+                                class="p-3.5 space-y-2.5 text-xs bg-white"
+                            >
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
                                         <Link
                                             :href="route('audit-checklists.show', item.id)"
                                             class="font-semibold text-blue-600 hover:underline tabular-nums"
                                         >
                                             {{ item.checklist_number }}
                                         </Link>
-                                        <div class="text-[11px] text-gray-500 mt-0.5 tabular-nums">
-                                            {{ item.check_date_display }}
+                                        <div class="text-[11px] text-gray-500 tabular-nums mt-0.5">
+                                            {{ item.check_date_display }} &bull; {{ item.template_name }}
                                         </div>
-                                    </td>
-                                    <td class="px-3 py-3 align-top text-gray-800 font-medium max-w-[155px]">
-                                        {{ item.template_name }}
-                                    </td>
-                                    <td class="px-3 py-3 align-top max-w-[230px]">
-                                        <div class="font-medium text-gray-900">
-                                            {{ item.store_name }}
-                                            <span v-if="item.store_code" class="text-gray-400 font-normal">({{ item.store_code }})</span>
-                                        </div>
-                                        <div class="text-[11px] text-gray-500 mt-0.5">
-                                            {{
-                                                [
-                                                    item.target_type === 'business_entity' ? 'Badan Usaha' : item.business_entity,
-                                                    item.audit_mode,
-                                                ].filter(Boolean).join(' • ') || '-'
-                                            }}
-                                        </div>
-                                    </td>
-                                    <td class="px-3 py-3 align-top text-gray-800 max-w-[175px]">
-                                        <div class="truncate" :title="item.auditor_name">{{ item.auditor_name }}</div>
-                                        <div v-if="item.auditee_pic" class="text-[11px] text-gray-500 mt-0.5 truncate" :title="`PIC: ${item.auditee_pic}`">
-                                            PIC: {{ item.auditee_pic }}
-                                        </div>
-                                    </td>
-                                    <td class="px-3 py-3 text-center whitespace-nowrap align-top tabular-nums">
-                                        <div class="text-gray-900">
-                                            ✓ {{ item.verified_count }}
-                                            <span class="text-gray-300 mx-1">|</span>
-                                            <span :class="item.not_verified_count > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'">
-                                                ✗ {{ item.not_verified_count }}
-                                            </span>
-                                            <span class="text-gray-300 mx-1">|</span>
-                                            <span class="text-gray-500">N/A {{ item.na_count }}</span>
-                                        </div>
-                                        <div class="text-[11px] text-gray-400 mt-0.5">
-                                            {{ item.answered_items }}/{{ item.total_items }} terisi
-                                        </div>
-                                    </td>
-                                    <td class="px-3 py-3 text-right whitespace-nowrap align-top tabular-nums font-semibold text-gray-900">
-                                        {{ formatScore(item.compliance_score) }}
-                                    </td>
-                                    <td class="px-3 py-3 text-center whitespace-nowrap align-top">
-                                        <span
-                                            class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
-                                            :class="item.status === 'COMPLETED'
-                                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                                : 'bg-gray-100 text-gray-700 border border-gray-300'"
-                                        >
-                                            {{ item.status_label }}
+                                    </div>
+                                    <span
+                                        class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium shrink-0"
+                                        :class="item.status === 'COMPLETED'
+                                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                            : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                                    >
+                                        {{ item.status_label }}
+                                    </span>
+                                </div>
+
+                                <div class="space-y-0.5">
+                                    <div class="font-medium text-gray-900">
+                                        {{ item.store_name }}
+                                        <span v-if="item.store_code" class="text-gray-400 font-normal">({{ item.store_code }})</span>
+                                    </div>
+                                    <div class="text-[11px] text-gray-500">
+                                        {{
+                                            [
+                                                item.target_type === 'business_entity' ? 'Badan Usaha' : item.business_entity,
+                                                item.audit_mode,
+                                            ].filter(Boolean).join(' • ') || '-'
+                                        }}
+                                    </div>
+                                    <div class="text-[11px] text-gray-600">
+                                        Auditor: <span class="text-gray-800">{{ item.auditor_name }}</span>
+                                        <span v-if="item.auditee_pic"> &bull; PIC: {{ item.auditee_pic }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
+                                    <div class="tabular-nums text-[11px] text-gray-700">
+                                        ✓ {{ item.verified_count }}
+                                        <span class="text-gray-300 mx-1">|</span>
+                                        <span :class="item.not_verified_count > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'">
+                                            ✗ {{ item.not_verified_count }}
                                         </span>
-                                    </td>
-                                    <td class="px-3 py-3 text-center whitespace-nowrap align-top">
-                                        <div class="inline-flex items-center justify-center gap-2">
+                                        <span class="text-gray-300 mx-1">|</span>
+                                        <span class="text-gray-500">N/A {{ item.na_count }}</span>
+                                    </div>
+                                    <div class="font-semibold text-gray-900 tabular-nums">
+                                        {{ formatScore(item.compliance_score) }}
+                                    </div>
+                                </div>
+
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs">
+                                    <Link
+                                        :href="route('audit-checklists.show', item.id)"
+                                        class="font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                    >
+                                        Detail
+                                    </Link>
+                                    <Link
+                                        :href="route('audit-checklists.edit', item.id)"
+                                        class="font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2"
+                                    >
+                                        Edit
+                                    </Link>
+                                    <a
+                                        :href="route('audit-checklists.export-pdf', item.id)"
+                                        class="font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2"
+                                    >
+                                        PDF
+                                    </a>
+                                    <button
+                                        type="button"
+                                        @click="askDelete(item)"
+                                        class="font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                    >
+                                        Hapus
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Desktop Table -->
+                        <div class="hidden md:block overflow-x-auto">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                                    <tr>
+                                        <th class="px-3 py-3 whitespace-nowrap">No. Ceklis</th>
+                                        <th class="px-3 py-3">Template</th>
+                                        <th class="px-3 py-3">Unit / Badan Usaha</th>
+                                        <th class="px-3 py-3">Auditor</th>
+                                        <th class="px-3 py-3 text-center whitespace-nowrap">Ringkasan Item</th>
+                                        <th class="px-3 py-3 text-right whitespace-nowrap">Kepatuhan</th>
+                                        <th class="px-3 py-3 text-center whitespace-nowrap">Status</th>
+                                        <th class="px-3 py-3 text-center whitespace-nowrap">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-200 bg-white">
+                                    <tr
+                                        v-for="item in paginated"
+                                        :key="item.id"
+                                        class="hover:bg-gray-50/80 transition-colors"
+                                    >
+                                        <td class="px-3 py-3 whitespace-nowrap align-top">
                                             <Link
                                                 :href="route('audit-checklists.show', item.id)"
-                                                class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                                class="font-semibold text-blue-600 hover:underline tabular-nums"
                                             >
-                                                Detail
+                                                {{ item.checklist_number }}
                                             </Link>
-                                            <span class="text-gray-300">|</span>
-                                            <Link
-                                                :href="route('audit-checklists.edit', item.id)"
-                                                class="text-xs font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2"
+                                            <div class="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+                                                {{ item.check_date_display }}
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-3 align-top text-gray-800 font-medium max-w-[155px]">
+                                            {{ item.template_name }}
+                                        </td>
+                                        <td class="px-3 py-3 align-top max-w-[230px]">
+                                            <div class="font-medium text-gray-900">
+                                                {{ item.store_name }}
+                                                <span v-if="item.store_code" class="text-gray-400 font-normal">({{ item.store_code }})</span>
+                                            </div>
+                                            <div class="text-[11px] text-gray-500 mt-0.5">
+                                                {{
+                                                    [
+                                                        item.target_type === 'business_entity' ? 'Badan Usaha' : item.business_entity,
+                                                        item.audit_mode,
+                                                    ].filter(Boolean).join(' • ') || '-'
+                                                }}
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-3 align-top text-gray-800 max-w-[175px]">
+                                            <div class="truncate" :title="item.auditor_name">{{ item.auditor_name }}</div>
+                                            <div v-if="item.auditee_pic" class="text-[11px] text-gray-500 mt-0.5 truncate" :title="`PIC: ${item.auditee_pic}`">
+                                                PIC: {{ item.auditee_pic }}
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-3 text-center whitespace-nowrap align-top tabular-nums">
+                                            <div class="text-gray-900">
+                                                ✓ {{ item.verified_count }}
+                                                <span class="text-gray-300 mx-1">|</span>
+                                                <span :class="item.not_verified_count > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'">
+                                                    ✗ {{ item.not_verified_count }}
+                                                </span>
+                                                <span class="text-gray-300 mx-1">|</span>
+                                                <span class="text-gray-500">N/A {{ item.na_count }}</span>
+                                            </div>
+                                            <div class="text-[11px] text-gray-400 mt-0.5">
+                                                {{ item.answered_items }}/{{ item.total_items }} terisi
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-3 text-right whitespace-nowrap align-top tabular-nums font-semibold text-gray-900">
+                                            {{ formatScore(item.compliance_score) }}
+                                        </td>
+                                        <td class="px-3 py-3 text-center whitespace-nowrap align-top">
+                                            <span
+                                                class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
+                                                :class="item.status === 'COMPLETED'
+                                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                                    : 'bg-gray-100 text-gray-700 border border-gray-300'"
                                             >
-                                                Edit
-                                            </Link>
-                                            <span class="text-gray-300">|</span>
-                                            <a
-                                                :href="route('audit-checklists.export-pdf', item.id)"
-                                                class="text-xs font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2"
-                                            >
-                                                PDF
-                                            </a>
-                                            <span class="text-gray-300">|</span>
-                                            <button
-                                                type="button"
-                                                @click="askDelete(item)"
-                                                class="text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
-                                            >
-                                                Hapus
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                                                {{ item.status_label }}
+                                            </span>
+                                        </td>
+                                        <td class="px-3 py-3 text-center whitespace-nowrap align-top">
+                                            <div class="inline-flex items-center justify-center gap-2">
+                                                <Link
+                                                    :href="route('audit-checklists.show', item.id)"
+                                                    class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                                >
+                                                    Detail
+                                                </Link>
+                                                <span class="text-gray-300">|</span>
+                                                <Link
+                                                    :href="route('audit-checklists.edit', item.id)"
+                                                    class="text-xs font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2"
+                                                >
+                                                    Edit
+                                                </Link>
+                                                <span class="text-gray-300">|</span>
+                                                <a
+                                                    :href="route('audit-checklists.export-pdf', item.id)"
+                                                    class="text-xs font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2"
+                                                >
+                                                    PDF
+                                                </a>
+                                                <span class="text-gray-300">|</span>
+                                                <button
+                                                    type="button"
+                                                    @click="askDelete(item)"
+                                                    class="text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                                >
+                                                    Hapus
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
 
                     <!-- Pagination -->
                     <div
                         v-if="totalPages > 1"
-                        class="px-4 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between text-xs text-gray-600"
+                        class="px-4 py-3 border-t border-gray-200 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600"
                     >
                         <span>Halaman {{ currentPage }} dari {{ totalPages }} ({{ checklists.length }} data)</span>
                         <div class="flex items-center gap-1.5">
