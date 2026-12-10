@@ -3,6 +3,7 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, reactive, ref, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
+import SearchableSelect from '@/Components/SearchableSelect.vue';
 
 const props = defineProps({
     templates: {
@@ -41,6 +42,22 @@ watch(
 const activeTemplate = computed(
     () => props.templates.find((t) => t.id === selectedTemplateId.value) || null
 );
+
+const templateSelectOptions = computed(() =>
+    props.templates.map((t) => ({
+        value: String(t.id),
+        label: t.name,
+        hint: [
+            `${t.sections_count} bagian`,
+            `${t.items_count} item`,
+            !t.is_active ? 'Nonaktif' : null,
+        ].filter(Boolean).join(' • '),
+    }))
+);
+
+const handleTemplateChange = (val) => {
+    if (val) selectedTemplateId.value = Number(val);
+};
 
 const storeTypeLabel = (code) => {
     if (!code) return null;
@@ -357,89 +374,67 @@ const handleConfirm = () => {
 
             <!-- Populated Builder -->
             <template v-else>
-                <!-- Template Tabs & Active Info -->
-                <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                    <div class="px-4 py-3 border-b border-gray-200 flex flex-wrap items-center gap-2 bg-gray-50/70">
-                        <button
-                            v-for="tpl in templates"
-                            :key="tpl.id"
-                            type="button"
-                            @click="selectedTemplateId = tpl.id"
-                            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer"
-                            :class="selectedTemplateId === tpl.id
-                                ? 'bg-blue-600 text-white border-blue-600'
-                                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'"
-                        >
-                            <span>{{ tpl.name }}</span>
-                            <span
-                                class="text-[11px] tabular-nums"
-                                :class="selectedTemplateId === tpl.id ? 'text-blue-100' : 'text-gray-400'"
-                            >
-                                ({{ tpl.items_count }})
-                            </span>
-                            <span
-                                v-if="!tpl.is_active"
-                                class="text-[10px] px-1.5 py-0.2 rounded border"
-                                :class="selectedTemplateId === tpl.id
-                                    ? 'border-blue-300 text-blue-100'
-                                    : 'border-gray-300 text-gray-500'"
-                            >
-                                Nonaktif
-                            </span>
-                        </button>
-                    </div>
-
-                    <!-- Active Template Details Bar -->
-                    <div
-                        v-if="activeTemplate"
-                        class="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs"
-                    >
-                        <div class="space-y-1">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="font-semibold text-gray-900">{{ activeTemplate.name }}</span>
-                                <span class="text-gray-300">&bull;</span>
-                                <span class="text-gray-600 tabular-nums">
-                                    {{ activeTemplate.sections_count }} bagian, {{ activeTemplate.items_count }} item
-                                </span>
-                                <template v-if="storeTypeLabel(activeTemplate.store_type_code)">
-                                    <span class="text-gray-300">&bull;</span>
-                                    <span class="text-gray-600">
-                                        Tipe Unit: <strong class="font-medium text-gray-900">{{ storeTypeLabel(activeTemplate.store_type_code) }}</strong>
-                                    </span>
-                                </template>
-                                <span class="text-gray-300">&bull;</span>
-                                <span class="text-gray-500 tabular-nums">
-                                    Dipakai di {{ activeTemplate.checklists_count }} ceklis
-                                </span>
-                            </div>
-                            <p v-if="activeTemplate.description" class="text-gray-500">
-                                {{ activeTemplate.description }}
-                            </p>
+                <!-- Template Selector & Details Card -->
+                <div class="bg-white rounded-lg border border-gray-200 shadow-2xs p-4 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                        <div class="w-full sm:max-w-md">
+                            <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                                Template Aktif ({{ templates.length }} tersedia)
+                            </label>
+                            <SearchableSelect
+                                :model-value="selectedTemplateId ? String(selectedTemplateId) : ''"
+                                :options="templateSelectOptions"
+                                placeholder="Pilih template ceklis..."
+                                search-placeholder="Cari nama template..."
+                                size="form"
+                                @update:model-value="handleTemplateChange"
+                            />
                         </div>
 
-                        <div class="flex items-center gap-2 shrink-0">
+                        <div v-if="activeTemplate" class="flex items-center gap-2 shrink-0">
                             <button
                                 type="button"
                                 @click="openEditTemplate(activeTemplate)"
-                                class="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                class="h-9 px-3 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
                             >
                                 Edit
                             </button>
                             <button
                                 type="button"
                                 @click="toggleTemplateActive(activeTemplate)"
-                                class="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                class="h-9 px-3 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
                             >
                                 {{ activeTemplate.is_active ? 'Nonaktifkan' : 'Aktifkan' }}
                             </button>
                             <button
                                 type="button"
                                 @click="askDeleteTemplate(activeTemplate)"
-                                class="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                                class="h-9 px-3 text-xs font-medium rounded-lg border border-gray-300 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
                             >
                                 Hapus
                             </button>
                         </div>
+                    </div>
+
+                    <div v-if="activeTemplate" class="pt-3 border-t border-gray-100 text-xs space-y-1">
+                        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-gray-600">
+                            <span
+                                v-if="!activeTemplate.is_active"
+                                class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-gray-100 text-gray-600 border border-gray-300"
+                            >
+                                Nonaktif
+                            </span>
+                            <span class="tabular-nums">{{ activeTemplate.sections_count }} bagian, {{ activeTemplate.items_count }} item</span>
+                            <template v-if="storeTypeLabel(activeTemplate.store_type_code)">
+                                <span class="text-gray-300">&bull;</span>
+                                <span>Tipe Unit: <strong class="font-medium text-gray-900">{{ storeTypeLabel(activeTemplate.store_type_code) }}</strong></span>
+                            </template>
+                            <span class="text-gray-300">&bull;</span>
+                            <span class="tabular-nums text-gray-500">Dipakai di {{ activeTemplate.checklists_count }} ceklis</span>
+                        </div>
+                        <p v-if="activeTemplate.description" class="text-gray-500">
+                            {{ activeTemplate.description }}
+                        </p>
                     </div>
                 </div>
 
@@ -485,10 +480,6 @@ const handleConfirm = () => {
                         <!-- Section Header -->
                         <div class="px-4 py-2.5 bg-slate-50 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                             <div class="flex items-center gap-2 flex-1 min-w-0">
-                                <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-blue-600 text-white text-[11px] font-semibold shrink-0">
-                                    {{ sec.letter }}
-                                </span>
-
                                 <template v-if="editingSectionId === sec.id">
                                     <input
                                         v-model="editingSectionTitle"
@@ -514,8 +505,8 @@ const handleConfirm = () => {
                                 </template>
 
                                 <template v-else>
-                                    <h2 class="text-xs font-semibold text-gray-900 truncate">
-                                        {{ sec.title }}
+                                    <h2 class="text-[13px] font-semibold text-gray-900 truncate">
+                                        {{ sec.letter }}. {{ sec.title }}
                                     </h2>
                                     <span class="text-[11px] text-gray-500 tabular-nums shrink-0">
                                         ({{ sec.items.length }} item)

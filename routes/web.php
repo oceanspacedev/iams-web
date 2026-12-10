@@ -342,6 +342,7 @@ Route::middleware(['auth', 'role:admin|chief|coordinator|asmen|auditor'])->group
 
     Route::get('/form-ceklis-audit', [AuditChecklistController::class, 'index'])->name('audit-checklists.index');
     Route::get('/form-ceklis-audit/create', [AuditChecklistController::class, 'create'])->name('audit-checklists.create');
+    Route::get('/form-ceklis-audit/export-rekap-excel', [AuditChecklistController::class, 'exportMatrixExcel'])->name('audit-checklists.export-matrix-excel');
     Route::post('/form-ceklis-audit', [AuditChecklistController::class, 'store'])->name('audit-checklists.store');
     Route::get('/form-ceklis-audit/{auditChecklist}', [AuditChecklistController::class, 'show'])->name('audit-checklists.show');
     Route::get('/form-ceklis-audit/{auditChecklist}/edit', [AuditChecklistController::class, 'edit'])->name('audit-checklists.edit');

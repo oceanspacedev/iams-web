@@ -22,6 +22,10 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    businessEntities: {
+        type: Array,
+        default: () => [],
+    },
     audits: {
         type: Array,
         default: () => [],
@@ -66,6 +70,15 @@ const resolvedInitialTemplate = () => {
 
 const initTpl = isEdit.value ? null : resolvedInitialTemplate();
 
+const isEntityTemplate = (tpl) => {
+    const name = String(tpl?.name || '').toLowerCase();
+    return name.includes('finance') || name.includes('back office');
+};
+
+const initTargetType = isEdit.value
+    ? (props.checklist.target_type || 'store')
+    : (isEntityTemplate(initTpl) ? 'business_entity' : 'store');
+
 const form = useForm({
     checklist_template_id: isEdit.value
         ? (props.checklist.checklist_template_id ?? null)
@@ -73,9 +86,13 @@ const form = useForm({
     template_name: isEdit.value
         ? (props.checklist.template_name || '')
         : (initTpl?.name || ''),
+    target_type: initTargetType,
     store_id: isEdit.value ? (props.checklist.store_id ? String(props.checklist.store_id) : '') : '',
+    business_entity: isEdit.value ? (props.checklist.business_entity || '') : '',
+    business_entity_id: isEdit.value ? (props.checklist.business_entity_id ?? null) : null,
     audit_id: isEdit.value ? (props.checklist.audit_id ? String(props.checklist.audit_id) : '') : '',
     check_date: isEdit.value ? (props.checklist.check_date || props.today) : props.today,
+    audit_mode: isEdit.value ? (props.checklist.audit_mode || '') : '',
     auditor_name: isEdit.value ? (props.checklist.auditor_name || props.defaultAuditor) : props.defaultAuditor,
     auditee_pic: isEdit.value ? (props.checklist.auditee_pic || '') : '',
     general_notes: isEdit.value ? (props.checklist.general_notes || '') : '',
@@ -116,7 +133,14 @@ const openNote = (sIdx, iIdx) => {
     expandedNotes.value = next;
 };
 
-// Dropdown options
+const templateOptions = computed(() =>
+    (props.templates || []).map((t) => ({
+        value: String(t.id),
+        label: t.name,
+        hint: t.description || '',
+    }))
+);
+
 const storeOptions = computed(() =>
     props.stores.map((s) => ({
         value: String(s.id),
@@ -124,6 +148,21 @@ const storeOptions = computed(() =>
         hint: s.business_entity || s.type || '',
     }))
 );
+
+const businessEntityOptions = computed(() =>
+    (props.businessEntities || []).map((e) => ({
+        value: e.legal_name || e.name,
+        label: e.letter_code ? `${e.legal_name || e.name} (${e.letter_code})` : (e.legal_name || e.name),
+        hint: e.name !== (e.legal_name || e.name) ? e.name : `Kode: ${e.letter_code || '-'}`,
+        id: e.id,
+    }))
+);
+
+const auditModeOptions = [
+    { value: '', label: 'Standar' },
+    { value: 'Operational / Visit', label: 'Operational / Visit' },
+    { value: 'Virtual', label: 'Virtual' },
+];
 
 const auditorOptions = computed(() =>
     (props.auditorSuggestions || []).map((name) => ({
@@ -204,6 +243,10 @@ const applyTemplate = (tpl) => {
     form.responses = cloneSections(tpl.sections);
     openSections.value = new Set(form.responses.length ? [0] : []);
     expandedNotes.value = new Set();
+
+    if (!isEdit.value && !form.store_id && !form.business_entity) {
+        form.target_type = isEntityTemplate(tpl) ? 'business_entity' : 'store';
+    }
 };
 
 const selectTemplate = (tpl) => {
@@ -215,6 +258,11 @@ const selectTemplate = (tpl) => {
     applyTemplate(tpl);
 };
 
+const handleTemplateSelectChange = (val) => {
+    const tpl = findTemplate(val);
+    if (tpl) selectTemplate(tpl);
+};
+
 const confirmTemplateSwitch = () => {
     if (switchConfirm.value.targetTemplate) {
         applyTemplate(switchConfirm.value.targetTemplate);
@@ -222,14 +270,37 @@ const confirmTemplateSwitch = () => {
     switchConfirm.value = { show: false, targetTemplate: null };
 };
 
+const handleTargetTypeChange = (type) => {
+    if (form.target_type === type) return;
+    form.target_type = type;
+    if (type === 'business_entity') {
+        form.store_id = '';
+    }
+    autoMatchHint.value = '';
+};
+
+const handleBusinessEntityChange = (val) => {
+    const str = String(val || '').trim();
+    form.business_entity = str;
+    const match = (props.businessEntities || []).find(
+        (e) =>
+            (e.legal_name || e.name).toLowerCase() === str.toLowerCase() ||
+            String(e.name).toLowerCase() === str.toLowerCase()
+    );
+    form.business_entity_id = match ? match.id : null;
+};
+
 const autoMatchHint = ref('');
 const handleStoreChange = (val) => {
     form.store_id = String(val || '');
     autoMatchHint.value = '';
-    if (isEdit.value || stats.value.answered > 0 || !form.store_id) return;
 
     const store = props.stores.find((s) => String(s.id) === form.store_id);
-    if (!store?.type) return;
+    if (store?.business_entity) {
+        handleBusinessEntityChange(store.business_entity);
+    }
+
+    if (isEdit.value || stats.value.answered > 0 || !form.store_id || !store?.type) return;
 
     const match = props.templates.find(
         (t) => t.store_type_code && String(t.store_type_code).toLowerCase() === String(store.type).toLowerCase()
@@ -250,12 +321,20 @@ const markSectionAllVerified = (sec) => {
     }
 };
 
+const errorMessages = computed(() => Object.values(form.errors || {}).filter(Boolean));
+
 const submitWithStatus = (targetStatus) => {
     form.status = targetStatus;
+    const options = {
+        preserveScroll: true,
+        onError: () => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+    };
     if (isEdit.value) {
-        form.put(route('audit-checklists.update', props.checklist.id), { preserveScroll: true });
+        form.put(route('audit-checklists.update', props.checklist.id), options);
     } else {
-        form.post(route('audit-checklists.store'), { preserveScroll: true });
+        form.post(route('audit-checklists.store'), options);
     }
 };
 
@@ -268,80 +347,117 @@ const formatPct = (val) =>
 
     <AppLayout :title="isEdit ? `Edit Ceklis ${checklist.checklist_number}` : 'Isi Form Ceklis Audit'">
         <form @submit.prevent="submitWithStatus('COMPLETED')" class="space-y-4">
-            <!-- Top Bar -->
-            <div class="flex items-start gap-3">
-                <Link
-                    :href="isEdit ? route('audit-checklists.show', checklist.id) : route('audit-checklists.index')"
-                    class="mt-0.5 inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors shrink-0"
-                >
-                    ← Kembali
-                </Link>
+            <!-- Top Bar with Clean Breadcrumb (IAMS Standard) -->
+            <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                 <div>
+                    <div class="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                        <Link :href="route('audit-checklists.index')" class="hover:text-blue-600 transition-colors">
+                            Form Ceklis Audit
+                        </Link>
+                        <span>/</span>
+                        <span v-if="isEdit">
+                            <Link :href="route('audit-checklists.show', checklist.id)" class="hover:text-blue-600 transition-colors">
+                                {{ checklist.checklist_number }}
+                            </Link>
+                            <span class="mx-1.5">/</span>
+                            <span class="text-gray-900 font-medium">Edit</span>
+                        </span>
+                        <span v-else class="text-gray-900 font-medium">Isi Ceklis Baru</span>
+                    </div>
                     <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
                         {{ isEdit ? `Edit Form Ceklis (${checklist.checklist_number})` : 'Isi Form Ceklis Audit' }}
                     </h1>
-                    <p class="text-xs text-gray-500 mt-1">
-                        Langkah 1: Lengkapi informasi unit &bull; Langkah 2: Tandai hasil pemeriksaan lalu simpan.
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        Lengkapi informasi pemeriksaan lalu tandai hasil setiap item di bawah.
                     </p>
                 </div>
             </div>
 
+            <!-- Global Validation Alert -->
+            <div
+                v-if="errorMessages.length"
+                class="bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-3 text-xs space-y-1"
+            >
+                <div class="font-semibold">Form ceklis belum dapat disimpan. Periksa kembali kolom berikut:</div>
+                <ul class="list-disc list-inside space-y-0.5">
+                    <li v-for="(msg, idx) in errorMessages" :key="idx">{{ msg }}</li>
+                </ul>
+            </div>
+
             <!-- STEP 1: Informasi Pemeriksaan -->
-            <div class="bg-white rounded-lg border border-gray-200 p-4 sm:p-5 space-y-4">
-                <div class="flex items-center justify-between border-b border-gray-100 pb-2.5">
-                    <div class="text-xs font-semibold text-gray-900">1. Informasi Pemeriksaan</div>
+            <div class="bg-white rounded-lg border border-gray-200 shadow-2xs p-4 sm:p-5 space-y-4">
+                <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900">1. Informasi Pemeriksaan</h2>
+                    </div>
                     <button
                         type="button"
                         @click="showAuditLink = !showAuditLink"
-                        class="text-[11px] text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
+                        class="text-xs text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
                     >
-                        {{ showAuditLink ? 'Sembunyikan tautan audit' : '+ Tautkan Surat Tugas Audit (opsional)' }}
+                        {{ showAuditLink ? 'Sembunyikan tautan audit' : '+ Tautkan Surat Tugas' }}
                     </button>
                 </div>
 
-                <!-- Template Picker -->
-                <div class="space-y-1.5">
-                    <label class="block text-xs font-medium text-gray-700">
-                        Template Ceklis <span class="text-red-500">*</span>
-                    </label>
+                <!-- Row 1: Template, Target Type, Primary Target (4 + 3 + 5 = 12 cols) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-start">
+                    <div class="lg:col-span-4">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                            Template Ceklis <span class="text-red-500">*</span>
+                        </label>
+                        <SearchableSelect
+                            v-if="!isEdit"
+                            :model-value="form.checklist_template_id ? String(form.checklist_template_id) : ''"
+                            :options="templateOptions"
+                            placeholder="Pilih template ceklis..."
+                            search-placeholder="Cari template (Finance, Retail, Distribusi...)"
+                            size="form"
+                            @update:model-value="handleTemplateSelectChange"
+                        />
+                        <div v-else class="h-9 flex items-center px-3 rounded-lg border border-gray-200 bg-gray-50 text-xs font-medium text-gray-900">
+                            {{ form.template_name }}
+                        </div>
+                        <p v-if="autoMatchHint" class="text-[11px] text-blue-600 mt-1">
+                            {{ autoMatchHint }}
+                        </p>
+                    </div>
 
-                    <div v-if="!isEdit">
-                        <div v-if="templates.length" class="flex flex-wrap items-center gap-2">
+                    <div class="lg:col-span-3">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                            Target Audit <span class="text-red-500">*</span>
+                        </label>
+                        <div class="grid grid-cols-2 h-9 rounded-lg border border-gray-300 bg-gray-50 p-0.5">
                             <button
-                                v-for="tpl in templates"
-                                :key="tpl.id"
                                 type="button"
-                                @click="selectTemplate(tpl)"
-                                class="px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer"
-                                :class="Number(form.checklist_template_id) === Number(tpl.id)
-                                    ? 'bg-blue-600 text-white border-blue-600'
-                                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'"
+                                @click="handleTargetTypeChange('store')"
+                                class="rounded-md text-xs font-medium transition-colors cursor-pointer truncate px-2"
+                                :class="form.target_type === 'store'
+                                    ? 'bg-white text-gray-900 shadow-2xs'
+                                    : 'text-gray-600 hover:text-gray-900'"
                             >
-                                {{ tpl.name }}
+                                Toko / Gudang
+                            </button>
+                            <button
+                                type="button"
+                                @click="handleTargetTypeChange('business_entity')"
+                                class="rounded-md text-xs font-medium transition-colors cursor-pointer truncate px-2"
+                                :class="form.target_type === 'business_entity'
+                                    ? 'bg-white text-gray-900 shadow-2xs'
+                                    : 'text-gray-600 hover:text-gray-900'"
+                            >
+                                Badan Usaha
                             </button>
                         </div>
-                        <div v-else class="text-xs text-gray-500 py-1">
-                            Belum ada template ceklis. Tambahkan template terlebih dahulu di menu <strong>Form Ceklis</strong> (Master Data).
-                        </div>
-                    </div>
-                    <div v-else class="text-xs font-semibold text-gray-900 py-0.5">
-                        {{ form.template_name }}
                     </div>
 
-                    <p v-if="autoMatchHint" class="text-[11px] text-blue-600">
-                        {{ autoMatchHint }}
-                    </p>
-                </div>
-
-                <!-- Metadata Inputs Grid (Uniform h-9 rounded-lg) -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5">
-                    <div class="lg:col-span-5">
-                        <label class="block text-xs font-medium text-gray-700 mb-1">
-                            Unit / Toko / Gudang / HO <span class="text-red-500">*</span>
+                    <div v-if="form.target_type === 'store'" class="lg:col-span-5">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                            Unit / Toko / Gudang / Cabang <span class="text-red-500">*</span>
                         </label>
                         <SearchableSelect
                             :model-value="form.store_id"
                             :options="storeOptions"
+                            :invalid="Boolean(form.errors.store_id)"
                             placeholder="Cari nama atau kode unit..."
                             search-placeholder="Ketik nama atau kode..."
                             size="form"
@@ -352,28 +468,70 @@ const formatPct = (val) =>
                         </p>
                     </div>
 
+                    <div v-else class="lg:col-span-5">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                            Badan Usaha yang Diaudit <span class="text-red-500">*</span>
+                        </label>
+                        <SearchableSelect
+                            :model-value="form.business_entity"
+                            :options="businessEntityOptions"
+                            :invalid="Boolean(form.errors.business_entity)"
+                            allow-custom
+                            placeholder="Pilih PT / CV atau ketik manual..."
+                            search-placeholder="Cari nama / kode badan usaha..."
+                            size="form"
+                            @update:model-value="handleBusinessEntityChange"
+                        />
+                        <p v-if="form.errors.business_entity" class="text-[11px] text-red-600 mt-1">
+                            {{ form.errors.business_entity }}
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Row 2: Balanced Metadata Inputs (12/12 full width) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
+                    <div v-if="form.target_type === 'store'" class="lg:col-span-3">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                            Badan Usaha
+                        </label>
+                        <SearchableSelect
+                            :model-value="form.business_entity"
+                            :options="businessEntityOptions"
+                            allow-custom
+                            clearable
+                            placeholder="Pilih / ketik badan usaha..."
+                            search-placeholder="Cari PT / CV atau ketik..."
+                            size="form"
+                            @update:model-value="handleBusinessEntityChange"
+                        />
+                        <p v-if="form.errors.business_entity" class="text-[11px] text-red-600 mt-1">
+                            {{ form.errors.business_entity }}
+                        </p>
+                    </div>
+
                     <div class="lg:col-span-2">
-                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
                             Tanggal <span class="text-red-500">*</span>
                         </label>
                         <input
                             v-model="form.check_date"
                             type="date"
                             required
-                            class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                            class="w-full h-9 text-xs text-gray-900 rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         />
                         <p v-if="form.errors.check_date" class="text-[11px] text-red-600 mt-1">
                             {{ form.errors.check_date }}
                         </p>
                     </div>
 
-                    <div class="lg:col-span-3">
-                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                    <div :class="form.target_type === 'store' ? 'lg:col-span-3' : 'lg:col-span-4'">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
                             Auditor <span class="text-red-500">*</span>
                         </label>
                         <SearchableSelect
                             v-model="form.auditor_name"
                             :options="auditorOptions"
+                            :invalid="Boolean(form.errors.auditor_name)"
                             size="form"
                             allow-custom
                             placeholder="Pilih atau ketik nama auditor..."
@@ -384,23 +542,37 @@ const formatPct = (val) =>
                         </p>
                     </div>
 
-                    <div class="lg:col-span-2">
-                        <label class="block text-xs font-medium text-gray-700 mb-1">
-                            PIC Unit <span class="font-normal text-gray-400">(Opsional)</span>
+                    <div :class="form.target_type === 'store' ? 'lg:col-span-2' : 'lg:col-span-3'">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                            PIC Unit / Divisi
                         </label>
                         <input
                             v-model="form.auditee_pic"
                             type="text"
                             placeholder="Kepala Toko / PIC"
-                            class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                            class="w-full h-9 text-xs text-gray-900 rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         />
+                    </div>
+
+                    <div :class="form.target_type === 'store' ? 'lg:col-span-2' : 'lg:col-span-3'">
+                        <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                            Tipe Audit
+                        </label>
+                        <select
+                            v-model="form.audit_mode"
+                            class="w-full h-9 text-xs text-gray-900 rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        >
+                            <option v-for="m in auditModeOptions" :key="m.value" :value="m.value">
+                                {{ m.label }}
+                            </option>
+                        </select>
                     </div>
                 </div>
 
                 <!-- Optional Audit Link (only shown when toggled) -->
                 <div v-if="showAuditLink" class="pt-1 max-w-md">
-                    <label class="block text-xs font-medium text-gray-700 mb-1">
-                        Tautkan Surat Tugas Audit <span class="font-normal text-gray-400">(Opsional)</span>
+                    <label class="block text-[11px] font-medium text-gray-600 mb-1">
+                        Tautkan Surat Tugas Audit
                     </label>
                     <SearchableSelect
                         v-model="form.audit_id"
@@ -414,10 +586,10 @@ const formatPct = (val) =>
             </div>
 
             <!-- STEP 2: Sticky Progress & Action Bar -->
-            <div class="sticky top-14 sm:top-16 z-10 bg-white rounded-lg border border-gray-200 shadow-2xs px-4 py-2.5 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+            <div class="sticky top-14 sm:top-16 z-10 bg-white rounded-lg border border-gray-200 shadow-2xs px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                    <div class="flex items-center gap-2">
-                        <span class="font-semibold text-gray-900">2. Daftar Ceklis</span>
+                    <div class="flex items-center gap-2.5">
+                        <h2 class="text-sm font-semibold text-gray-900">2. Daftar Ceklis</h2>
                         <span class="text-gray-300">|</span>
                         <span class="text-gray-700 tabular-nums">
                             <strong class="text-gray-900">{{ stats.answered }}/{{ stats.total }}</strong> terisi
@@ -430,7 +602,7 @@ const formatPct = (val) =>
                         </div>
                     </div>
 
-                    <div class="flex items-center gap-2.5 text-[11px] text-gray-600 tabular-nums">
+                    <div class="flex items-center gap-2.5 text-xs text-gray-600 tabular-nums">
                         <span>Sesuai: <strong class="text-gray-900">{{ stats.verified }}</strong></span>
                         <span class="text-gray-300">|</span>
                         <span>
@@ -501,7 +673,7 @@ const formatPct = (val) =>
                             <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-blue-600 text-white text-[11px] font-semibold shrink-0">
                                 {{ String.fromCharCode(65 + (sIdx % 26)) }}
                             </span>
-                            <div class="text-xs font-semibold text-gray-900 truncate">
+                            <div class="text-[13px] font-semibold text-gray-900 truncate">
                                 {{ sec.title }}
                             </div>
                         </div>

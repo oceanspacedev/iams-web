@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
             SampleDataSeeder::class,
             UserSeeder::class,
             CsaStoresSeeder::class,
+            ChecklistTemplateSeeder::class,
         ]);
     }
 }

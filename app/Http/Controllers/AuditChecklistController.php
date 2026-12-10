@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Audit;
 use App\Models\AuditChecklist;
+use App\Models\BusinessEntity;
 use App\Models\ChecklistTemplate;
 use App\Models\Store;
 use App\Models\User;
@@ -13,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -22,10 +24,12 @@ class AuditChecklistController extends Controller
     public function index(Request $request): Response
     {
         $filters = [
-            'search'      => trim((string) $request->input('search', '')),
-            'template_id' => trim((string) $request->input('template_id', '')),
-            'store_id'    => trim((string) $request->input('store_id', '')),
-            'status'      => trim((string) $request->input('status', '')),
+            'search'          => trim((string) $request->input('search', '')),
+            'template_id'     => trim((string) $request->input('template_id', '')),
+            'store_id'        => trim((string) $request->input('store_id', '')),
+            'business_entity' => trim((string) $request->input('business_entity', '')),
+            'period'          => trim((string) $request->input('period', '')),
+            'status'          => trim((string) $request->input('status', '')),
         ];
 
         $query = AuditChecklist::query()
@@ -41,6 +45,7 @@ class AuditChecklistController extends Controller
                     ->orWhere('store_name', 'like', $term)
                     ->orWhere('store_code', 'like', $term)
                     ->orWhere('business_entity', 'like', $term)
+                    ->orWhere('audit_mode', 'like', $term)
                     ->orWhere('auditor_name', 'like', $term)
                     ->orWhere('auditee_pic', 'like', $term);
             });
@@ -52,6 +57,24 @@ class AuditChecklistController extends Controller
 
         if ($filters['store_id'] !== '') {
             $query->where('store_id', (int) $filters['store_id']);
+        }
+
+        if ($filters['business_entity'] !== '') {
+            $matchedEntity = BusinessEntity::resolveForStore($filters['business_entity'])->first();
+            $query->where(function ($q) use ($filters, $matchedEntity) {
+                $q->where('business_entity', 'like', '%' . $filters['business_entity'] . '%');
+                if ($matchedEntity) {
+                    $q->orWhere('business_entity_id', $matchedEntity->id)
+                        ->orWhere('business_entity', 'like', '%' . $matchedEntity->name . '%')
+                        ->orWhere('business_entity', 'like', '%' . $matchedEntity->letterheadName() . '%');
+                }
+            });
+        }
+
+        if (preg_match('/^\d{4}-\d{2}$/', $filters['period'])) {
+            [$year, $month] = explode('-', $filters['period']);
+            $query->whereYear('check_date', (int) $year)
+                ->whereMonth('check_date', (int) $month);
         }
 
         if (in_array($filters['status'], [AuditChecklist::STATUS_DRAFT, AuditChecklist::STATUS_COMPLETED], true)) {
@@ -81,12 +104,49 @@ class AuditChecklistController extends Controller
             ->orderBy('name')
             ->get(['id', 'code', 'name']);
 
+        $businessEntities = BusinessEntity::active()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (BusinessEntity $e) => [
+                'id'          => $e->id,
+                'name'        => $e->name,
+                'legal_name'  => $e->letterheadName(),
+                'letter_code' => $e->letterCode(),
+            ])
+            ->values();
+
+        $dbPeriods = AuditChecklist::query()
+            ->whereNotNull('check_date')
+            ->distinct()
+            ->pluck('check_date')
+            ->map(fn ($d) => Carbon::parse($d)->format('Y-m'))
+            ->filter();
+
+        // Fallback/recent 6 months so filter & export modal always have crisp choices
+        $recentPeriods = collect(range(0, 5))
+            ->map(fn (int $i) => Carbon::now()->startOfMonth()->subMonths($i)->format('Y-m'));
+
+        $periodOptions = $dbPeriods
+            ->merge($recentPeriods)
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->map(fn (string $ym) => [
+                'value' => $ym,
+                'label' => Carbon::createFromFormat('Y-m', $ym)->locale('id')->translatedFormat('F Y'),
+            ])
+            ->all();
+
         return Inertia::render('AuditChecklists/Index', [
             'checklists'       => $records->map(fn (AuditChecklist $c) => $this->serializeSummary($c))->values(),
             'summary'          => $summary,
             'filters'          => $filters,
             'templates'        => $templates,
             'stores'           => $stores,
+            'businessEntities' => $businessEntities,
+            'periodOptions'    => $periodOptions,
+            'defaultPeriod'    => Carbon::now()->format('Y-m'),
             'canManageMasters' => (bool) $request->user()?->hasRole('admin'),
         ]);
     }
@@ -161,10 +221,14 @@ class AuditChecklistController extends Controller
                 'checklist_number'      => $auditChecklist->checklist_number,
                 'checklist_template_id' => $auditChecklist->checklist_template_id,
                 'template_name'         => $auditChecklist->template_name,
+                'target_type'           => $auditChecklist->target_type ?: AuditChecklist::TARGET_STORE,
                 'store_id'              => $auditChecklist->store_id,
                 'store_name'            => $auditChecklist->store_name,
+                'business_entity'       => $auditChecklist->business_entity ?? '',
+                'business_entity_id'    => $auditChecklist->business_entity_id,
                 'audit_id'              => $auditChecklist->audit_id,
                 'check_date'            => $auditChecklist->check_date?->format('Y-m-d'),
+                'audit_mode'            => $auditChecklist->audit_mode ?? '',
                 'auditor_name'          => $auditChecklist->auditor_name,
                 'auditee_pic'           => $auditChecklist->auditee_pic ?? '',
                 'general_notes'         => $auditChecklist->general_notes ?? '',
@@ -216,6 +280,66 @@ class AuditChecklistController extends Controller
         $auditChecklist->load('audit:id,audit_number');
 
         return $exporter->export($auditChecklist);
+    }
+
+    public function exportMatrixExcel(
+        Request $request,
+        AuditChecklistExcelExportService $exporter
+    ): BinaryFileResponse|RedirectResponse {
+        $rawTemplateId = trim((string) $request->input('template_id', 'all'));
+        $period = trim((string) $request->input('period', ''));
+        $businessEntity = trim((string) $request->input('business_entity', ''));
+
+        if ($rawTemplateId === '' || $rawTemplateId === 'all') {
+            return $exporter->exportFullWorkbook(
+                $period !== '' ? $period : null,
+                $businessEntity !== '' ? $businessEntity : null
+            );
+        }
+
+        $templateId = (int) $rawTemplateId;
+        $template = ChecklistTemplate::with(['sections.items'])->find($templateId);
+        if (!$template) {
+            return redirect()
+                ->route('audit-checklists.index')
+                ->with('error', 'Pilih Template Ceklis terlebih dahulu untuk mengunduh rekap Excel.');
+        }
+
+        $query = AuditChecklist::query()
+            ->where('checklist_template_id', $template->id)
+            ->orderBy('check_date')
+            ->orderBy('store_name');
+
+        if (preg_match('/^\d{4}-\d{2}$/', $period)) {
+            [$year, $month] = explode('-', $period);
+            $query->whereYear('check_date', (int) $year)
+                ->whereMonth('check_date', (int) $month);
+        }
+
+        if ($businessEntity !== '') {
+            $matchedEntity = BusinessEntity::resolveForStore($businessEntity)->first();
+            $query->where(function ($q) use ($businessEntity, $matchedEntity) {
+                $q->where('business_entity', 'like', '%' . $businessEntity . '%');
+                if ($matchedEntity) {
+                    $q->orWhere('business_entity_id', $matchedEntity->id)
+                        ->orWhere('business_entity', 'like', '%' . $matchedEntity->name . '%')
+                        ->orWhere('business_entity', 'like', '%' . $matchedEntity->letterheadName() . '%');
+                }
+            });
+        }
+
+        $checklists = $query->get();
+        if ($checklists->isEmpty()) {
+            return redirect()
+                ->route('audit-checklists.index', array_filter([
+                    'template_id'     => $template->id,
+                    'period'          => $period ?: null,
+                    'business_entity' => $businessEntity ?: null,
+                ]))
+                ->with('error', "Belum ada hasil Form Ceklis untuk template \"{$template->name}\" pada filter yang dipilih.");
+        }
+
+        return $exporter->exportMatrix($template, $checklists, $period ?: null);
     }
 
     /**
@@ -278,9 +402,22 @@ class AuditChecklistController extends Controller
             ->unique()
             ->values();
 
+        $businessEntities = BusinessEntity::active()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (BusinessEntity $e) => [
+                'id'          => $e->id,
+                'name'        => $e->name,
+                'legal_name'  => $e->letterheadName(),
+                'letter_code' => $e->letterCode(),
+            ])
+            ->values();
+
         return [
             'templates'          => $templates,
             'stores'             => $stores,
+            'businessEntities'   => $businessEntities,
             'audits'             => $audits,
             'auditorSuggestions' => $auditorSuggestions,
             'defaultAuditor'     => $request->user()?->name ?? '',
@@ -296,9 +433,13 @@ class AuditChecklistController extends Controller
         $validated = $request->validate([
             'checklist_template_id'         => ['nullable', 'exists:checklist_templates,id'],
             'template_name'                 => ['nullable', 'string', 'max:150'],
-            'store_id'                      => ['required', 'exists:stores,id'],
+            'target_type'                   => ['required', Rule::in([AuditChecklist::TARGET_STORE, AuditChecklist::TARGET_BUSINESS_ENTITY])],
+            'store_id'                      => ['nullable', 'required_if:target_type,' . AuditChecklist::TARGET_STORE, 'exists:stores,id'],
+            'business_entity_id'            => ['nullable', 'exists:business_entities,id'],
+            'business_entity'               => ['nullable', 'required_if:target_type,' . AuditChecklist::TARGET_BUSINESS_ENTITY, 'string', 'max:200'],
             'audit_id'                      => ['nullable', 'exists:audits,id'],
             'check_date'                    => ['required', 'date'],
+            'audit_mode'                    => ['nullable', 'string', 'max:50'],
             'auditor_name'                  => ['required', 'string', 'max:150'],
             'auditee_pic'                   => ['nullable', 'string', 'max:150'],
             'general_notes'                 => ['nullable', 'string', 'max:3000'],
@@ -310,11 +451,15 @@ class AuditChecklistController extends Controller
             'responses.*.items.*.answer'    => ['nullable', 'in:VERIFIED,NOT_VERIFIED,NA'],
             'responses.*.items.*.note'      => ['nullable', 'string', 'max:500'],
         ], [
-            'store_id.required'   => 'Pilih Unit / Toko / Gudang / HO terlebih dahulu.',
-            'responses.required'  => 'Daftar item ceklis tidak boleh kosong.',
+            'store_id.required_if'        => 'Pilih Unit / Toko / Gudang / Cabang terlebih dahulu.',
+            'business_entity.required_if' => 'Pilih atau ketik nama Badan Usaha terlebih dahulu.',
+            'responses.required'          => 'Daftar item ceklis tidak boleh kosong.',
         ]);
 
-        $store = Store::withTrashed()->findOrFail($validated['store_id']);
+        $targetType = $validated['target_type'];
+        $store = !empty($validated['store_id'])
+            ? Store::withTrashed()->findOrFail($validated['store_id'])
+            : null;
         $template = !empty($validated['checklist_template_id'])
             ? ChecklistTemplate::find($validated['checklist_template_id'])
             : null;
@@ -323,6 +468,38 @@ class AuditChecklistController extends Controller
             ?? (filled($validated['template_name'] ?? null) ? trim((string) $validated['template_name']) : null)
             ?? $existing?->template_name
             ?? 'Form Ceklis Audit';
+
+        $rawEntityInput = trim((string) ($validated['business_entity'] ?? ''));
+        $entityModel = !empty($validated['business_entity_id'])
+            ? BusinessEntity::find($validated['business_entity_id'])
+            : null;
+
+        if (!$entityModel && $rawEntityInput !== '') {
+            $entityModel = BusinessEntity::resolveForStore($rawEntityInput)->first();
+        }
+
+        if ($targetType === AuditChecklist::TARGET_BUSINESS_ENTITY) {
+            $resolvedEntityName = $entityModel
+                ? $entityModel->letterheadName()
+                : $rawEntityInput;
+            $storeId = null;
+            $storeName = $resolvedEntityName;
+            $storeCode = $entityModel?->letterCode();
+            $businessEntityName = $resolvedEntityName;
+            $businessEntityId = $entityModel?->id;
+        } else {
+            $resolvedEntityText = $rawEntityInput !== ''
+                ? $rawEntityInput
+                : (string) ($store?->business_entity ?? '');
+            if (!$entityModel && $resolvedEntityText !== '') {
+                $entityModel = BusinessEntity::resolveForStore($resolvedEntityText)->first();
+            }
+            $storeId = $store?->id;
+            $storeName = $store?->name ?? '-';
+            $storeCode = $store?->code;
+            $businessEntityName = $resolvedEntityText !== '' ? $resolvedEntityText : null;
+            $businessEntityId = $entityModel?->id;
+        }
 
         $cleanSections = [];
         foreach ($validated['responses'] as $sec) {
@@ -351,12 +528,15 @@ class AuditChecklistController extends Controller
         return [
             'checklist_template_id' => $template?->id ?? $existing?->checklist_template_id,
             'template_name'         => $templateName,
-            'store_id'              => $store->id,
-            'store_name'            => $store->name,
-            'store_code'            => $store->code,
-            'business_entity'       => $store->business_entity,
+            'target_type'           => $targetType,
+            'store_id'              => $storeId,
+            'store_name'            => $storeName,
+            'store_code'            => $storeCode,
+            'business_entity'       => $businessEntityName,
+            'business_entity_id'    => $businessEntityId,
             'audit_id'              => !empty($validated['audit_id']) ? (int) $validated['audit_id'] : null,
             'check_date'            => Carbon::parse($validated['check_date'])->format('Y-m-d'),
+            'audit_mode'            => filled($validated['audit_mode'] ?? null) ? trim((string) $validated['audit_mode']) : null,
             'auditor_name'          => trim((string) $validated['auditor_name']),
             'auditee_pic'           => filled($validated['auditee_pic'] ?? null) ? trim((string) $validated['auditee_pic']) : null,
             'general_notes'         => filled($validated['general_notes'] ?? null) ? trim((string) $validated['general_notes']) : null,
@@ -376,14 +556,17 @@ class AuditChecklistController extends Controller
             'checklist_number'   => $c->checklist_number,
             'template_id'        => $c->checklist_template_id,
             'template_name'      => $c->template_name,
+            'target_type'        => $c->target_type ?: AuditChecklist::TARGET_STORE,
             'store_id'           => $c->store_id,
             'store_name'         => $c->store_name,
             'store_code'         => $c->store_code,
             'business_entity'    => $c->business_entity,
+            'business_entity_id' => $c->business_entity_id,
             'audit_id'           => $c->audit_id,
             'audit_number'       => $c->audit?->audit_number,
             'check_date'         => $c->check_date?->format('Y-m-d'),
             'check_date_display' => $c->check_date?->format('d/m/Y'),
+            'audit_mode'         => $c->audit_mode,
             'auditor_name'       => $c->auditor_name,
             'auditee_pic'        => $c->auditee_pic,
             'status'             => $c->status,

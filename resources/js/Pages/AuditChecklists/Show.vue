@@ -44,35 +44,34 @@ const handleDelete = () => {
 
     <AppLayout :title="`Detail Ceklis ${checklist.checklist_number}`">
         <div class="space-y-4">
-            <!-- Top Action Bar -->
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div class="flex items-start gap-3">
-                    <Link
-                        :href="route('audit-checklists.index')"
-                        class="mt-0.5 inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors shrink-0"
-                    >
-                        ← Kembali
-                    </Link>
-                    <div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight tabular-nums">
-                                {{ checklist.checklist_number }}
-                            </h1>
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
-                                :class="checklist.status === 'COMPLETED'
-                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                    : 'bg-gray-100 text-gray-700 border border-gray-300'"
-                            >
-                                {{ checklist.status_label }}
-                            </span>
-                        </div>
-                        <p class="text-xs text-gray-500 mt-1">
-                            {{ checklist.template_name }} &bull; {{ checklist.store_name }}
-                            <span v-if="checklist.store_code">({{ checklist.store_code }})</span>
-                            &bull; {{ checklist.check_date_display }}
-                        </p>
+            <!-- Top Action Bar (Clean Breadcrumb + Right Actions) -->
+            <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                <div>
+                    <div class="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                        <Link :href="route('audit-checklists.index')" class="hover:text-blue-600 transition-colors">
+                            Form Ceklis Audit
+                        </Link>
+                        <span>/</span>
+                        <span class="text-gray-900 font-medium tabular-nums">{{ checklist.checklist_number }}</span>
                     </div>
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight tabular-nums">
+                            {{ checklist.checklist_number }}
+                        </h1>
+                        <span
+                            class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
+                            :class="checklist.status === 'COMPLETED'
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                        >
+                            {{ checklist.status_label }}
+                        </span>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        {{ checklist.template_name }} &bull; {{ checklist.store_name }}
+                        <span v-if="checklist.store_code">({{ checklist.store_code }})</span>
+                        &bull; {{ checklist.check_date_display }}
+                    </p>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -144,63 +143,68 @@ const handleDelete = () => {
                 </div>
             </div>
 
-            <!-- Metadata Card -->
-            <div class="bg-white rounded-lg border border-gray-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5 text-xs">
+            <!-- Metadata Card (Clean 3x2 Label-above-Value Grid) -->
+            <div class="bg-white rounded-lg border border-gray-200 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4">
                 <div>
-                    <span class="text-gray-500">Unit / Lokasi:</span>
-                    <span class="font-medium text-gray-900 ml-1.5">
+                    <div class="text-[11px] font-medium text-gray-500">
+                        {{ checklist.target_type === 'business_entity' ? 'Badan Usaha' : 'Unit / Lokasi' }}
+                    </div>
+                    <div class="text-xs font-semibold text-gray-900 mt-0.5">
                         {{ checklist.store_name }}
                         <span v-if="checklist.store_code" class="text-gray-500 font-normal">({{ checklist.store_code }})</span>
-                    </span>
+                    </div>
+                </div>
+                <div v-if="checklist.target_type !== 'business_entity'">
+                    <div class="text-[11px] font-medium text-gray-500">Badan Usaha</div>
+                    <div class="text-xs font-semibold text-gray-900 mt-0.5">{{ checklist.business_entity || '-' }}</div>
+                </div>
+                <div v-else>
+                    <div class="text-[11px] font-medium text-gray-500">Tipe Audit</div>
+                    <div class="text-xs font-semibold text-gray-900 mt-0.5">{{ checklist.audit_mode || 'Standar' }}</div>
                 </div>
                 <div>
-                    <span class="text-gray-500">Badan Usaha:</span>
-                    <span class="font-medium text-gray-900 ml-1.5">{{ checklist.business_entity || '-' }}</span>
+                    <div class="text-[11px] font-medium text-gray-500">Tanggal Pemeriksaan</div>
+                    <div class="text-xs font-semibold text-gray-900 mt-0.5 tabular-nums">
+                        {{ checklist.check_date_display }}
+                        <span v-if="checklist.audit_mode && checklist.target_type !== 'business_entity'" class="text-gray-500 font-normal">&bull; {{ checklist.audit_mode }}</span>
+                    </div>
                 </div>
                 <div>
-                    <span class="text-gray-500">Tanggal Pemeriksaan:</span>
-                    <span class="font-medium text-gray-900 ml-1.5 tabular-nums">{{ checklist.check_date_display }}</span>
+                    <div class="text-[11px] font-medium text-gray-500">Auditor</div>
+                    <div class="text-xs font-semibold text-gray-900 mt-0.5">{{ checklist.auditor_name }}</div>
                 </div>
                 <div>
-                    <span class="text-gray-500">Auditor:</span>
-                    <span class="font-medium text-gray-900 ml-1.5">{{ checklist.auditor_name }}</span>
+                    <div class="text-[11px] font-medium text-gray-500">PIC Unit / Auditee</div>
+                    <div class="text-xs font-semibold text-gray-900 mt-0.5">{{ checklist.auditee_pic || '-' }}</div>
                 </div>
                 <div>
-                    <span class="text-gray-500">PIC Unit / Auditee:</span>
-                    <span class="font-medium text-gray-900 ml-1.5">{{ checklist.auditee_pic || '-' }}</span>
-                </div>
-                <div>
-                    <span class="text-gray-500">Tautan Surat Tugas:</span>
-                    <span class="font-medium text-gray-900 ml-1.5">{{ checklist.audit_number || '-' }}</span>
+                    <div class="text-[11px] font-medium text-gray-500">Tautan Surat Tugas</div>
+                    <div class="text-xs font-semibold text-gray-900 mt-0.5">{{ checklist.audit_number || '-' }}</div>
                 </div>
             </div>
 
-            <!-- Failed Items Callout (only shown if any Tidak Sesuai items exist) -->
+            <!-- Failed Items Callout -->
             <div
                 v-if="checklist.failed_items && checklist.failed_items.length"
-                class="bg-white rounded-lg border border-gray-200 border-l-4 border-l-red-700 overflow-hidden"
+                class="bg-white rounded-lg border border-red-200 overflow-hidden"
             >
-                <div class="px-4 py-2.5 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-                    <h2 class="text-xs font-semibold text-gray-900 uppercase tracking-wider">
-                        Ringkasan Item Tidak Sesuai ({{ checklist.failed_items.length }})
+                <div class="px-4 py-2.5 bg-red-50/70 border-b border-red-100 flex items-center justify-between">
+                    <h2 class="text-xs font-semibold text-red-900">
+                        Item Tidak Sesuai ({{ checklist.failed_items.length }})
                     </h2>
                 </div>
                 <div class="divide-y divide-gray-100 text-xs">
                     <div
                         v-for="fi in checklist.failed_items"
                         :key="fi.no"
-                        class="px-4 py-2.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5"
+                        class="px-4 py-2.5 space-y-1"
                     >
-                        <div>
-                            <div class="text-gray-900 font-medium">
-                                <span class="text-gray-400 tabular-nums mr-1.5">{{ fi.no }}.</span>
-                                {{ fi.label }}
-                            </div>
-                            <div class="text-[11px] text-gray-500 mt-0.5">
-                                {{ fi.section_label }}
-                            </div>
+                        <div class="text-gray-900 font-medium">
+                            <span class="text-gray-400 tabular-nums mr-1.5">{{ fi.no }}.</span>
+                            {{ fi.label }}
+                            <span class="text-[11px] font-normal text-gray-500 ml-1.5">({{ fi.section_label }})</span>
                         </div>
-                        <div v-if="fi.note" class="text-xs text-red-800 sm:text-right sm:max-w-xs shrink-0">
+                        <div v-if="fi.note" class="text-xs text-red-700 pl-5">
                             Catatan: {{ fi.note }}
                         </div>
                     </div>
@@ -239,12 +243,20 @@ const handleDelete = () => {
                                     </td>
                                     <td class="px-4 py-2.5 text-center whitespace-nowrap align-top">
                                         <span
-                                            class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
-                                            :class="item.answer === 'VERIFIED'
-                                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                                : item.answer === 'NOT_VERIFIED'
-                                                    ? 'bg-red-600 text-white'
-                                                    : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                                            v-if="item.answer === 'VERIFIED'"
+                                            class="text-xs font-medium text-gray-700"
+                                        >
+                                            ✓ Sesuai
+                                        </span>
+                                        <span
+                                            v-else-if="item.answer === 'NOT_VERIFIED'"
+                                            class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200"
+                                        >
+                                            ✗ Tidak Sesuai
+                                        </span>
+                                        <span
+                                            v-else
+                                            class="text-[11px] text-gray-500"
                                         >
                                             {{ answerText(item.answer) }}
                                         </span>
@@ -264,7 +276,7 @@ const handleDelete = () => {
                 v-if="checklist.general_notes"
                 class="bg-white rounded-lg border border-gray-200 p-4 space-y-1.5"
             >
-                <div class="text-xs font-semibold text-gray-900 uppercase tracking-wider">
+                <div class="text-xs font-semibold text-gray-900">
                     Catatan Umum / Kesimpulan
                 </div>
                 <p class="text-xs text-gray-700 whitespace-pre-line leading-relaxed">

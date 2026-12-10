@@ -209,7 +209,7 @@
 
     <table class="meta-table">
         <tr>
-            <td class="meta-label">Unit / Lokasi</td>
+            <td class="meta-label">{{ $checklist->target_type === \App\Models\AuditChecklist::TARGET_BUSINESS_ENTITY ? 'Badan Usaha' : 'Unit / Lokasi' }}</td>
             <td class="meta-val">
                 <strong>{{ $checklist->store_name }}</strong>
                 @if($checklist->store_code)
@@ -217,7 +217,12 @@
                 @endif
             </td>
             <td class="meta-label">Tanggal Ceklis</td>
-            <td class="meta-val">{{ $checklist->check_date ? $checklist->check_date->format('d/m/Y') : '-' }}</td>
+            <td class="meta-val">
+                {{ $checklist->check_date ? $checklist->check_date->format('d/m/Y') : '-' }}
+                @if($checklist->audit_mode)
+                    &bull; {{ $checklist->audit_mode }}
+                @endif
+            </td>
         </tr>
         <tr>
             <td class="meta-label">Badan Usaha</td>

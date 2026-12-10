@@ -14,6 +14,9 @@ class AuditChecklist extends Model
     public const STATUS_DRAFT = 'DRAFT';
     public const STATUS_COMPLETED = 'COMPLETED';
 
+    public const TARGET_STORE = 'store';
+    public const TARGET_BUSINESS_ENTITY = 'business_entity';
+
     public const ANSWER_VERIFIED = 'VERIFIED';
     public const ANSWER_NOT_VERIFIED = 'NOT_VERIFIED';
     public const ANSWER_NA = 'NA';
@@ -22,12 +25,15 @@ class AuditChecklist extends Model
         'checklist_number',
         'checklist_template_id',
         'template_name',
+        'target_type',
         'store_id',
         'store_name',
         'store_code',
         'business_entity',
+        'business_entity_id',
         'audit_id',
         'check_date',
+        'audit_mode',
         'auditor_name',
         'auditee_pic',
         'general_notes',
@@ -61,6 +67,11 @@ class AuditChecklist extends Model
     public function store(): BelongsTo
     {
         return $this->belongsTo(Store::class)->withTrashed();
+    }
+
+    public function businessEntity(): BelongsTo
+    {
+        return $this->belongsTo(BusinessEntity::class, 'business_entity_id');
     }
 
     public function audit(): BelongsTo

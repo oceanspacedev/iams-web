@@ -15,7 +15,7 @@ const props = defineProps({
     },
     filters: {
         type: Object,
-        default: () => ({ search: '', template_id: '', store_id: '', status: '' }),
+        default: () => ({ search: '', template_id: '', store_id: '', business_entity: '', period: '', status: '' }),
     },
     templates: {
         type: Array,
@@ -24,6 +24,18 @@ const props = defineProps({
     stores: {
         type: Array,
         default: () => [],
+    },
+    businessEntities: {
+        type: Array,
+        default: () => [],
+    },
+    periodOptions: {
+        type: Array,
+        default: () => [],
+    },
+    defaultPeriod: {
+        type: String,
+        default: '',
     },
     canManageMasters: {
         type: Boolean,
@@ -34,10 +46,12 @@ const props = defineProps({
 const search = ref(props.filters.search || '');
 const templateId = ref(props.filters.template_id || '');
 const storeId = ref(props.filters.store_id || '');
+const businessEntity = ref(props.filters.business_entity || '');
+const period = ref(props.filters.period || '');
 const statusFilter = ref(props.filters.status || '');
 
 const hasActiveFilter = computed(() =>
-    Boolean(search.value || templateId.value || storeId.value || statusFilter.value)
+    Boolean(search.value || templateId.value || storeId.value || businessEntity.value || period.value || statusFilter.value)
 );
 
 const applyFilter = () => {
@@ -48,6 +62,8 @@ const applyFilter = () => {
             search: search.value.trim() || undefined,
             template_id: templateId.value || undefined,
             store_id: storeId.value || undefined,
+            business_entity: businessEntity.value || undefined,
+            period: period.value || undefined,
             status: statusFilter.value || undefined,
         },
         { preserveState: true, replace: true }
@@ -58,10 +74,37 @@ const resetFilter = () => {
     search.value = '';
     templateId.value = '';
     storeId.value = '';
+    businessEntity.value = '';
+    period.value = '';
     statusFilter.value = '';
     currentPage.value = 1;
     router.get(route('audit-checklists.index'), {}, { preserveState: false });
 };
+
+const matrixModal = ref({
+    show: false,
+    template_id: '',
+    period: '',
+    business_entity: '',
+});
+
+const openMatrixModal = () => {
+    matrixModal.value = {
+        show: true,
+        template_id: templateId.value || 'all',
+        period: period.value || props.defaultPeriod || '',
+        business_entity: businessEntity.value || '',
+    };
+};
+
+const matrixDownloadUrl = computed(() => {
+    if (!matrixModal.value.template_id) return '#';
+    return route('audit-checklists.export-matrix-excel', {
+        template_id: matrixModal.value.template_id,
+        period: matrixModal.value.period || undefined,
+        business_entity: matrixModal.value.business_entity || undefined,
+    });
+});
 
 const perPage = 20;
 const currentPage = ref(1);
@@ -121,7 +164,16 @@ const handleConfirm = () => {
                     </p>
                 </div>
 
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                        v-if="templates.length"
+                        type="button"
+                        @click="openMatrixModal"
+                        class="inline-flex items-center justify-center px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors cursor-pointer"
+                    >
+                        Export Rekap Excel
+                    </button>
+
                     <Link
                         v-if="canManageMasters"
                         :href="route('admin.checklist-masters.index')"
@@ -182,18 +234,18 @@ const handleConfirm = () => {
 
                 <!-- Filter Bar -->
                 <div class="bg-white rounded-lg border border-gray-200 p-3.5">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-                        <div class="lg:col-span-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                        <div>
                             <input
                                 v-model="search"
                                 type="text"
-                                placeholder="Cari nomor ceklis, toko/unit, auditor, atau PIC..."
+                                placeholder="Cari nomor, unit, auditor..."
                                 class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                                 @keyup.enter="applyFilter"
                             />
                         </div>
 
-                        <div class="lg:col-span-3">
+                        <div>
                             <select
                                 v-model="templateId"
                                 class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
@@ -206,20 +258,50 @@ const handleConfirm = () => {
                             </select>
                         </div>
 
-                        <div class="lg:col-span-3">
+                        <div>
+                            <select
+                                v-model="businessEntity"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                                @change="applyFilter"
+                            >
+                                <option value="">Semua Badan Usaha</option>
+                                <option
+                                    v-for="ent in businessEntities"
+                                    :key="ent.id"
+                                    :value="ent.legal_name"
+                                >
+                                    {{ ent.legal_name }} ({{ ent.letter_code }})
+                                </option>
+                            </select>
+                        </div>
+
+                        <div>
                             <select
                                 v-model="storeId"
                                 class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                                 @change="applyFilter"
                             >
-                                <option value="">Semua Unit / Toko / Gudang</option>
+                                <option value="">Semua Unit / Toko</option>
                                 <option v-for="st in stores" :key="st.id" :value="String(st.id)">
                                     {{ st.name }} ({{ st.code }})
                                 </option>
                             </select>
                         </div>
 
-                        <div class="lg:col-span-2 flex items-center gap-2">
+                        <div>
+                            <select
+                                v-model="period"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                                @change="applyFilter"
+                            >
+                                <option value="">Semua Periode</option>
+                                <option v-for="p in periodOptions" :key="p.value" :value="p.value">
+                                    {{ p.label }}
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="flex items-center gap-2">
                             <select
                                 v-model="statusFilter"
                                 class="flex-1 h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
@@ -255,14 +337,14 @@ const handleConfirm = () => {
                         <table class="w-full text-left text-xs border-collapse">
                             <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                                 <tr>
-                                    <th class="px-4 py-3 whitespace-nowrap">No. Ceklis &amp; Tanggal</th>
-                                    <th class="px-4 py-3 whitespace-nowrap">Template</th>
-                                    <th class="px-4 py-3">Unit / Lokasi</th>
-                                    <th class="px-4 py-3 whitespace-nowrap">Auditor</th>
-                                    <th class="px-4 py-3 text-center whitespace-nowrap">Ringkasan Item</th>
-                                    <th class="px-4 py-3 text-right whitespace-nowrap">Kepatuhan</th>
-                                    <th class="px-4 py-3 text-center whitespace-nowrap">Status</th>
-                                    <th class="px-4 py-3 text-center whitespace-nowrap">Aksi</th>
+                                    <th class="px-3 py-3 whitespace-nowrap">No. Ceklis</th>
+                                    <th class="px-3 py-3">Template</th>
+                                    <th class="px-3 py-3">Unit / Badan Usaha</th>
+                                    <th class="px-3 py-3">Auditor</th>
+                                    <th class="px-3 py-3 text-center whitespace-nowrap">Ringkasan Item</th>
+                                    <th class="px-3 py-3 text-right whitespace-nowrap">Kepatuhan</th>
+                                    <th class="px-3 py-3 text-center whitespace-nowrap">Status</th>
+                                    <th class="px-3 py-3 text-center whitespace-nowrap">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-200 bg-white">
@@ -271,7 +353,7 @@ const handleConfirm = () => {
                                     :key="item.id"
                                     class="hover:bg-gray-50/80 transition-colors"
                                 >
-                                    <td class="px-4 py-3 whitespace-nowrap align-top">
+                                    <td class="px-3 py-3 whitespace-nowrap align-top">
                                         <Link
                                             :href="route('audit-checklists.show', item.id)"
                                             class="font-semibold text-blue-600 hover:underline tabular-nums"
@@ -282,25 +364,30 @@ const handleConfirm = () => {
                                             {{ item.check_date_display }}
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3 whitespace-nowrap align-top text-gray-800 font-medium">
+                                    <td class="px-3 py-3 align-top text-gray-800 font-medium max-w-[155px]">
                                         {{ item.template_name }}
                                     </td>
-                                    <td class="px-4 py-3 align-top min-w-[180px]">
+                                    <td class="px-3 py-3 align-top max-w-[230px]">
                                         <div class="font-medium text-gray-900">
                                             {{ item.store_name }}
                                             <span v-if="item.store_code" class="text-gray-400 font-normal">({{ item.store_code }})</span>
                                         </div>
-                                        <div v-if="item.business_entity" class="text-[11px] text-gray-500 mt-0.5">
-                                            {{ item.business_entity }}
+                                        <div class="text-[11px] text-gray-500 mt-0.5">
+                                            {{
+                                                [
+                                                    item.target_type === 'business_entity' ? 'Badan Usaha' : item.business_entity,
+                                                    item.audit_mode,
+                                                ].filter(Boolean).join(' • ') || '-'
+                                            }}
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3 whitespace-nowrap align-top text-gray-800">
-                                        <div>{{ item.auditor_name }}</div>
-                                        <div v-if="item.auditee_pic" class="text-[11px] text-gray-500 mt-0.5">
+                                    <td class="px-3 py-3 align-top text-gray-800 max-w-[175px]">
+                                        <div class="truncate" :title="item.auditor_name">{{ item.auditor_name }}</div>
+                                        <div v-if="item.auditee_pic" class="text-[11px] text-gray-500 mt-0.5 truncate" :title="`PIC: ${item.auditee_pic}`">
                                             PIC: {{ item.auditee_pic }}
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3 text-center whitespace-nowrap align-top tabular-nums">
+                                    <td class="px-3 py-3 text-center whitespace-nowrap align-top tabular-nums">
                                         <div class="text-gray-900">
                                             ✓ {{ item.verified_count }}
                                             <span class="text-gray-300 mx-1">|</span>
@@ -314,10 +401,10 @@ const handleConfirm = () => {
                                             {{ item.answered_items }}/{{ item.total_items }} terisi
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3 text-right whitespace-nowrap align-top tabular-nums font-semibold text-gray-900">
+                                    <td class="px-3 py-3 text-right whitespace-nowrap align-top tabular-nums font-semibold text-gray-900">
                                         {{ formatScore(item.compliance_score) }}
                                     </td>
-                                    <td class="px-4 py-3 text-center whitespace-nowrap align-top">
+                                    <td class="px-3 py-3 text-center whitespace-nowrap align-top">
                                         <span
                                             class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
                                             :class="item.status === 'COMPLETED'
@@ -327,7 +414,7 @@ const handleConfirm = () => {
                                             {{ item.status_label }}
                                         </span>
                                     </td>
-                                    <td class="px-4 py-3 text-center whitespace-nowrap align-top">
+                                    <td class="px-3 py-3 text-center whitespace-nowrap align-top">
                                         <div class="inline-flex items-center justify-center gap-2">
                                             <Link
                                                 :href="route('audit-checklists.show', item.id)"
@@ -402,5 +489,96 @@ const handleConfirm = () => {
             @confirm="handleConfirm"
             @close="confirmModal.show = false"
         />
+
+        <!-- Matrix Monthly Excel Export Modal -->
+        <div
+            v-if="matrixModal.show"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+            @click.self="matrixModal.show = false"
+        >
+            <div class="bg-white rounded-xl border border-gray-200 shadow-lg w-full max-w-md p-5 space-y-4">
+                <div class="flex items-start justify-between gap-2 border-b border-gray-100 pb-3">
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900">Export Rekap Matrix Excel</h2>
+                        <p class="text-[11px] text-gray-500 mt-0.5">
+                            Mengunduh rekap menyamping antar Badan Usaha / Toko / Gudang beserta rumus % Compliance &amp; daftar temuan (✗).
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="matrixModal.show = false"
+                        class="text-gray-400 hover:text-gray-700 text-sm font-medium cursor-pointer"
+                    >
+                        ✕
+                    </button>
+                </div>
+
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                            Template Ceklis <span class="text-red-500">*</span>
+                        </label>
+                        <select
+                            v-model="matrixModal.template_id"
+                            class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        >
+                            <option value="all">
+                                Semua Divisi — Workbook 5 Sheet (Finance, Retail, Distribusi, Kospin, Life Style)
+                            </option>
+                            <option v-for="tpl in templates" :key="tpl.id" :value="String(tpl.id)">
+                                {{ tpl.name }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                            Periode Bulan
+                        </label>
+                        <select
+                            v-model="matrixModal.period"
+                            class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        >
+                            <option value="">Semua Periode</option>
+                            <option v-for="p in periodOptions" :key="p.value" :value="p.value">
+                                {{ p.label }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                            Filter Badan Usaha <span class="font-normal text-gray-400">(Opsional)</span>
+                        </label>
+                        <select
+                            v-model="matrixModal.business_entity"
+                            class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        >
+                            <option value="">Semua Badan Usaha</option>
+                            <option v-for="ent in businessEntities" :key="ent.id" :value="ent.legal_name">
+                                {{ ent.legal_name }} ({{ ent.letter_code }})
+                            </option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                    <button
+                        type="button"
+                        @click="matrixModal.show = false"
+                        class="px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                    >
+                        Batal
+                    </button>
+                    <a
+                        :href="matrixDownloadUrl"
+                        @click="matrixModal.show = false"
+                        class="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+                    >
+                        Unduh Rekap Excel
+                    </a>
+                </div>
+            </div>
+        </div>
     </AppLayout>
 </template>
