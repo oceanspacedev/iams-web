@@ -129,6 +129,31 @@ class BapCheckerRegistryService
             ->values()
             ->all();
 
+        $bapNumberOptionsQuery = BapNumber::query()->whereNotNull('bap_number');
+        if (($filters['audit_category_id'] ?? '') !== '' && is_numeric($filters['audit_category_id'])) {
+            $categoryId = (int) $filters['audit_category_id'];
+            $bapNumberOptionsQuery->where(function (Builder $q) use ($categoryId) {
+                $q->whereHas('auditDocument.audit', fn (Builder $aq) => $aq->where('category_id', $categoryId))
+                    ->orWhereHas('bap.audit', fn (Builder $bq) => $bq->where('category_id', $categoryId));
+            });
+        }
+        if ($filters['business_entity'] !== '') {
+            $entity = $filters['business_entity'];
+            $bapNumberOptionsQuery->where(function (Builder $q) use ($entity) {
+                $q->where('primary_business_entity', $entity)
+                    ->orWhere('bank_burden_entity', $entity)
+                    ->orWhereJsonContains('business_entities', $entity);
+            });
+        }
+
+        $bapNumberOptions = $bapNumberOptionsQuery
+            ->distinct()
+            ->orderBy('bap_number')
+            ->pluck('bap_number')
+            ->map(fn ($n) => (string) (int) $n)
+            ->values()
+            ->all();
+
         $auditCategories = AuditCategory::query()
             ->where('is_active', true)
             ->orderBy('name')
@@ -148,6 +173,7 @@ class BapCheckerRegistryService
                 'unsyncedBapCount' => 0,
                 'options'          => [
                     'auditCategories'   => $auditCategories,
+                    'bapNumberOptions'  => $bapNumberOptions,
                     'businessEntities'  => $entityNames,
                     'burdenEntities'    => $allBurdenEntities,
                     'entityCodes'       => $entityCodes,
@@ -190,6 +216,7 @@ class BapCheckerRegistryService
     {
         return [
             'search'            => trim((string) $request->input('search', '')),
+            'bap_number'        => trim((string) $request->input('bap_number', '')),
             'audit_category_id' => trim((string) $request->input('audit_category_id', '')),
             'business_entity'   => trim((string) $request->input('business_entity', '')),
             'salary_entity'   => trim((string) $request->input('salary_entity', '')),
@@ -219,8 +246,9 @@ class BapCheckerRegistryService
         ]);
 
         if ($filters['search'] !== '') {
-            $term = '%' . $filters['search'] . '%';
-            $query->where(function (Builder $q) use ($term) {
+            $rawSearch = $filters['search'];
+            $term = '%' . $rawSearch . '%';
+            $query->where(function (Builder $q) use ($term, $rawSearch) {
                 $q->where('formatted_bap_number', 'like', $term)
                     ->orWhere('primary_business_entity', 'like', $term)
                     ->orWhere('bank_burden_entity', 'like', $term)
@@ -241,7 +269,22 @@ class BapCheckerRegistryService
                             ->orWhere('nik', 'like', $term)
                             ->orWhere('notes', 'like', $term);
                     });
+
+                if (ctype_digit($rawSearch)) {
+                    $q->orWhere('bap_number', (int) $rawSearch);
+                }
             });
+        }
+
+        if (($filters['bap_number'] ?? '') !== '') {
+            $rawNum = preg_replace('/\s+/', '', (string) $filters['bap_number']) ?? '';
+            if (preg_match('/^(\d+)-(\d+)$/', $rawNum, $m)) {
+                $min = min((int) $m[1], (int) $m[2]);
+                $max = max((int) $m[1], (int) $m[2]);
+                $query->whereBetween('bap_number', [$min, $max]);
+            } elseif (preg_match('/^\d+$/', $rawNum)) {
+                $query->where('bap_number', (int) $rawNum);
+            }
         }
 
         if (($filters['audit_category_id'] ?? '') !== '' && is_numeric($filters['audit_category_id'])) {

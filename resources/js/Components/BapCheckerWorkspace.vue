@@ -30,6 +30,7 @@ const props = defineProps({
         type: Object,
         default: () => ({
             search: '',
+            bap_number: '',
             audit_category_id: '',
             business_entity: '',
             salary_entity: '',
@@ -45,6 +46,7 @@ const props = defineProps({
         type: Object,
         default: () => ({
             auditCategories: [],
+            bapNumberOptions: [],
             businessEntities: [],
             burdenEntities: [],
             entityCodes: {},
@@ -100,8 +102,13 @@ const periodSelectOptions = computed(() =>
     (props.options.periodOptions || []).map((p) => ({ value: p, label: p }))
 );
 
+const bapNumberSelectOptions = computed(() =>
+    (props.options.bapNumberOptions || []).map((num) => ({ value: String(num), label: `No. ${num}` }))
+);
+
 // --- Filters & Sorting ---
 const search = ref(props.filters.search || '');
+const bapNumberFilter = ref(props.filters.bap_number || '');
 const auditCategoryId = ref(props.filters.audit_category_id || '');
 const businessEntity = ref(props.filters.business_entity || '');
 const salaryEntity = ref(props.filters.salary_entity || '');
@@ -111,7 +118,7 @@ const soResultFilter = ref(props.filters.so_result_type || '');
 const sortValue = ref(`${props.filters.sort_by || 'bap_date'}|${props.filters.sort_dir || 'desc'}`);
 
 const hasActiveFilter = computed(() =>
-    Boolean(search.value || auditCategoryId.value || businessEntity.value || salaryEntity.value || periodLabel.value || statusFilter.value || soResultFilter.value)
+    Boolean(search.value || bapNumberFilter.value || auditCategoryId.value || businessEntity.value || salaryEntity.value || periodLabel.value || statusFilter.value || soResultFilter.value)
 );
 
 const buildFilterParams = () => {
@@ -121,6 +128,7 @@ const buildFilterParams = () => {
         sort_dir: sort_dir || 'desc',
     };
     if (search.value.trim()) params.search = search.value.trim();
+    if (bapNumberFilter.value.trim()) params.bap_number = bapNumberFilter.value.trim();
     if (auditCategoryId.value) params.audit_category_id = auditCategoryId.value;
     if (businessEntity.value) params.business_entity = businessEntity.value;
     if (salaryEntity.value) params.salary_entity = salaryEntity.value;
@@ -139,8 +147,19 @@ const applyFilter = () => {
     });
 };
 
+const toggleNumberSort = () => {
+    sortValue.value = sortValue.value === 'bap_number|asc' ? 'bap_number|desc' : 'bap_number|asc';
+    applyFilter();
+};
+
+const toggleEntitySort = () => {
+    sortValue.value = sortValue.value === 'business_entity|asc' ? 'business_entity|desc' : 'business_entity|asc';
+    applyFilter();
+};
+
 const resetFilter = () => {
     search.value = '';
+    bapNumberFilter.value = '';
     auditCategoryId.value = '';
     businessEntity.value = '';
     salaryEntity.value = '';
@@ -252,6 +271,13 @@ const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
 });
+
+const formatBapSegments = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return [];
+    const parts = text.split('/');
+    return parts.map((part, idx) => (idx < parts.length - 1 ? `${part}/` : part));
+};
 
 const buildFormattedNumber = (num, entityName, dateStr) => {
     const seq = Number(num) || 1;
@@ -611,7 +637,7 @@ const handleConfirm = () => {
                 </p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div v-if="canEdit" class="flex flex-wrap items-center gap-2 shrink-0">
                 <a
                     :href="exportExcelUrl"
                     class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
@@ -623,7 +649,6 @@ const handleConfirm = () => {
                 </a>
 
                 <button
-                    v-if="canEdit"
                     type="button"
                     @click="openCreateModal"
                     class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors cursor-pointer"
@@ -699,13 +724,25 @@ const handleConfirm = () => {
         <!-- Filter Bar -->
         <div class="bg-white rounded-lg border border-gray-200 p-3.5">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <div class="sm:col-span-2 lg:col-span-2">
+                <div>
                     <input
                         v-model="search"
                         type="text"
-                        placeholder="Cari nomor BAP, toko, PIC..."
+                        placeholder="Cari BAP, unit, PIC, tim..."
                         class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         @keyup.enter="applyFilter"
+                    />
+                </div>
+
+                <div>
+                    <SearchableSelect
+                        v-model="bapNumberFilter"
+                        :options="bapNumberSelectOptions"
+                        size="form"
+                        clearable
+                        placeholder="Semua No. Urut"
+                        search-placeholder="Cari no. urut..."
+                        @change="applyFilter"
                     />
                 </div>
 
@@ -728,7 +765,7 @@ const handleConfirm = () => {
                         class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         @change="applyFilter"
                     >
-                        <option value="">Semua Beban Bank</option>
+                        <option value="">Semua Badan Usaha</option>
                         <option v-for="ent in options.burdenEntities" :key="'be-' + ent" :value="ent">
                             {{ ent }}
                         </option>
@@ -779,10 +816,12 @@ const handleConfirm = () => {
                         class="flex-1 min-w-0 h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         @change="applyFilter"
                     >
-                        <option value="bap_date|desc">Terbaru</option>
-                        <option value="bap_date|asc">Terlama</option>
+                        <option value="bap_date|desc">Urut: Terbaru</option>
+                        <option value="bap_date|asc">Urut: Terlama</option>
+                        <option value="bap_number|asc">No. Urut (1-9)</option>
+                        <option value="bap_number|desc">No. Urut (9-1)</option>
                         <option value="business_entity|asc">Badan Usaha (A-Z)</option>
-                        <option value="bap_number|asc">Nomor BAP (1-9)</option>
+                        <option value="business_entity|desc">Badan Usaha (Z-A)</option>
                         <option value="nominal|desc">Nominal Tertinggi</option>
                     </select>
 
@@ -808,8 +847,8 @@ const handleConfirm = () => {
             </div>
 
             <template v-else>
-                <!-- Mobile Card View -->
-                <div class="md:hidden divide-y divide-gray-200">
+                <!-- Mobile & Tablet Card View -->
+                <div class="lg:hidden divide-y divide-gray-200">
                     <div v-for="item in paginatedItems" :key="`m-${item.id}`" class="p-3.5 space-y-2 text-xs bg-white">
                         <div class="flex items-start justify-between gap-2">
                             <div class="min-w-0">
@@ -847,6 +886,10 @@ const handleConfirm = () => {
 
                         <div class="text-xs text-gray-800 leading-snug">
                             {{ item.refnote || item.purpose }}
+                        </div>
+
+                        <div v-if="item.nbh_items.length" class="text-[11px] text-gray-600">
+                            Pembagian Tim: <span class="font-medium text-gray-900">{{ item.nbh_items.map((r) => r.employee_name).join(', ') }}</span>
                         </div>
 
                         <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
@@ -905,17 +948,86 @@ const handleConfirm = () => {
                 </div>
 
                 <!-- Desktop Table View -->
-                <div class="hidden md:block">
-                    <table class="w-full table-fixed text-left text-xs border-collapse">
-                        <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                <div class="hidden lg:block overflow-x-auto">
+                    <table class="w-full min-w-[920px] table-fixed text-left text-xs border-collapse">
+                        <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-[0.02em] border-b border-gray-200">
                             <tr>
-                                <th class="w-[23%] px-3 py-3">Nomer BAP</th>
-                                <th class="w-[23%] px-3 py-3">Unit &amp; Badan Usaha</th>
-                                <th class="w-[13%] px-3 py-3">PIC Audit</th>
-                                <th class="w-[11%] px-3 py-3 text-right">NBH</th>
-                                <th class="w-[8%] px-2 py-3 text-center">Status</th>
-                                <th class="w-[6%] px-2 py-3 text-center">File</th>
-                                <th class="w-[16%] px-2.5 py-3 text-center">Aksi</th>
+                                <th class="w-[4.5%] px-1.5 py-2.5 text-center whitespace-nowrap">
+                                    <button
+                                        type="button"
+                                        @click="toggleNumberSort"
+                                        class="inline-flex items-center justify-center gap-0.5 uppercase hover:text-blue-600 cursor-pointer"
+                                        :class="sortValue.startsWith('bap_number|') ? 'text-blue-600' : ''"
+                                        title="Urutkan No. Urut BAP"
+                                    >
+                                        <span>No</span>
+                                        <svg class="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path
+                                                v-if="sortValue === 'bap_number|asc'"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M5 15l7-7 7 7"
+                                            />
+                                            <path
+                                                v-else-if="sortValue === 'bap_number|desc'"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M19 9l-7 7-7-7"
+                                            />
+                                            <path
+                                                v-else
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"
+                                            />
+                                        </svg>
+                                    </button>
+                                </th>
+                                <th class="w-[18.5%] px-2 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
+                                <th class="w-[12.5%] px-2 py-2.5 whitespace-nowrap">Unit</th>
+                                <th class="w-[12.5%] px-2 py-2.5 whitespace-nowrap">
+                                    <button
+                                        type="button"
+                                        @click="toggleEntitySort"
+                                        class="inline-flex items-center gap-1 uppercase hover:text-blue-600 cursor-pointer text-left"
+                                        :class="sortValue.startsWith('business_entity|') ? 'text-blue-600' : ''"
+                                        title="Urutkan Badan Usaha"
+                                    >
+                                        <span>Badan Usaha</span>
+                                        <svg class="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path
+                                                v-if="sortValue === 'business_entity|asc'"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M5 15l7-7 7 7"
+                                            />
+                                            <path
+                                                v-else-if="sortValue === 'business_entity|desc'"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M19 9l-7 7-7-7"
+                                            />
+                                            <path
+                                                v-else
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"
+                                            />
+                                        </svg>
+                                    </button>
+                                </th>
+                                <th class="w-[11.5%] px-2 py-2.5 whitespace-nowrap">PIC Audit</th>
+                                <th class="w-[11.5%] px-2 py-2.5 whitespace-nowrap">Pembagian Tim</th>
+                                <th class="w-[9%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
+                                <th class="w-[7%] px-1 py-2.5 text-center whitespace-nowrap">Status</th>
+                                <th class="w-[4.5%] px-1 py-2.5 text-center whitespace-nowrap">File</th>
+                                <th class="w-[8.5%] px-1.5 py-2.5 text-center whitespace-nowrap">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200 bg-white">
@@ -924,55 +1036,62 @@ const handleConfirm = () => {
                                 :key="item.id"
                                 class="hover:bg-gray-50/80 transition-colors"
                             >
-                                <td class="px-3 py-3 align-middle">
+                                <td class="px-1.5 py-3 text-center align-top tabular-nums font-semibold text-gray-800">
+                                    {{ item.bap_number }}
+                                </td>
+                                <td class="px-2 py-3 align-top">
                                     <button
                                         type="button"
                                         @click="openCheckerModal(item)"
-                                        class="block w-full font-semibold text-blue-600 hover:underline tabular-nums text-left truncate cursor-pointer"
-                                        :title="item.formatted_bap_number"
+                                        class="block w-full font-semibold text-blue-600 hover:underline tabular-nums text-left leading-snug break-words cursor-pointer"
                                     >
-                                        {{ item.formatted_bap_number }}
+                                        <template v-for="(seg, sIdx) in formatBapSegments(item.formatted_bap_number)" :key="sIdx">{{ seg }}<wbr v-if="sIdx < formatBapSegments(item.formatted_bap_number).length - 1" /></template>
                                     </button>
                                     <div class="text-[11px] text-gray-500 mt-0.5 tabular-nums">
                                         {{ item.bap_date_display }}
                                     </div>
                                 </td>
-                                <td class="px-3 py-3 align-middle">
-                                    <div
-                                        class="font-medium text-gray-900 truncate"
-                                        :title="item.store_code ? `${item.location_display} (${item.store_code})` : item.location_display"
-                                    >
+                                <td class="px-2 py-3 align-top">
+                                    <div class="font-medium text-gray-900 leading-snug break-words">
                                         {{ item.location_display }}
                                     </div>
-                                    <div
-                                        class="text-[11px] text-gray-500 mt-0.5 truncate"
-                                        :title="item.salary_burden_entity && item.salary_burden_entity !== item.bank_burden_entity
-                                            ? `${item.bank_burden_entity} | Beban Gaji: ${item.salary_burden_entity}`
-                                            : item.bank_burden_entity"
-                                    >
+                                </td>
+                                <td class="px-2 py-3 align-top">
+                                    <div class="text-gray-800 leading-snug break-words">
                                         {{ item.bank_burden_entity }}
-                                        <span
-                                            v-if="item.salary_burden_entity && item.salary_burden_entity !== item.bank_burden_entity"
-                                            class="text-blue-700 font-medium"
-                                        >
-                                            (Gaji: {{ item.salary_burden_entity }})
-                                        </span>
+                                    </div>
+                                    <div
+                                        v-if="item.salary_burden_entity && item.salary_burden_entity !== item.bank_burden_entity"
+                                        class="text-[11px] text-blue-700 font-medium mt-0.5 leading-snug break-words"
+                                    >
+                                        Gaji: {{ item.salary_burden_entity }}
                                     </div>
                                 </td>
-                                <td class="px-3 py-3 align-middle">
-                                    <div class="text-gray-800 truncate" :title="item.pic">
+                                <td class="px-2 py-3 align-top">
+                                    <div class="text-gray-800 leading-snug break-words">
                                         {{ item.pic }}
                                     </div>
                                 </td>
-                                <td class="px-3 py-3 text-right align-middle tabular-nums">
-                                    <div class="font-semibold text-gray-900 truncate" :title="formatRp(item.nominal)">
+                                <td class="px-2 py-3 align-top">
+                                    <template v-if="item.nbh_items.length">
+                                        <div class="space-y-0.5">
+                                            <div
+                                                v-for="(emp, idx) in item.nbh_items"
+                                                :key="`team-${item.id}-${idx}`"
+                                                class="font-medium text-gray-900 leading-snug break-words"
+                                            >
+                                                {{ emp.employee_name }}
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <span v-else class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-1.5 py-3 text-right align-top tabular-nums whitespace-nowrap">
+                                    <div class="font-semibold text-gray-900">
                                         {{ formatRp(item.nominal) }}
                                     </div>
-                                    <div v-if="item.nbh_items.length" class="text-[11px] text-gray-500 mt-0.5">
-                                        {{ item.nbh_items.length }} orang
-                                    </div>
                                 </td>
-                                <td class="px-2.5 py-3 text-center align-middle">
+                                <td class="px-1 py-3 text-center align-top">
                                     <span
                                         class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
                                         :class="item.status === 'SELESAI'
@@ -982,7 +1101,7 @@ const handleConfirm = () => {
                                         {{ item.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
                                     </span>
                                 </td>
-                                <td class="px-2.5 py-3 text-center align-middle whitespace-nowrap">
+                                <td class="px-1 py-3 text-center align-top whitespace-nowrap">
                                     <Link
                                         v-if="item.bap_id"
                                         :href="item.bap_show_url"
@@ -1002,21 +1121,20 @@ const handleConfirm = () => {
                                     </a>
                                     <span v-else class="text-gray-400">-</span>
                                 </td>
-                                <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
-                                    <div class="inline-flex items-center justify-center gap-1.5">
+                                <td class="px-1.5 py-3 text-center align-top">
+                                    <div v-if="canEdit" class="flex flex-col items-center gap-1 leading-tight">
                                         <button
                                             type="button"
                                             @click="openCheckerModal(item)"
-                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
+                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-nowrap cursor-pointer"
                                         >
-                                            {{ canEdit ? 'Isi NBH' : 'Detail' }}
+                                            Isi NBH
                                         </button>
-                                        <template v-if="canEdit">
-                                            <span class="text-gray-300">|</span>
+                                        <div class="inline-flex items-center justify-center gap-1 text-[11px] whitespace-nowrap">
                                             <button
                                                 type="button"
                                                 @click="openEditModal(item)"
-                                                class="text-xs font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2 cursor-pointer"
+                                                class="font-medium text-gray-600 hover:text-gray-900 underline underline-offset-2 cursor-pointer"
                                             >
                                                 Edit
                                             </button>
@@ -1024,12 +1142,20 @@ const handleConfirm = () => {
                                             <button
                                                 type="button"
                                                 @click="askDelete(item)"
-                                                class="text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                                class="font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
                                             >
                                                 Hapus
                                             </button>
-                                        </template>
+                                        </div>
                                     </div>
+                                    <button
+                                        v-else
+                                        type="button"
+                                        @click="openCheckerModal(item)"
+                                        class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-nowrap cursor-pointer"
+                                    >
+                                        Detail
+                                    </button>
                                 </td>
                             </tr>
                         </tbody>
@@ -1340,10 +1466,12 @@ const handleConfirm = () => {
                                     <Link :href="route('bap.show', item.id)" class="text-blue-600 hover:text-blue-800 font-medium underline underline-offset-2">Detail</Link>
                                     <span class="text-gray-300">|</span>
                                     <a :href="route('bap.export-pdf', item.id)" class="text-gray-700 hover:text-gray-950 font-medium underline underline-offset-2">PDF</a>
-                                    <span class="text-gray-300">|</span>
-                                    <Link :href="route('bap.edit', item.id)" class="text-gray-700 hover:text-gray-950 font-medium underline underline-offset-2">Edit</Link>
-                                    <span class="text-gray-300">|</span>
-                                    <button type="button" @click="askDeleteLetter(item)" class="text-red-600 hover:text-red-800 font-medium underline underline-offset-2 cursor-pointer">Hapus</button>
+                                    <template v-if="canEdit">
+                                        <span class="text-gray-300">|</span>
+                                        <Link :href="route('bap.edit', item.id)" class="text-gray-700 hover:text-gray-950 font-medium underline underline-offset-2">Edit</Link>
+                                        <span class="text-gray-300">|</span>
+                                        <button type="button" @click="askDeleteLetter(item)" class="text-red-600 hover:text-red-800 font-medium underline underline-offset-2 cursor-pointer">Hapus</button>
+                                    </template>
                                 </div>
                             </td>
                         </tr>

@@ -1,6 +1,6 @@
 <script setup>
-import { Head, Link, router } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import BapDocumentSheet from '@/Components/BapDocumentSheet.vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
@@ -12,6 +12,8 @@ const props = defineProps({
     },
 });
 
+const page = usePage();
+const isAdmin = computed(() => (page.props.auth?.user?.roles || []).includes('admin'));
 const confirmDelete = ref(false);
 
 const destroyBap = () => {
@@ -49,6 +51,7 @@ const destroyBap = () => {
                         ← Kembali
                     </Link>
                     <Link
+                        v-if="isAdmin"
                         :href="route('bap.edit', bap.id)"
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
                     >
@@ -56,6 +59,7 @@ const destroyBap = () => {
                     </Link>
 
                     <button
+                        v-if="isAdmin"
                         type="button"
                         @click="confirmDelete = true"
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-red-600 hover:bg-red-50 transition-colors cursor-pointer"

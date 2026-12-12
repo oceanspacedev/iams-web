@@ -36,7 +36,7 @@ class BapNumberCheckerIntegrationTest extends TestCase
 
     public function test_creating_bap_auto_syncs_to_bap_numbers_with_team_and_attachment_link(): void
     {
-        $auditor = $this->member('auditor');
+        $admin = $this->member('admin');
         $entity = BusinessEntity::firstOrCreate(
             ['name' => 'CV. COMPLETE SELULAR'],
             [
@@ -51,7 +51,7 @@ class BapNumberCheckerIntegrationTest extends TestCase
             'business_entity' => 'CV. COMPLETE SELULAR',
         ]);
 
-        $this->actingAs($auditor)
+        $this->actingAs($admin)
             ->post(route('bap.store'), [
                 'business_entity_id' => $entity->id,
                 'store_id'           => $store->id,
@@ -269,6 +269,32 @@ class BapNumberCheckerIntegrationTest extends TestCase
                 ->component('Bap/Index')
                 ->has('registry.items', 0)
             );
+
+        // Filtering by exact BAP number and range works accurately
+        $this->actingAs($auditor)
+            ->get(route('bap.index', ['bap_number' => '191']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Bap/Index')
+                ->has('registry.items', 1)
+                ->where('registry.items.0.id', $bapNumber->id)
+            );
+
+        $this->actingAs($auditor)
+            ->get(route('bap.index', ['bap_number' => '190-195']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Bap/Index')
+                ->has('registry.items', 1)
+            );
+
+        $this->actingAs($auditor)
+            ->get(route('bap.index', ['bap_number' => '999']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Bap/Index')
+                ->has('registry.items', 0)
+            );
     }
 
     public function test_non_admin_can_view_nbh_but_cannot_edit_or_save_checker(): void
@@ -293,7 +319,7 @@ class BapNumberCheckerIntegrationTest extends TestCase
             'created_by'              => $admin->id,
         ]);
 
-        // Non-admin can view /bap, /nomor-bap-audit, and download Excel
+        // Non-admin can view /bap and /nomor-bap-audit, but cannot create BAP, export recap Excel, or edit/delete NBH
         foreach ([$coordinator, $auditor] as $viewer) {
             $this->actingAs($viewer)
                 ->get(route('bap-numbers.index'))
@@ -305,7 +331,15 @@ class BapNumberCheckerIntegrationTest extends TestCase
 
             $this->actingAs($viewer)
                 ->get(route('bap-numbers.export-excel'))
-                ->assertOk();
+                ->assertForbidden();
+
+            $this->actingAs($viewer)
+                ->get(route('bap.create'))
+                ->assertForbidden();
+
+            $this->actingAs($viewer)
+                ->post(route('bap.store'), [])
+                ->assertForbidden();
 
             // Non-admin is forbidden from filling/editing/deleting/syncing NBH
             $this->actingAs($viewer)
