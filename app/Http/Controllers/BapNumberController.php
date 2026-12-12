@@ -166,7 +166,7 @@ class BapNumberController extends Controller
             'store_code'                        => ['nullable', 'string', 'max:255'],
             'location_name'                     => ['nullable', 'string', 'max:200'],
             'refnote'                           => ['nullable', 'string', 'max:200'],
-            'receipt_proof'                     => ['nullable', 'string', 'max:120'],
+            'receipt_proof'                     => ['nullable', 'string', 'max:10000'],
             'write_off_note'                    => ['nullable', 'string', 'max:150'],
             'nominal'                           => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
             'nbl_amount'                        => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
@@ -290,20 +290,32 @@ class BapNumberController extends Controller
 
     public function preview(Request $request, BapNumber $bapNumber): SymfonyResponse
     {
-        $bapNumber->loadMissing(['auditDocument', 'bap']);
+        $docMode = strtolower((string) $request->query('doc', 'bap'));
+        $bapNumber->loadMissing([
+            'auditDocument.audit.documents',
+            'bap.audit.documents',
+        ]);
 
-        if ($bapNumber->bap_id && !$bapNumber->attachment_path) {
-            return redirect()->route('bap.export-pdf', ['bap' => $bapNumber->bap_id, 'inline' => 1]);
+        if ($docMode === 'lhp') {
+            $audit = $bapNumber->auditDocument?->audit ?? $bapNumber->bap?->audit;
+            $lhpDoc = $audit?->documents?->where('document_type', 'LHP')->sortByDesc('id')->first();
+            $path = $lhpDoc?->file_path;
+            abort_if(empty($path), 404, 'Lampiran LHP tidak tersedia.');
+            $downloadName = $lhpDoc->file_name ?: $lhpDoc->title ?: basename($path);
+        } else {
+            if ($bapNumber->bap_id && !$bapNumber->attachment_path) {
+                return redirect()->route('bap.export-pdf', ['bap' => $bapNumber->bap_id, 'inline' => 1]);
+            }
+
+            $path = $bapNumber->attachment_path ?: $bapNumber->auditDocument?->file_path;
+            abort_if(empty($path), 404, 'Lampiran BAP tidak tersedia.');
+            $downloadName = $bapNumber->effectiveAttachmentLabel() ?: basename($path);
         }
-
-        $path = $bapNumber->attachment_path ?: $bapNumber->auditDocument?->file_path;
-        abort_if(empty($path), 404, 'Lampiran BAP tidak tersedia.');
 
         if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
             return redirect()->away($path);
         }
 
-        $downloadName = $bapNumber->effectiveAttachmentLabel() ?: basename($path);
         $defaultDisk = config('filesystems.default', 'local');
 
         if ($defaultDisk === 's3') {

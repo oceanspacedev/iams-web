@@ -15,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class FindingController extends Controller
 {
@@ -74,21 +75,33 @@ class FindingController extends Controller
             : collect();
 
         return Inertia::render('Auditor/Findings/Index', [
-            'findings'   => $findings,
-            'audits'     => $audits,
-            'categories' => AuditCategory::active()->get(['id', 'name']),
-            'stores'     => $stores,
-            'periods'    => FindingRecapExcelService::availablePeriods(),
-            'monitoringCategory' => $user->hasCategoryScopedFindings()
-                ? $user->monitoredCategoryLabel()
-                : 'Semua Kategori',
-            'categoryScoped'     => $user->hasCategoryScopedFindings(),
             'findings'           => $findings,
             'audits'             => $audits,
             'categories'         => AuditCategory::active()->get(['id', 'name']),
             'stores'             => $stores,
             'periods'            => FindingRecapExcelService::availablePeriods(),
+            'monitoringCategory' => $user->hasCategoryScopedFindings()
+                ? $user->monitoredCategoryLabel()
+                : 'Semua Kategori',
+            'categoryScoped'     => $user->hasCategoryScopedFindings(),
         ]);
+    }
+
+    /**
+     * Excel rekap temuan untuk level staff (terfilter sesuai visibilitas kategori/penugasan + toko & bulan opsional).
+     */
+    public function export(Request $request, FindingRecapExcelService $excel): BinaryFileResponse
+    {
+        $validated = $request->validate([
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'period'   => ['nullable', 'date_format:Y-m'],
+        ]);
+
+        return $excel->findings(
+            isset($validated['store_id']) ? (int) $validated['store_id'] : null,
+            $validated['period'] ?? null,
+            $request->user(),
+        );
     }
 
     public function create(Request $request, Audit $audit, FindingBatchSaveService $batchService): Response

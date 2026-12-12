@@ -8,6 +8,7 @@ use App\Models\AuditDocument;
 use App\Models\Bap;
 use App\Models\BapNumber;
 use App\Models\BusinessEntity;
+use App\Models\Finding;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -129,6 +130,8 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $this->assertNull($bapNumber->refnote);
         $this->assertSame('', (string) $preNbhSheet->getCell('H2')->getValue());
 
+        $fullReceiptText = "Gudang: TBBK\nKSR :RADIT       FKT:0000046444\nCUST:NBH         SLS:-\n===================================\n29020228 OASE FLEXIBLE ANTI-BLUE\n 2 UNT   14,968      29,935\n:: BAP Nomor :390/INTERNAL AUDIT/MSI/XII/2026\n   T O T A L         6,933\n===================================";
+
         // Checker fills NBH columns & cross-entity salary burden
         $this->actingAs($checker)
             ->put(route('bap-numbers.checker', $bapNumber), [
@@ -137,7 +140,7 @@ class BapNumberCheckerIntegrationTest extends TestCase
                 'so_result_types'      => ['NBH'],
                 'location_name'        => 'T-JAMBI',
                 'refnote'              => 'RET-T-JAMBI',
-                'receipt_proof'        => 'FKT:0000042960',
+                'receipt_proof'        => $fullReceiptText,
                 'nominal'              => 205000,
                 'hrd_pic'              => 'PAK SANDY',
                 'period_label'         => 'DESEMBER',
@@ -201,6 +204,7 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $this->assertSame('INPUTAN BEBAN BANK NBH', $nbhSheet->getCell('C1')->getValue());
         $this->assertSame('BEBAN GAJI', $nbhSheet->getCell('D1')->getValue());
         $this->assertSame('RET-T-JAMBI', $nbhSheet->getCell('H2')->getValue());
+        $this->assertSame($fullReceiptText, $nbhSheet->getCell('J2')->getValue());
         $this->assertSame('AYUB REVALDI WIBOWO', $nbhSheet->getCell('P2')->getValue());
         $this->assertEquals(150000.0, (float) $nbhSheet->getCell('Q2')->getValue());
         $this->assertSame('CANDRA GUNAWAN', $nbhSheet->getCell('P3')->getValue());
@@ -247,7 +251,26 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $this->assertSame('NOVEMBER', $bapNumber->period_label);
         $this->assertSame('MSI191 BAP GUDANG MEDAN 24-11-2026.pdf', $bapNumber->effectiveAttachmentLabel());
 
-        // Top BAP menu (/bap) receives full registry payload for unified Checker workspace
+        // Upload LHP document to the same audit + add a Finding later (simulating NBH added after BAP)
+        $bapNumber->update(['nominal' => 0]);
+        Finding::create([
+            'audit_id'       => $audit->id,
+            'category_id'    => $category->id,
+            'finding'        => 'Selisih stok depo Medan',
+            'recommendation' => 'Tindak lanjut gudang',
+            'loss_amount'    => 135581.88,
+            'severity'       => Finding::SEVERITY_MINOR,
+            'status'         => Finding::STATUS_OPEN,
+        ]);
+        $this->actingAs($auditor)
+            ->post(route('auditor.audits.documents.store', $audit), [
+                'document_type' => 'LHP',
+                'title'         => 'LHP GUDANG MEDAN MSI 24-11-2026',
+                'file'          => UploadedFile::fake()->create('LHP_GUDANG_MEDAN.pdf', 100, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        // Top BAP menu (/bap) receives full registry payload including LHP link & auto-synced NBH from My Audit
         $this->actingAs($auditor)
             ->get(route('bap.index'))
             ->assertOk()
@@ -257,7 +280,14 @@ class BapNumberCheckerIntegrationTest extends TestCase
                 ->where('registry.items.0.id', $bapNumber->id)
                 ->where('registry.items.0.formatted_bap_number', '191/INTERNAL AUDIT/MSI/XI/2026')
                 ->where('registry.items.0.audit_category_name', 'Distribusi')
+                ->where('registry.items.0.lhp_name', 'LHP_GUDANG_MEDAN.pdf')
+                ->where('registry.items.0.nominal', 135581.88)
             );
+
+        // Preview endpoint supports ?doc=lhp
+        $this->actingAs($auditor)
+            ->get(route('bap-numbers.preview', ['bapNumber' => $bapNumber->id, 'doc' => 'lhp']))
+            ->assertOk();
 
         // Filtering by audit_category_id returns matching BAP and excludes other categories
         $otherCategory = AuditCategory::create(['name' => 'Audit Finance', 'is_active' => true]);

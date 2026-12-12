@@ -287,6 +287,7 @@ Route::middleware(['auth', 'role:auditor'])->prefix('auditor')->name('auditor.')
 
     // Findings
     Route::get('/findings', [AuditorFindingController::class, 'index'])->name('findings.index');
+    Route::get('/findings/export', [AuditorFindingController::class, 'export'])->name('findings.export');
     Route::get('/audits/{audit}/findings/create', [AuditorFindingController::class, 'create'])->name('findings.create');
     Route::post('/audits/{audit}/findings', [AuditorFindingController::class, 'store'])->name('findings.store');
     Route::post('/audits/{audit}/findings/batch', [AuditorFindingController::class, 'storeBatch'])->name('findings.store-batch');

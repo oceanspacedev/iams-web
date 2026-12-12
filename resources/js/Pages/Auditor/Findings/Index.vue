@@ -63,6 +63,13 @@ const storeFilter = ref('');
 const periodFilter = ref('');
 const currentPage = ref(1);
 
+const exportUrl = computed(() => {
+    const params = {};
+    if (storeFilter.value) params.store_id = storeFilter.value;
+    if (periodFilter.value) params.period = periodFilter.value;
+    return route('auditor.findings.export', params);
+});
+
 const filteredFindings = computed(() => {
     return props.findings.filter((f) => {
         const query = searchQuery.value.toLowerCase().trim();
@@ -123,8 +130,16 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     Pantau status temuan, nominal selisih, dan tindak lanjut ({{ filteredFindings.length }} Temuan terdaftar)
                 </p>
             </div>
-            <div v-if="audits.length > 0" class="flex items-center gap-2 shrink-0">
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <a
+                    :href="exportUrl"
+                    class="inline-flex h-8 items-center justify-center rounded border border-gray-300 bg-white px-3.5 text-xs font-medium text-gray-700 shadow-xs transition-colors hover:bg-gray-50 whitespace-nowrap"
+                    title="Unduh file Excel rekap temuan sesuai pilihan toko dan bulan"
+                >
+                    Download Rekap Temuan
+                </a>
                 <button
+                    v-if="audits.length > 0"
                     type="button"
                     @click="showCreateFindingModal = true"
                     class="inline-flex h-8 items-center justify-center rounded bg-blue-600 px-3.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-blue-700 whitespace-nowrap cursor-pointer"

@@ -207,6 +207,64 @@ class BapCheckerRegistryService
             ->with(['audit.store', 'audit.auditor', 'audit.findings', 'uploader'])
             ->orderBy('id')
             ->each(fn (AuditDocument $doc) => BapNumber::syncFromAuditDocument($doc));
+
+        // Pull latest NBH/NBL totals from My Audit findings for unchecked single-BAP records still at 0
+        BapNumber::query()
+            ->where('is_checked', false)
+            ->where('status', '!=', BapNumber::STATUS_SELESAI)
+            ->where(function (Builder $q) {
+                $q->where('nominal', '<=', 0)
+                    ->orWhereNull('nominal')
+                    ->orWhere('nbl_amount', '<=', 0)
+                    ->orWhereNull('nbl_amount');
+            })
+            ->where(function (Builder $q) {
+                $q->whereNotNull('audit_document_id')
+                    ->orWhereNotNull('bap_id');
+            })
+            ->with([
+                'auditDocument.audit.findings:id,audit_id,loss_amount,surplus_amount,severity',
+                'auditDocument.audit.documents:id,audit_id,document_type',
+                'bap.audit.findings:id,audit_id,loss_amount,surplus_amount,severity',
+                'bap.audit.documents:id,audit_id,document_type',
+            ])
+            ->each(function (BapNumber $record) {
+                $audit = $record->auditDocument?->audit ?: $record->bap?->audit;
+                if (!$audit || $audit->findings->isEmpty()) {
+                    return;
+                }
+
+                $bapDocsCount = $audit->documents->where('document_type', 'BAP')->count();
+                if ($bapDocsCount > 1) {
+                    return;
+                }
+
+                $auditNbh = (float) $audit->findings->sum('loss_amount');
+                $auditNbl = (float) $audit->findings->sum('surplus_amount');
+                $dirty = false;
+
+                if ((float) ($record->nominal ?? 0) <= 0 && $auditNbh > 0) {
+                    $record->nominal = $auditNbh;
+                    $dirty = true;
+                }
+                if ((float) ($record->nbl_amount ?? 0) <= 0 && $auditNbl > 0) {
+                    $record->nbl_amount = $auditNbl;
+                    $dirty = true;
+                }
+                if ($dirty) {
+                    $types = is_array($record->so_result_types) ? $record->so_result_types : [];
+                    if ($auditNbh > 0 && !in_array('NBH', $types, true)) {
+                        $types = array_values(array_filter($types, fn ($t) => $t !== 'KESESUAIAN'));
+                        $types[] = 'NBH';
+                    }
+                    if ($auditNbl > 0 && !in_array('NBL', $types, true)) {
+                        $types = array_values(array_filter($types, fn ($t) => $t !== 'KESESUAIAN'));
+                        $types[] = 'NBL';
+                    }
+                    $record->so_result_types = $types;
+                    $record->save();
+                }
+            });
     }
 
     /**
@@ -238,9 +296,15 @@ class BapCheckerRegistryService
             'bap:id,audit_id,number,store_id,bap_date',
             'bap.audit:id,category_id',
             'bap.audit.category:id,name',
+            'bap.audit.documents' => fn ($q) => $q->where('document_type', 'LHP')
+                ->select(['id', 'audit_id', 'document_type', 'title', 'file_path', 'file_name'])
+                ->latest('id'),
             'auditDocument:id,audit_id,document_type,title,file_path,file_name',
             'auditDocument.audit:id,category_id',
             'auditDocument.audit.category:id,name',
+            'auditDocument.audit.documents' => fn ($q) => $q->where('document_type', 'LHP')
+                ->select(['id', 'audit_id', 'document_type', 'title', 'file_path', 'file_name'])
+                ->latest('id'),
             'checkedByUser:id,name',
             'nbhItems',
         ]);
@@ -460,6 +524,47 @@ class BapCheckerRegistryService
             }
         }
 
+        $linkedAudit = $item->auditDocument?->audit ?? $item->bap?->audit;
+        $lhpDoc = $linkedAudit?->documents?->firstWhere('document_type', 'LHP');
+        $lhpName = $lhpDoc ? ($lhpDoc->file_name ?: $lhpDoc->title ?: 'LHP.pdf') : null;
+        $lhpUrl = null;
+        $lhpPreviewUrl = null;
+        $lhpPreviewType = null;
+        $lhpPreviewAvailable = false;
+
+        if ($lhpDoc && filled($lhpDoc->file_path)) {
+            $lhpRawPath = (string) $lhpDoc->file_path;
+            $lhpExt = strtolower(pathinfo(parse_url($lhpRawPath, PHP_URL_PATH) ?: $lhpRawPath, PATHINFO_EXTENSION));
+            $lhpPreviewType = $lhpExt === 'pdf'
+                ? 'pdf'
+                : (in_array($lhpExt, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) ? 'image' : 'other');
+
+            $lhpRouteUrl = route('bap-numbers.preview', ['bapNumber' => $item->id, 'doc' => 'lhp']);
+            if (str_starts_with($lhpRawPath, 'http://') || str_starts_with($lhpRawPath, 'https://')) {
+                $lhpUrl = $lhpRawPath;
+                $lhpPreviewUrl = $lhpRawPath;
+                $lhpPreviewAvailable = true;
+            } elseif (config('filesystems.default', 'local') === 's3') {
+                $lhpUrl = $lhpRouteUrl;
+                $lhpPreviewUrl = $lhpRouteUrl;
+                $lhpPreviewAvailable = true;
+            } else {
+                $lhpExistsLocally = false;
+                foreach (['public', 'local'] as $disk) {
+                    try {
+                        if (Storage::disk($disk)->exists($lhpRawPath)) {
+                            $lhpExistsLocally = true;
+                            break;
+                        }
+                    } catch (\Throwable) {
+                    }
+                }
+                $lhpPreviewAvailable = $lhpExistsLocally;
+                $lhpUrl = $lhpExistsLocally ? $lhpRouteUrl : $lhpDoc->file_url;
+                $lhpPreviewUrl = $lhpUrl;
+            }
+        }
+
         return [
             'id'                      => $item->id,
             'bap_id'                  => $item->bap_id,
@@ -498,6 +603,11 @@ class BapCheckerRegistryService
             'period_label'            => $item->period_label ?: BapNumber::indonesianMonthUpper($item->bap_date),
             'attachment_name'         => $attachmentLabel,
             'attachment_url'          => $attachmentUrl,
+            'lhp_name'                => $lhpName,
+            'lhp_url'                 => $lhpUrl,
+            'lhp_preview_url'         => $lhpPreviewUrl,
+            'lhp_preview_type'        => $lhpPreviewType,
+            'lhp_preview_available'   => $lhpPreviewAvailable,
             'bap_pdf_url'             => $item->effectivePdfUrl(),
             'preview_url'             => $previewUrl,
             'preview_type'            => $previewType,

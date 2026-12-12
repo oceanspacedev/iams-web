@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Finding;
 use App\Models\Store;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use OpenSpout\Common\Entity\Cell;
@@ -76,12 +77,12 @@ class FindingRecapExcelService
      *
      * @param  string|null  $period  format Y-m, null = semua periode
      */
-    public function findings(?int $storeId = null, ?string $period = null): BinaryFileResponse
+    public function findings(?int $storeId = null, ?string $period = null, ?User $user = null): BinaryFileResponse
     {
         [$start, $end] = $this->periodRange($period);
         $store = $storeId ? Store::find($storeId) : null;
 
-        $findings = $this->findingsFor($storeId, $start, $end);
+        $findings = $this->findingsFor($storeId, $start, $end, $user);
 
         $nameParts = ['Rekap_Temuan_Audit'];
         if ($store) {
@@ -569,10 +570,11 @@ class FindingRecapExcelService
     // Data helpers
     // ---------------------------------------------------------------------
 
-    private function findingsFor(?int $storeId, ?Carbon $start, ?Carbon $end): Collection
+    private function findingsFor(?int $storeId, ?Carbon $start, ?Carbon $end, ?User $user = null): Collection
     {
         return Finding::query()
             ->with(['audit.store', 'audit.auditor', 'audit.auditors', 'audit.category', 'category', 'sop', 'actionPlan'])
+            ->when($user, fn ($q) => $q->visibleToUser($user))
             ->whereHas('audit', function ($q) use ($storeId, $start, $end) {
                 if ($storeId) {
                     $q->where('store_id', $storeId);

@@ -279,6 +279,38 @@ const formatBapSegments = (value) => {
     return parts.map((part, idx) => (idx < parts.length - 1 ? `${part}/` : part));
 };
 
+const extractReceiptFkt = (value) => {
+    const text = String(value || '');
+    const match = text.match(/FKT\s*:\s*[A-Z0-9\-\/]+/i);
+    return match ? match[0].replace(/\s+/g, '') : '';
+};
+
+const receiptSummary = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return '-';
+    const fkt = extractReceiptFkt(text);
+    if (fkt) return fkt;
+    const firstLine = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || '';
+    return firstLine || '-';
+};
+
+const itemKeteranganList = (item) => {
+    const notes = [];
+    if (Array.isArray(item.nbh_items)) {
+        for (const emp of item.nbh_items) {
+            const note = String(emp?.notes || '').trim();
+            if (note && !notes.includes(note)) {
+                notes.push(note);
+            }
+        }
+    }
+    if (!notes.length) {
+        const fallback = String(item.instruction || item.write_off_note || '').trim();
+        if (fallback) notes.push(fallback);
+    }
+    return notes;
+};
+
 const buildFormattedNumber = (num, entityName, dateStr) => {
     const seq = Number(num) || 1;
     const seqStr = String(seq).padStart(3, '0');
@@ -301,6 +333,54 @@ const suggestNextNumber = (entityName, dateStr) => {
 const checkerModalOpen = ref(false);
 const checkerRecord = ref(null);
 const showPreviewPane = ref(true);
+const activePreviewDoc = ref('bap');
+
+const hasAnyPreview = computed(() =>
+    Boolean(checkerRecord.value?.preview_url || checkerRecord.value?.lhp_preview_url)
+);
+
+const activePreviewMeta = computed(() => {
+    const rec = checkerRecord.value;
+    if (!rec) return null;
+
+    if (activePreviewDoc.value === 'lhp' && rec.lhp_preview_url) {
+        return {
+            doc: 'lhp',
+            label: 'Preview LHP',
+            name: rec.lhp_name || 'Dokumen LHP',
+            url: rec.lhp_preview_url,
+            openUrl: rec.lhp_url || rec.lhp_preview_url,
+            type: rec.lhp_preview_type || 'other',
+            available: Boolean(rec.lhp_preview_available),
+        };
+    }
+
+    if (rec.preview_url) {
+        return {
+            doc: 'bap',
+            label: 'Preview BAP',
+            name: rec.attachment_name || 'Dokumen BAP',
+            url: rec.preview_url,
+            openUrl: rec.attachment_url || rec.preview_url,
+            type: rec.preview_type || 'other',
+            available: Boolean(rec.preview_available),
+        };
+    }
+
+    if (rec.lhp_preview_url) {
+        return {
+            doc: 'lhp',
+            label: 'Preview LHP',
+            name: rec.lhp_name || 'Dokumen LHP',
+            url: rec.lhp_preview_url,
+            openUrl: rec.lhp_url || rec.lhp_preview_url,
+            type: rec.lhp_preview_type || 'other',
+            available: Boolean(rec.lhp_preview_available),
+        };
+    }
+
+    return null;
+});
 const checkerForm = useForm({
     bank_burden_entity: '',
     salary_burden_entity: '',
@@ -331,7 +411,7 @@ const emptyNbhRow = (defaultSalaryEntity = '') => ({
     notes: '',
 });
 
-const openCheckerModal = (item) => {
+const openCheckerModal = (item, preferredDoc = 'bap') => {
     checkerRecord.value = item;
     checkerForm.clearErrors();
     checkerForm.bank_burden_entity = item.bank_burden_entity || item.primary_business_entity || '';
@@ -362,7 +442,10 @@ const openCheckerModal = (item) => {
         }))
         : (Number(item.nominal || 0) > 0 ? [emptyNbhRow('')] : []);
 
-    showPreviewPane.value = Boolean(item.preview_url);
+    activePreviewDoc.value = preferredDoc === 'lhp' && item.lhp_preview_url
+        ? 'lhp'
+        : (item.preview_url ? 'bap' : (item.lhp_preview_url ? 'lhp' : 'bap'));
+    showPreviewPane.value = Boolean(item.preview_url || item.lhp_preview_url);
     checkerModalOpen.value = true;
 };
 
@@ -891,6 +974,19 @@ const handleConfirm = () => {
                         <div v-if="item.nbh_items.length" class="text-[11px] text-gray-600">
                             Pembagian Tim: <span class="font-medium text-gray-900">{{ item.nbh_items.map((r) => r.employee_name).join(', ') }}</span>
                         </div>
+                        <div v-if="itemKeteranganList(item).length" class="text-[11px] text-gray-600">
+                            Keterangan: <span class="text-gray-800">{{ itemKeteranganList(item).join('; ') }}</span>
+                        </div>
+                        <div v-if="item.receipt_proof" class="text-[11px] text-gray-600">
+                            Bukti Penyetrukan:
+                            <button
+                                type="button"
+                                @click="openCheckerModal(item)"
+                                class="font-medium text-blue-600 hover:underline ml-1 cursor-pointer"
+                            >
+                                {{ receiptSummary(item.receipt_proof) }}
+                            </button>
+                        </div>
 
                         <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
                             <div>
@@ -905,9 +1001,20 @@ const handleConfirm = () => {
                                     :href="item.attachment_url"
                                     target="_blank"
                                     rel="noopener"
-                                    class="text-xs font-medium text-blue-600 hover:underline truncate max-w-[160px]"
+                                    class="text-xs font-medium text-blue-600 hover:underline"
                                 >
-                                    {{ item.bap_show_url ? 'Lihat BAP' : 'Buka File' }}
+                                    BAP
+                                </a>
+                                <span v-if="item.attachment_url && item.attachment_name && item.lhp_url" class="text-gray-300">|</span>
+                                <a
+                                    v-if="item.lhp_url"
+                                    :href="item.lhp_url"
+                                    target="_blank"
+                                    rel="noopener"
+                                    :title="item.lhp_name || 'Lampiran LHP'"
+                                    class="text-xs font-medium text-blue-600 hover:underline"
+                                >
+                                    LHP
                                 </a>
                                 <a
                                     v-if="item.bap_id && item.bap_pdf_url"
@@ -949,10 +1056,10 @@ const handleConfirm = () => {
 
                 <!-- Desktop Table View -->
                 <div class="hidden lg:block overflow-x-auto">
-                    <table class="w-full min-w-[920px] table-fixed text-left text-xs border-collapse">
+                    <table class="w-full min-w-[1080px] table-fixed text-left text-xs border-collapse">
                         <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-[0.02em] border-b border-gray-200">
                             <tr>
-                                <th class="w-[4.5%] px-1.5 py-2.5 text-center whitespace-nowrap">
+                                <th class="w-[4%] px-1.5 py-2.5 text-center whitespace-nowrap">
                                     <button
                                         type="button"
                                         @click="toggleNumberSort"
@@ -986,9 +1093,9 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[18.5%] px-2 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
-                                <th class="w-[12.5%] px-2 py-2.5 whitespace-nowrap">Unit</th>
-                                <th class="w-[12.5%] px-2 py-2.5 whitespace-nowrap">
+                                <th class="w-[14.5%] px-2 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
+                                <th class="w-[10%] px-2 py-2.5 whitespace-nowrap">Unit</th>
+                                <th class="w-[10.5%] px-2 py-2.5 whitespace-nowrap">
                                     <button
                                         type="button"
                                         @click="toggleEntitySort"
@@ -1022,12 +1129,14 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[11.5%] px-2 py-2.5 whitespace-nowrap">PIC Audit</th>
-                                <th class="w-[11.5%] px-2 py-2.5 whitespace-nowrap">Pembagian Tim</th>
-                                <th class="w-[9%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
-                                <th class="w-[7%] px-1 py-2.5 text-center whitespace-nowrap">Status</th>
-                                <th class="w-[4.5%] px-1 py-2.5 text-center whitespace-nowrap">File</th>
-                                <th class="w-[8.5%] px-1.5 py-2.5 text-center whitespace-nowrap">Aksi</th>
+                                <th class="w-[9%] px-2 py-2.5 whitespace-nowrap">PIC Audit</th>
+                                <th class="w-[9.5%] px-2 py-2.5 whitespace-nowrap">Pembagian Tim</th>
+                                <th class="w-[8%] px-2 py-2.5 whitespace-nowrap">Keterangan</th>
+                                <th class="w-[8.5%] px-2 py-2.5 whitespace-nowrap">Penyetrukan</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
+                                <th class="w-[6%] px-1 py-2.5 text-center whitespace-nowrap">Status</th>
+                                <th class="w-[5.5%] px-1 py-2.5 text-center whitespace-nowrap">File</th>
+                                <th class="w-[7%] px-1.5 py-2.5 text-center whitespace-nowrap">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200 bg-white">
@@ -1086,6 +1195,32 @@ const handleConfirm = () => {
                                     </template>
                                     <span v-else class="text-gray-400">-</span>
                                 </td>
+                                <td class="px-2 py-3 align-top">
+                                    <template v-if="itemKeteranganList(item).length">
+                                        <div class="space-y-0.5">
+                                            <div
+                                                v-for="(note, nIdx) in itemKeteranganList(item)"
+                                                :key="`note-${item.id}-${nIdx}`"
+                                                class="text-gray-700 leading-snug break-words"
+                                            >
+                                                {{ note }}
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <span v-else class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-2 py-3 align-top">
+                                    <button
+                                        v-if="item.receipt_proof"
+                                        type="button"
+                                        @click="openCheckerModal(item)"
+                                        :title="item.receipt_proof"
+                                        class="block w-full text-left font-medium text-blue-600 hover:underline leading-snug break-words tabular-nums cursor-pointer"
+                                    >
+                                        {{ receiptSummary(item.receipt_proof) }}
+                                    </button>
+                                    <span v-else class="text-gray-400">-</span>
+                                </td>
                                 <td class="px-1.5 py-3 text-right align-top tabular-nums whitespace-nowrap">
                                     <div class="font-semibold text-gray-900">
                                         {{ formatRp(item.nominal) }}
@@ -1102,23 +1237,36 @@ const handleConfirm = () => {
                                     </span>
                                 </td>
                                 <td class="px-1 py-3 text-center align-top whitespace-nowrap">
-                                    <Link
-                                        v-if="item.bap_id"
-                                        :href="item.bap_show_url"
-                                        class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
-                                    >
-                                        Lihat
-                                    </Link>
-                                    <a
-                                        v-else-if="item.attachment_url"
-                                        :href="item.attachment_url"
-                                        target="_blank"
-                                        rel="noopener"
-                                        :title="item.attachment_name || 'Lampiran BAP'"
-                                        class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
-                                    >
-                                        Buka
-                                    </a>
+                                    <div v-if="item.bap_id || item.attachment_url || item.lhp_url" class="inline-flex items-center justify-center gap-1">
+                                        <Link
+                                            v-if="item.bap_id"
+                                            :href="item.bap_show_url"
+                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                        >
+                                            BAP
+                                        </Link>
+                                        <a
+                                            v-else-if="item.attachment_url"
+                                            :href="item.attachment_url"
+                                            target="_blank"
+                                            rel="noopener"
+                                            :title="item.attachment_name || 'Lampiran BAP'"
+                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                        >
+                                            BAP
+                                        </a>
+                                        <span v-if="(item.bap_id || item.attachment_url) && item.lhp_url" class="text-gray-300">|</span>
+                                        <a
+                                            v-if="item.lhp_url"
+                                            :href="item.lhp_url"
+                                            target="_blank"
+                                            rel="noopener"
+                                            :title="item.lhp_name || 'Lampiran LHP'"
+                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                        >
+                                            LHP
+                                        </a>
+                                    </div>
                                     <span v-else class="text-gray-400">-</span>
                                 </td>
                                 <td class="px-1.5 py-3 text-center align-top">
@@ -1334,8 +1482,16 @@ const handleConfirm = () => {
                                         {{ r.record.formatted_bap_number }}
                                     </button>
                                 </td>
-                                <td class="px-3 py-2.5 whitespace-nowrap tabular-nums text-gray-600">
-                                    {{ r.is_first ? (r.record.receipt_proof || '-') : '' }}
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[170px] truncate tabular-nums text-gray-600" :title="r.is_first ? (r.record.receipt_proof || '') : ''">
+                                    <button
+                                        v-if="r.is_first && r.record.receipt_proof"
+                                        type="button"
+                                        @click="openCheckerModal(r.record)"
+                                        class="text-left text-blue-600 hover:underline truncate max-w-full cursor-pointer"
+                                    >
+                                        {{ receiptSummary(r.record.receipt_proof) }}
+                                    </button>
+                                    <span v-else>{{ r.is_first ? '-' : '' }}</span>
                                 </td>
                                 <td class="px-3 py-2.5 text-right whitespace-nowrap tabular-nums text-gray-700">
                                     {{ r.is_first && r.record.nbl_amount > 0 ? formatRp(r.record.nbl_amount) : '-' }}
@@ -1362,16 +1518,29 @@ const handleConfirm = () => {
                                     </span>
                                 </td>
                                 <td class="px-3 py-2.5 whitespace-nowrap">
-                                    <a
-                                        v-if="r.record.attachment_url"
-                                        :href="r.record.attachment_url"
-                                        target="_blank"
-                                        rel="noopener"
-                                        :title="r.record.attachment_name || 'Lampiran BAP'"
-                                        class="text-blue-600 hover:text-blue-800 font-medium underline underline-offset-2"
-                                    >
-                                        Buka File
-                                    </a>
+                                    <div v-if="r.record.attachment_url || r.record.lhp_url" class="inline-flex items-center gap-1.5">
+                                        <a
+                                            v-if="r.record.attachment_url"
+                                            :href="r.record.attachment_url"
+                                            target="_blank"
+                                            rel="noopener"
+                                            :title="r.record.attachment_name || 'Lampiran BAP'"
+                                            class="text-blue-600 hover:text-blue-800 font-medium underline underline-offset-2"
+                                        >
+                                            BAP
+                                        </a>
+                                        <span v-if="r.record.attachment_url && r.record.lhp_url" class="text-gray-300">|</span>
+                                        <a
+                                            v-if="r.record.lhp_url"
+                                            :href="r.record.lhp_url"
+                                            target="_blank"
+                                            rel="noopener"
+                                            :title="r.record.lhp_name || 'Lampiran LHP'"
+                                            class="text-blue-600 hover:text-blue-800 font-medium underline underline-offset-2"
+                                        >
+                                            LHP
+                                        </a>
+                                    </div>
                                     <span v-else class="text-gray-400">-</span>
                                 </td>
                                 <td class="px-3 py-2.5 whitespace-nowrap max-w-[165px] truncate text-gray-600" :title="r.record.instruction">
@@ -1487,7 +1656,7 @@ const handleConfirm = () => {
         >
             <div
                 class="bg-white rounded-lg border border-gray-200 shadow-xl w-full flex flex-col overflow-hidden transition-all"
-                :class="showPreviewPane && checkerRecord.preview_url ? 'max-w-7xl h-[92vh]' : 'max-w-4xl max-h-[92vh]'"
+                :class="showPreviewPane && hasAnyPreview ? 'max-w-7xl h-[92vh]' : 'max-w-4xl max-h-[92vh]'"
             >
                 <div class="px-5 py-3 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-gray-50/70">
                     <div class="min-w-0">
@@ -1500,7 +1669,7 @@ const handleConfirm = () => {
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                         <button
-                            v-if="checkerRecord.preview_url"
+                            v-if="hasAnyPreview"
                             type="button"
                             @click="showPreviewPane = !showPreviewPane"
                             class="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
@@ -1522,7 +1691,16 @@ const handleConfirm = () => {
                             rel="noopener"
                             class="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
                         >
-                            {{ checkerRecord.bap_id ? 'Download PDF' : 'Buka File' }}
+                            {{ checkerRecord.bap_id ? 'Download PDF' : 'Buka BAP' }}
+                        </a>
+                        <a
+                            v-if="!showPreviewPane && checkerRecord.lhp_url"
+                            :href="checkerRecord.lhp_url"
+                            target="_blank"
+                            rel="noopener"
+                            class="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                        >
+                            Buka LHP
                         </a>
                         <button
                             type="button"
@@ -1538,24 +1716,48 @@ const handleConfirm = () => {
 
                 <!-- Split-Pane Content -->
                 <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-                    <!-- Left Pane: Live BAP Document Preview -->
+                    <!-- Left Pane: Live BAP / LHP Document Preview -->
                     <div
-                        v-if="showPreviewPane && checkerRecord.preview_url"
+                        v-if="showPreviewPane && activePreviewMeta"
                         class="lg:w-[46%] xl:w-[48%] shrink-0 border-b lg:border-b-0 lg:border-r border-gray-200 bg-slate-50 flex flex-col h-[38vh] lg:h-auto min-h-0"
                     >
                         <div class="px-4 py-2 border-b border-gray-200 bg-white flex items-center justify-between gap-2 shrink-0">
                             <div class="min-w-0 flex items-center gap-2">
-                                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-600 shrink-0">Preview BAP</span>
+                                <div v-if="checkerRecord.preview_url && checkerRecord.lhp_preview_url" class="inline-flex items-center rounded border border-gray-200 bg-gray-50 p-0.5 shrink-0">
+                                    <button
+                                        type="button"
+                                        @click="activePreviewDoc = 'bap'"
+                                        class="px-2 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer"
+                                        :class="activePreviewMeta.doc === 'bap'
+                                            ? 'bg-white text-blue-600 shadow-2xs'
+                                            : 'text-gray-600 hover:text-gray-900'"
+                                    >
+                                        BAP
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="activePreviewDoc = 'lhp'"
+                                        class="px-2 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer"
+                                        :class="activePreviewMeta.doc === 'lhp'
+                                            ? 'bg-white text-blue-600 shadow-2xs'
+                                            : 'text-gray-600 hover:text-gray-900'"
+                                    >
+                                        LHP
+                                    </button>
+                                </div>
+                                <span v-else class="text-[11px] font-semibold uppercase tracking-wider text-slate-600 shrink-0">
+                                    {{ activePreviewMeta.label }}
+                                </span>
                                 <span
-                                    v-if="checkerRecord.attachment_name"
+                                    v-if="activePreviewMeta.name"
                                     class="text-xs text-gray-500 truncate"
-                                    :title="checkerRecord.attachment_name"
+                                    :title="activePreviewMeta.name"
                                 >
-                                    {{ checkerRecord.attachment_name }}
+                                    {{ activePreviewMeta.name }}
                                 </span>
                             </div>
                             <a
-                                :href="checkerRecord.attachment_url || checkerRecord.preview_url"
+                                :href="activePreviewMeta.openUrl"
                                 target="_blank"
                                 rel="noopener"
                                 class="text-xs font-medium text-blue-600 hover:underline shrink-0"
@@ -1565,33 +1767,33 @@ const handleConfirm = () => {
                         </div>
 
                         <div class="flex-1 min-h-0 relative overflow-auto">
-                            <template v-if="checkerRecord.preview_available">
+                            <template v-if="activePreviewMeta.available">
                                 <iframe
-                                    v-if="checkerRecord.preview_type === 'pdf'"
-                                    :key="checkerRecord.preview_url"
-                                    :src="checkerRecord.preview_url"
-                                    title="Preview Dokumen BAP"
+                                    v-if="activePreviewMeta.type === 'pdf'"
+                                    :key="activePreviewMeta.url"
+                                    :src="activePreviewMeta.url"
+                                    :title="activePreviewMeta.label"
                                     class="w-full h-full border-0 bg-white"
                                 />
                                 <div
-                                    v-else-if="checkerRecord.preview_type === 'image'"
+                                    v-else-if="activePreviewMeta.type === 'image'"
                                     class="p-4 flex items-center justify-center min-h-full"
                                 >
                                     <img
-                                        :src="checkerRecord.preview_url"
-                                        :alt="checkerRecord.attachment_name || 'Lampiran BAP'"
+                                        :src="activePreviewMeta.url"
+                                        :alt="activePreviewMeta.name"
                                         class="max-w-full h-auto rounded border border-gray-200 bg-white shadow-2xs"
                                     />
                                 </div>
                                 <div v-else class="h-full flex flex-col items-center justify-center p-6 text-center space-y-2.5">
                                     <div class="text-xs font-medium text-gray-800">
-                                        {{ checkerRecord.attachment_name || 'Dokumen BAP' }}
+                                        {{ activePreviewMeta.name }}
                                     </div>
                                     <p class="text-xs text-gray-500 max-w-xs">
                                         Format file ini tidak dapat dipratinjau langsung di browser.
                                     </p>
                                     <a
-                                        :href="checkerRecord.preview_url"
+                                        :href="activePreviewMeta.url"
                                         target="_blank"
                                         rel="noopener"
                                         class="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700"
@@ -1602,7 +1804,7 @@ const handleConfirm = () => {
                             </template>
                             <div v-else class="h-full flex flex-col items-center justify-center p-6 text-center space-y-2">
                                 <div class="text-xs font-semibold text-gray-800">
-                                    {{ checkerRecord.attachment_name || 'Dokumen BAP' }}
+                                    {{ activePreviewMeta.name }}
                                 </div>
                                 <p class="text-xs text-gray-500 max-w-xs leading-relaxed">
                                     File fisik tidak ditemukan di storage lokal (data berasal dari storage server produksi / S3).
@@ -1656,10 +1858,6 @@ const handleConfirm = () => {
                             <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.refnote || '-' }}</div>
                         </div>
                         <div>
-                            <div class="text-[11px] text-gray-500">Bukti Penyetrukan</div>
-                            <div class="font-medium text-gray-900 mt-0.5 tabular-nums">{{ checkerRecord.receipt_proof || '-' }}</div>
-                        </div>
-                        <div>
                             <div class="text-[11px] text-gray-500">NBH Pemeriksaan</div>
                             <div class="font-semibold text-gray-900 mt-0.5 tabular-nums">{{ formatRp(checkerRecord.nominal) }}</div>
                         </div>
@@ -1691,6 +1889,14 @@ const handleConfirm = () => {
                                     {{ checkerRecord.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
                                 </span>
                             </div>
+                        </div>
+                        <div class="sm:col-span-2 lg:col-span-3">
+                            <div class="text-[11px] text-gray-500">Bukti Penyetrukan</div>
+                            <pre
+                                v-if="checkerRecord.receipt_proof"
+                                class="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-gray-800 bg-gray-50 border border-gray-200 rounded-lg p-3 max-h-56 overflow-y-auto"
+                            >{{ checkerRecord.receipt_proof }}</pre>
+                            <div v-else class="font-medium text-gray-900 mt-0.5">-</div>
                         </div>
                         <div class="sm:col-span-2 lg:col-span-3">
                             <div class="text-[11px] text-gray-500">Instruksi</div>
@@ -1844,7 +2050,7 @@ const handleConfirm = () => {
                             />
                         </div>
 
-                        <div>
+                        <div class="sm:col-span-2">
                             <label class="block text-xs font-medium text-gray-700 mb-1">Refnote</label>
                             <input
                                 v-model="checkerForm.refnote"
@@ -1854,14 +2060,34 @@ const handleConfirm = () => {
                             />
                         </div>
 
-                        <div>
-                            <label class="block text-xs font-medium text-gray-700 mb-1">Bukti Penyetrukan</label>
-                            <input
+                        <div class="sm:col-span-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                <label class="block text-xs font-medium text-gray-700">Bukti Penyetrukan</label>
+                                <div class="flex items-center gap-2">
+                                    <span
+                                        v-if="extractReceiptFkt(checkerForm.receipt_proof)"
+                                        class="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium tabular-nums"
+                                    >
+                                        {{ extractReceiptFkt(checkerForm.receipt_proof) }}
+                                    </span>
+                                    <button
+                                        v-if="checkerForm.receipt_proof"
+                                        type="button"
+                                        @click="checkerForm.receipt_proof = ''"
+                                        class="text-[11px] font-medium text-gray-500 hover:text-red-600 cursor-pointer"
+                                    >
+                                        Hapus isi
+                                    </button>
+                                </div>
+                            </div>
+                            <textarea
                                 v-model="checkerForm.receipt_proof"
-                                type="text"
-                                placeholder="FKT:0000042960"
-                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
-                            />
+                                rows="7"
+                                class="w-full text-xs font-mono leading-relaxed rounded-lg border-gray-300 bg-gray-50/40 focus:bg-white focus:border-blue-500 focus:ring-blue-500 p-2.5 resize-y"
+                            ></textarea>
+                            <p v-if="checkerForm.errors.receipt_proof" class="mt-1 text-[11px] text-red-600">
+                                {{ checkerForm.errors.receipt_proof }}
+                            </p>
                         </div>
                     </div>
 

@@ -90,6 +90,7 @@ class FindingController extends Controller
         return $excel->findings(
             isset($validated['store_id']) ? (int) $validated['store_id'] : null,
             $validated['period'] ?? null,
+            $request->user(),
         );
     }
 

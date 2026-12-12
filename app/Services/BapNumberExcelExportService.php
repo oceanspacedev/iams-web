@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -108,7 +109,7 @@ class BapNumberExcelExportService
 
         $widths = [
             'A' => 6,  'B' => 13, 'C' => 26, 'D' => 26, 'E' => 16,
-            'F' => 24, 'G' => 16, 'H' => 24, 'I' => 26, 'J' => 18,
+            'F' => 24, 'G' => 16, 'H' => 24, 'I' => 26, 'J' => 36,
             'K' => 18, 'L' => 14, 'M' => 14, 'N' => 16, 'O' => 16,
             'P' => 26, 'Q' => 16, 'R' => 22, 'S' => 11, 'T' => 28,
             'U' => 24, 'V' => 14, 'W' => 13,
@@ -190,7 +191,8 @@ class BapNumberExcelExportService
                 $sheet->setCellValue("G{$row}", $record->pic);
                 $sheet->setCellValue("H{$row}", $refnote);
                 $sheet->setCellValue("I{$row}", $record->formatted_bap_number);
-                $sheet->setCellValue("J{$row}", $isFirst ? ($record->receipt_proof ?: '') : '');
+                $receiptText = $isFirst ? trim((string) ($record->receipt_proof ?? '')) : '';
+                $sheet->setCellValueExplicit("J{$row}", $receiptText, DataType::TYPE_STRING);
                 $sheet->setCellValue("K{$row}", $isFirst ? ($record->write_off_note ?: '') : '');
                 $sheet->setCellValue("L{$row}", $isFirst && (float) $record->nbl_amount > 0 ? (float) $record->nbl_amount : null);
                 $sheet->setCellValue("M{$row}", $isFirst && (float) $record->nbh_additional_amount > 0 ? (float) $record->nbh_additional_amount : null);
@@ -234,6 +236,10 @@ class BapNumberExcelExportService
 
                 if ($fullAttachUrl && $attachLabel !== '-') {
                     $sheet->getStyle("T{$row}")->getFont()->setUnderline(true)->getColor()->setARGB('FF1D4ED8');
+                }
+
+                if ($receiptText !== '' && str_contains($receiptText, "\n")) {
+                    $sheet->getStyle("J{$row}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
                 }
 
                 $sheet->getRowDimension($row)->setRowHeight(-1);
