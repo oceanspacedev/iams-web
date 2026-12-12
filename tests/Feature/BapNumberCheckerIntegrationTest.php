@@ -121,6 +121,14 @@ class BapNumberCheckerIntegrationTest extends TestCase
 
         $bapNumber = BapNumber::syncFromBap($bap);
 
+        // Before checker fills refnote manually, Excel REFNOTE column stays empty (does not fallback to purpose)
+        $preExportResponse = $this->actingAs($checker)->get(route('bap-numbers.export-excel'));
+        $preExportResponse->assertOk();
+        $preSpreadsheet = IOFactory::load($preExportResponse->getFile()->getPathname());
+        $preNbhSheet = $preSpreadsheet->getSheetByName('REKAP NBH');
+        $this->assertNull($bapNumber->refnote);
+        $this->assertSame('', (string) $preNbhSheet->getCell('H2')->getValue());
+
         // Checker fills NBH columns & cross-entity salary burden
         $this->actingAs($checker)
             ->put(route('bap-numbers.checker', $bapNumber), [
@@ -192,6 +200,7 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $nbhSheet = $spreadsheet->getSheetByName('REKAP NBH');
         $this->assertSame('INPUTAN BEBAN BANK NBH', $nbhSheet->getCell('C1')->getValue());
         $this->assertSame('BEBAN GAJI', $nbhSheet->getCell('D1')->getValue());
+        $this->assertSame('RET-T-JAMBI', $nbhSheet->getCell('H2')->getValue());
         $this->assertSame('AYUB REVALDI WIBOWO', $nbhSheet->getCell('P2')->getValue());
         $this->assertEquals(150000.0, (float) $nbhSheet->getCell('Q2')->getValue());
         $this->assertSame('CANDRA GUNAWAN', $nbhSheet->getCell('P3')->getValue());

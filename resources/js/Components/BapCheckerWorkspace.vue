@@ -339,7 +339,7 @@ const openCheckerModal = (item) => {
     checkerForm.so_result_types = Array.isArray(item.so_result_types) ? [...item.so_result_types] : [];
     checkerForm.store_code = item.store_code || '';
     checkerForm.location_name = item.location_name || item.location_display || '';
-    checkerForm.refnote = item.refnote || item.purpose || '';
+    checkerForm.refnote = item.refnote || '';
     checkerForm.receipt_proof = item.receipt_proof || '';
     checkerForm.write_off_note = item.write_off_note || '';
     checkerForm.nominal = Number(item.nominal || 0);
@@ -1322,8 +1322,8 @@ const handleConfirm = () => {
                                 <td class="px-3 py-2.5 whitespace-nowrap max-w-[140px] truncate text-gray-700" :title="r.record.pic">
                                     {{ r.record.pic }}
                                 </td>
-                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[165px] truncate text-gray-700" :title="r.record.refnote || r.record.purpose">
-                                    {{ r.record.refnote || r.record.purpose || '-' }}
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[165px] truncate text-gray-700" :title="r.record.refnote || ''">
+                                    {{ r.record.refnote || '-' }}
                                 </td>
                                 <td class="px-3 py-2.5 whitespace-nowrap tabular-nums">
                                     <button
@@ -1653,7 +1653,7 @@ const handleConfirm = () => {
                         </div>
                         <div>
                             <div class="text-[11px] text-gray-500">Refnote</div>
-                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.refnote || checkerRecord.purpose || '-' }}</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.refnote || '-' }}</div>
                         </div>
                         <div>
                             <div class="text-[11px] text-gray-500">Bukti Penyetrukan</div>
@@ -1849,7 +1849,7 @@ const handleConfirm = () => {
                             <input
                                 v-model="checkerForm.refnote"
                                 type="text"
-                                placeholder="RET-CS CILEDUG"
+                                placeholder="Isi manual refnote..."
                                 class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                             />
                         </div>

@@ -66,7 +66,7 @@ class HandleInertiaRequests extends Middleware
                     $unread = $user->unreadNotifications()->where(function ($query) use ($user) {
                         $query->where('type', '!=', AuditClosureRequestedNotification::class)
                             ->orWhereIn('data->audit_id', Audit::select('audits.id')
-                                ->whereHas('closureCoordinators', fn ($members) => $members->whereKey($user->id)));
+                                ->forClosureCoordinator($user));
                     });
                     $dbUnreadCount = (clone $unread)->count();
                     $dbItems = $unread

@@ -65,6 +65,70 @@ class Audit extends Model
             ->where('users.is_active', true);
     }
 
+    /**
+     * Resolve active coordinators authorized to approve closure for this audit.
+     * Priority:
+     * 1. Active coordinators explicitly scheduled in this audit's team (is_scheduled = true).
+     * 2. Active coordinators assigned to this audit's category in Users master.
+     */
+    public function resolveClosureCoordinators(): \Illuminate\Database\Eloquent\Collection
+    {
+        $scheduled = $this->closureCoordinators()
+            ->orderBy('users.name')
+            ->get();
+
+        if ($scheduled->isNotEmpty()) {
+            return $scheduled;
+        }
+
+        if (!$this->category_id) {
+            return new \Illuminate\Database\Eloquent\Collection();
+        }
+
+        return User::whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
+            ->where('is_active', true)
+            ->where(function ($q) {
+                $q->whereHas('auditCategories', fn ($cq) => $cq->where('audit_categories.id', $this->category_id))
+                  ->orWhere('audit_category_id', $this->category_id);
+            })
+            ->orderBy('name')
+            ->get();
+    }
+
+    public function canBeApprovedBy(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $this->resolveClosureCoordinators()->contains('id', $user->id);
+    }
+
+    public function scopeForClosureCoordinator($query, User $user)
+    {
+        $isActiveCoordinator = User::whereKey($user->id)
+            ->where('is_active', true)
+            ->whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
+            ->exists();
+
+        if (!$isActiveCoordinator) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        $categoryIds = $user->monitoredCategoryIds();
+
+        return $query->where(function ($q) use ($user, $categoryIds) {
+            $q->whereHas('closureCoordinators', fn ($members) => $members->whereKey($user->id));
+
+            if (!empty($categoryIds)) {
+                $q->orWhere(function ($fallback) use ($categoryIds) {
+                    $fallback->whereDoesntHave('closureCoordinators')
+                        ->whereIn('audits.category_id', $categoryIds);
+                });
+            }
+        });
+    }
+
     public function findings(): HasMany
     {
         return $this->hasMany(Finding::class);

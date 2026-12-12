@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Audit;
+use App\Models\AuditCategory;
 use App\Models\Store;
 use App\Models\User;
 use App\Notifications\AuditClosureRequestedNotification;
@@ -157,6 +158,62 @@ class AuditClosureRoutingTest extends TestCase
 
         (require database_path('migrations/2026_12_08_000001_mark_scheduled_audit_team_members.php'))->up();
         $this->assertEquals([$scheduled->id], $audit->closureCoordinators()->pluck('users.id')->all());
+    }
+
+    public function test_request_routes_automatically_to_category_coordinator_when_team_has_only_staff(): void
+    {
+        Http::fake();
+        config(['services.waghub.token' => 'test', 'services.waghub.url' => 'https://gateway.test']);
+
+        $finance = AuditCategory::create(['name' => 'Audit Finance', 'is_active' => true]);
+        $distribusi = AuditCategory::create(['name' => 'Audit Distribusi & Online', 'is_active' => true]);
+
+        $staff = $this->member('auditor', '2001');
+        $financeCoord = $this->member('coordinator', '2002');
+        $financeCoord->update(['audit_category_id' => $finance->id]);
+        $financeCoord->auditCategories()->sync([$finance->id]);
+
+        $otherCatCoord = $this->member('coordinator', '2003');
+        $otherCatCoord->update(['audit_category_id' => $distribusi->id]);
+        $otherCatCoord->auditCategories()->sync([$distribusi->id]);
+
+        $dummyUnassignedCoord = $this->member('coordinator', '2004');
+
+        $inactiveFinanceCoord = $this->member('coordinator', '2005');
+        $inactiveFinanceCoord->update(['audit_category_id' => $finance->id, 'is_active' => false]);
+        $inactiveFinanceCoord->auditCategories()->sync([$finance->id]);
+
+        $audit = $this->audit($staff);
+        $audit->update(['category_id' => $finance->id]);
+        $audit->auditors()->syncWithPivotValues([$staff->id], ['is_scheduled' => true]);
+
+        $this->actingAs($staff)
+            ->post(route('audits.request-approval.toggle', $audit))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $submission = $audit->closureRequests()->sole();
+        $url = route('audit-approval.show', $submission->token);
+
+        // Only active Audit Finance coordinator gets notification & WA
+        $this->assertEquals([$financeCoord->id], DB::table('notifications')->pluck('notifiable_id')->all());
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => $r['recipient']['value'] === '2002');
+
+        // Other category & dummy unassigned coordinator cannot approve
+        $this->actingAs($otherCatCoord)->get($url)->assertForbidden();
+        $this->actingAs($dummyUnassignedCoord)->get($url)->assertForbidden();
+        $this->actingAs($inactiveFinanceCoord)->get($url)->assertForbidden();
+
+        // Finance coordinator sees unread notification & can approve
+        $this->actingAs($financeCoord)->get(route('coordinator.dashboard'))->assertOk();
+        $shared = app(HandleInertiaRequests::class)->share(request());
+        $this->assertSame(1, $shared['notifications']()['db_unread_count']);
+
+        $this->actingAs($financeCoord)->get($url)->assertOk();
+        $this->actingAs($financeCoord)->post($url . '/approve')->assertRedirect($url);
+        $this->assertSame('CLOSED', $audit->fresh()->status);
+        $this->assertEquals($financeCoord->id, $submission->fresh()->reviewed_by);
     }
 
     private function member(string $role, string $phone): User

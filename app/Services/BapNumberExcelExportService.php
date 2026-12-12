@@ -142,7 +142,7 @@ class BapNumberExcelExportService
             $soTypes = is_array($record->so_result_types) ? $record->so_result_types : [];
             $jenisText = count($soTypes) > 0 ? implode(', ', $soTypes) : '-';
             $storeLabel = $record->resolvedLocationLabel();
-            $refnote = $record->refnote ?: $record->purpose;
+            $refnote = trim((string) ($record->refnote ?? ''));
             $bapDateText = $record->bap_date ? $record->bap_date->format('d M Y') : '-';
             $periodText = $record->period_label ?: BapNumber::indonesianMonthUpper($record->bap_date);
             $cekText = $record->is_checked || $record->status === BapNumber::STATUS_SELESAI ? 'OK' : 'PENDING';

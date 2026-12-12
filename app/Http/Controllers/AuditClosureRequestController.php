@@ -40,9 +40,9 @@ class AuditClosureRequestController extends Controller
                 return back()->with('success', "Request approval Closed untuk {$audit->audit_number} dibatalkan.");
             }
 
-            $coordinators = $audit->closureCoordinators()->get();
+            $coordinators = $audit->resolveClosureCoordinators();
             if ($coordinators->isEmpty()) {
-                return back()->with('error', 'Koordinator aktif belum terkonfirmasi di jadwal ini. Periksa anggota Tim Auditor, pilih koordinator yang bertugas, lalu simpan jadwal sebelum mengajukan penutupan.');
+                return back()->with('error', 'Koordinator aktif untuk kategori audit ini belum ditemukan. Pastikan Kategori Audit jadwal terisi dan memiliki koordinator aktif di menu Users (atau pilih koordinator pada Tim Auditor).');
             }
 
             $closureRequest = $audit->closureRequests()->create([
@@ -74,7 +74,7 @@ class AuditClosureRequestController extends Controller
         $closureRequest = AuditClosureRequest::where('token', $token)->firstOrFail();
         $audit = $closureRequest->audit()->firstOrFail();
         $authUser = $request->user();
-        if (!$audit->closureCoordinators()->whereKey($authUser->id)->exists()) {
+        if (!$audit->canBeApprovedBy($authUser)) {
             return Inertia::render('AuditApproval/SwitchAccount', [
                 'switchUrl' => route('audit-approval.switch-account', $token, false),
             ])->toResponse($request)->setStatusCode(403);
@@ -161,7 +161,7 @@ class AuditClosureRequestController extends Controller
         return DB::transaction(function () use ($request, $submission, $decision, $token) {
             $audit = Audit::lockForUpdate()->findOrFail($submission->audit_id);
             $reviewer = $request->user();
-            abort_unless($audit->closureCoordinators()->whereKey($reviewer->id)->exists(), 403);
+            abort_unless($audit->canBeApprovedBy($reviewer), 403);
             $closureRequest = AuditClosureRequest::lockForUpdate()->findOrFail($submission->id);
             $redirect = redirect()->route('audit-approval.show', $token);
             if ($closureRequest->status !== 'PENDING') {
