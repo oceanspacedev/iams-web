@@ -310,7 +310,7 @@ const deadlineMeta = (f) => {
     <div class="dashboard-controls mb-4">
         <header class="dashboard-heading mb-3 flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0">
-                <h1 class="text-xl font-semibold tracking-tight text-gray-900">Enterprise Audit Dashboard</h1>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Enterprise Audit Dashboard</h1>
                 <p class="mt-1 text-xs leading-relaxed text-gray-500">Ringkasan temuan per badan usaha, kategori audit, dan progres tindak lanjut</p>
             </div>
             <div class="dashboard-actions flex items-center gap-2">

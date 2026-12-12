@@ -336,9 +336,15 @@ Route::middleware(['auth', 'role:admin|chief|coordinator|asmen|auditor'])->group
 
     Route::get('/nomor-bap-audit', [BapNumberController::class, 'index'])->name('bap-numbers.index');
     Route::get('/nomor-bap-audit/export-excel', [BapNumberController::class, 'exportExcel'])->name('bap-numbers.export-excel');
-    Route::post('/nomor-bap-audit', [BapNumberController::class, 'store'])->name('bap-numbers.store');
-    Route::put('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'update'])->name('bap-numbers.update');
-    Route::delete('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'destroy'])->name('bap-numbers.destroy');
+    Route::get('/nomor-bap-audit/{bapNumber}/preview', [BapNumberController::class, 'preview'])->name('bap-numbers.preview');
+
+    Route::middleware(['role:admin'])->group(function () {
+        Route::post('/nomor-bap-audit/sync-baps', [BapNumberController::class, 'syncBaps'])->name('bap-numbers.sync-baps');
+        Route::post('/nomor-bap-audit', [BapNumberController::class, 'store'])->name('bap-numbers.store');
+        Route::put('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'update'])->name('bap-numbers.update');
+        Route::put('/nomor-bap-audit/{bapNumber}/checker', [BapNumberController::class, 'saveChecker'])->name('bap-numbers.checker');
+        Route::delete('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'destroy'])->name('bap-numbers.destroy');
+    });
 
     Route::get('/form-ceklis-audit', [AuditChecklistController::class, 'index'])->name('audit-checklists.index');
     Route::get('/form-ceklis-audit/dashboard', [AuditChecklistController::class, 'dashboard'])->name('audit-checklists.dashboard');

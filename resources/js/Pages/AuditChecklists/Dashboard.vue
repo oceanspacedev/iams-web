@@ -606,7 +606,7 @@ const createUrlForUnit = (unit) => {
                     <!-- Desktop Table (Calm Monochrome) -->
                     <div class="hidden md:block overflow-x-auto">
                         <table class="w-full text-left text-xs border-collapse">
-                            <thead class="bg-slate-50 text-slate-600 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                            <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                                 <tr>
                                     <th class="px-4 py-2.5 whitespace-nowrap">Divisi</th>
                                     <th class="px-4 py-2.5">Unit / Badan Usaha</th>

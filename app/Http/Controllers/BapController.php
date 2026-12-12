@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Audit;
 use App\Models\Bap;
+use App\Models\BapNumber;
 use App\Models\BusinessEntity;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\BapCheckerRegistryService;
 use App\Support\PublicAssetHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -45,7 +47,7 @@ class BapController extends Controller
         12 => 'Desember',
     ];
 
-    public function index(Request $request): Response
+    public function index(Request $request, BapCheckerRegistryService $registry): Response
     {
         $search = trim((string) $request->query('search', ''));
         $entityId = is_numeric($request->query('business_entity_id')) ? (int) $request->query('business_entity_id') : null;
@@ -101,6 +103,7 @@ class BapController extends Controller
                 'search'             => $search,
                 'business_entity_id' => $entityId ? (string) $entityId : '',
             ],
+            'registry' => $registry->buildIndexData($request)['payload'],
         ]);
     }
 
@@ -161,6 +164,8 @@ class BapController extends Controller
             'auditor_signature_path' => $signaturePath,
             'created_by'             => $request->user()->id,
         ]);
+
+        BapNumber::syncFromBap($bap);
 
         return redirect()
             ->route('bap.show', $bap)
@@ -251,6 +256,8 @@ class BapController extends Controller
             PublicAssetHelper::delete($removedPath);
         }
 
+        BapNumber::syncFromBap($bap->fresh());
+
         return redirect()
             ->route('bap.show', $bap)
             ->with('success', "BAP {$bap->number} berhasil diperbarui.");
@@ -260,6 +267,15 @@ class BapController extends Controller
     {
         $this->authorizeAccess($request->user(), $bap);
         $num = $bap->number;
+
+        BapNumber::where('bap_id', $bap->id)->each(function (BapNumber $bn) {
+            if (!$bn->is_checked && $bn->status === BapNumber::STATUS_PENDING && $bn->nbhItems()->count() === 0) {
+                $bn->delete();
+            } else {
+                $bn->update(['bap_id' => null]);
+            }
+        });
+
         $bap->delete();
 
         return redirect()
@@ -305,8 +321,13 @@ class BapController extends Controller
 
         $safeLoc = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', $bap->store?->name ?: $bap->location_label), '_') ?: 'Unit';
         $safeNum = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', $bap->number), '_') ?: 'BAP';
+        $filename = "BAP_{$safeLoc}_{$safeNum}.pdf";
 
-        return $pdf->download("BAP_{$safeLoc}_{$safeNum}.pdf");
+        if ($request->boolean('inline')) {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
     }
 
     private function scopedBapQuery(User $user): Builder

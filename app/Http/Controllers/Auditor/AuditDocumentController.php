@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auditor;
 use App\Http\Controllers\Controller;
 use App\Models\Audit;
 use App\Models\AuditDocument;
+use App\Models\BapNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -27,7 +28,7 @@ class AuditDocumentController extends Controller
         $disk = config('filesystems.default');
         $path = $file->store('audit-documents', $disk);
 
-        $audit->documents()->create([
+        $document = $audit->documents()->create([
             'document_type' => $validated['document_type'],
             'title'         => $validated['title'],
             'finding_id'    => $validated['finding_id'] ?? null,
@@ -37,6 +38,10 @@ class AuditDocumentController extends Controller
             'notes'         => $validated['notes'] ?? null,
             'uploaded_by'   => $request->user()->id,
         ]);
+
+        if ($validated['document_type'] === 'BAP') {
+            BapNumber::syncFromAuditDocument($document);
+        }
 
         $audit->recordActingAuditor($request->user());
 
@@ -52,6 +57,16 @@ class AuditDocumentController extends Controller
             Storage::disk($disk)->delete($document->file_path);
         } elseif ($document->file_path && Storage::disk('public')->exists($document->file_path)) {
             Storage::disk('public')->delete($document->file_path);
+        }
+
+        if ($document->document_type === 'BAP') {
+            BapNumber::where('audit_document_id', $document->id)->each(function (BapNumber $bn) {
+                if (!$bn->is_checked && $bn->status === BapNumber::STATUS_PENDING && $bn->nbhItems()->count() === 0) {
+                    $bn->delete();
+                } else {
+                    $bn->update(['audit_document_id' => null]);
+                }
+            });
         }
 
         $document->delete();

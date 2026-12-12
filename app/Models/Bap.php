@@ -6,6 +6,7 @@ use App\Support\PublicAssetHelper;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Bap extends Model
@@ -82,6 +83,11 @@ class Bap extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function bapNumber(): HasOne
+    {
+        return $this->hasOne(BapNumber::class, 'bap_id');
     }
 
     public function auditorSignatureUrl(): ?string

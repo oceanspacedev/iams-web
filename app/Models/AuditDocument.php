@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
 
 class AuditDocument extends Model
@@ -35,6 +36,11 @@ class AuditDocument extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function bapNumber(): HasOne
+    {
+        return $this->hasOne(BapNumber::class, 'audit_document_id');
     }
 
     public function getFileUrlAttribute(): string

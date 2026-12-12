@@ -202,7 +202,7 @@ const toggleRequestApproval = (audit) => {
             <!-- 2. DESKTOP TABLE VIEW (Calibrated to fit cleanly at 100% zoom without horizontal clipping) -->
             <div class="hidden lg:block overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 text-slate-700 uppercase text-[10.5px] font-semibold tracking-wider border-b border-gray-200">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="pl-3.5 pr-2 py-2.5">No. Surat Tugas</th>
                             <th class="px-2 py-2.5">Kategori</th>
@@ -231,14 +231,14 @@ const toggleRequestApproval = (audit) => {
                                 >
                                     {{ audit.audit_number }}
                                 </Link>
-                                <div v-if="audit.title" class="text-[10.5px] text-gray-500 mt-0.5 leading-snug line-clamp-1" :title="audit.title">
+                                <div v-if="audit.title" class="text-[11px] text-gray-500 mt-0.5 leading-snug line-clamp-1" :title="audit.title">
                                     {{ audit.title }}
                                 </div>
                             </td>
 
                             <td class="px-2 py-2.5 align-middle max-w-[165px]">
                                 <span
-                                    class="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold leading-tight border"
+                                    class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold leading-tight border"
                                     :class="{
                                         'bg-emerald-50 text-emerald-800 border-emerald-200': audit.category && audit.category.includes('Retail'),
                                         'bg-amber-50 text-amber-800 border-amber-200': audit.category && audit.category.includes('Finance'),
@@ -256,7 +256,7 @@ const toggleRequestApproval = (audit) => {
 
                             <td class="px-2 py-2.5 align-middle max-w-[165px]">
                                 <div class="font-medium text-[11.5px] text-gray-900 leading-snug line-clamp-2" :title="audit.store">{{ audit.store }}</div>
-                                <div class="text-[10.5px] text-gray-500 tabular-nums mt-0.5 truncate">{{ audit.store_area || audit.store_code }}</div>
+                                <div class="text-[11px] text-gray-500 tabular-nums mt-0.5 truncate">{{ audit.store_area || audit.store_code }}</div>
                             </td>
 
                             <td class="px-2 py-2.5 align-middle whitespace-nowrap text-gray-600 tabular-nums text-[11px]">
@@ -264,7 +264,7 @@ const toggleRequestApproval = (audit) => {
                             </td>
 
                             <td class="px-2 py-2.5 align-middle whitespace-nowrap text-center">
-                                <span class="inline-block px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
+                                <span class="inline-block px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
                                     {{ audit.findings_count }} temuan
                                 </span>
                             </td>
@@ -290,7 +290,7 @@ const toggleRequestApproval = (audit) => {
                                         :disabled="togglingAuditId === audit.id"
                                         @click="toggleRequestApproval(audit)"
                                         :title="isApprovalPending(audit) ? 'Menunggu approval Koordinator (klik untuk batalkan)' : 'Kirim request approval Closed ke Koordinator (IAMS & WA)'"
-                                        class="inline-flex h-7 w-[104px] items-center gap-1.5 rounded border px-2 text-[10.5px] font-medium transition-colors cursor-pointer disabled:opacity-60"
+                                        class="inline-flex h-7 w-[104px] items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60"
                                         :class="
                                             isApprovalPending(audit)
                                                 ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
@@ -310,7 +310,7 @@ const toggleRequestApproval = (audit) => {
                                     </button>
                                     <span
                                         v-else
-                                        class="inline-flex h-7 w-[104px] items-center justify-center rounded border border-emerald-200 bg-emerald-50 px-2 text-[10.5px] font-medium text-emerald-700"
+                                        class="inline-flex h-7 w-[104px] items-center justify-center rounded border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-medium text-emerald-700"
                                     >
                                         Approved
                                     </span>

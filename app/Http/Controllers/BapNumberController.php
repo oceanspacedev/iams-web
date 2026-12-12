@@ -2,101 +2,66 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditDocument;
+use App\Models\Bap;
 use App\Models\BapNumber;
 use App\Models\BusinessEntity;
-use App\Models\Store;
-use App\Models\User;
+use App\Services\BapCheckerRegistryService;
 use App\Services\BapNumberExcelExportService;
 use App\Support\PublicAssetHelper;
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class BapNumberController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, BapCheckerRegistryService $registry): Response
     {
-        $filters = [
-            'search'          => trim((string) $request->input('search', '')),
-            'business_entity' => trim((string) $request->input('business_entity', '')),
-            'status'          => trim((string) $request->input('status', '')),
-            'so_result_type'  => trim((string) $request->input('so_result_type', '')),
-            'sort_by'         => (string) $request->input('sort_by', 'business_entity'),
-            'sort_dir'        => strtolower((string) $request->input('sort_dir', 'asc')) === 'desc' ? 'desc' : 'asc',
-        ];
+        return Inertia::render('BapNumbers/Index', $registry->buildIndexData($request)['payload']);
+    }
 
-        $query = $this->filteredQuery($filters);
-        $records = $query->get();
-
-        $summary = [
-            'total'         => $records->count(),
-            'pending'       => $records->where('status', BapNumber::STATUS_PENDING)->count(),
-            'selesai'       => $records->where('status', BapNumber::STATUS_SELESAI)->count(),
-            'total_nominal' => (float) $records->sum(fn ($r) => (float) ($r->nominal ?? 0)),
-        ];
-
-        $entities = BusinessEntity::active()
-            ->orderBy('sort_order')
-            ->orderBy('name')
+    public function syncBaps(): RedirectResponse
+    {
+        $baps = Bap::with(['businessEntity', 'store'])
+            ->orderBy('bap_date')
+            ->orderBy('id')
             ->get();
 
-        $entityNames = $entities->pluck('name')->values()->all();
-        $entityCodes = [];
-        foreach ($entities as $ent) {
-            $entityCodes[$ent->name] = $ent->letterCode();
+        $existingBapIds = BapNumber::whereNotNull('bap_id')->pluck('bap_id')->all();
+        $added = 0;
+
+        foreach ($baps as $bap) {
+            if (!in_array($bap->id, $existingBapIds, true)) {
+                $added++;
+            }
+            BapNumber::syncFromBap($bap);
         }
 
-        // Compute max bap_number per (primary_business_entity, year) including soft-deleted
-        // so the form can auto-suggest the next sequence for any selected entity + year.
-        $maxNumbers = [];
-        $rows = BapNumber::withTrashed()
-            ->select(['primary_business_entity', 'bap_date', 'bap_number'])
+        $docs = AuditDocument::where('document_type', 'BAP')
+            ->whereHas('audit')
+            ->with(['audit.store', 'audit.auditor', 'audit.findings', 'uploader'])
+            ->orderBy('id')
             ->get();
 
-        foreach ($rows as $r) {
-            if (!$r->bap_date || !$r->primary_business_entity) {
-                continue;
+        $existingDocIds = BapNumber::whereNotNull('audit_document_id')->pluck('audit_document_id')->all();
+        foreach ($docs as $doc) {
+            if (!in_array($doc->id, $existingDocIds, true)) {
+                $added++;
             }
-            $yr = Carbon::parse($r->bap_date)->year;
-            $key = $r->primary_business_entity . '|' . $yr;
-            $num = (int) $r->bap_number;
-            if (!isset($maxNumbers[$key]) || $num > $maxNumbers[$key]) {
-                $maxNumbers[$key] = $num;
-            }
+            BapNumber::syncFromAuditDocument($doc);
         }
 
-        $stores = Store::active()
-            ->orderBy('code')
-            ->get(['code', 'name'])
-            ->map(fn ($s) => ['code' => $s->code, 'name' => $s->name])
-            ->values();
+        $msg = $added > 0
+            ? "{$added} dokumen BAP baru berhasil disinkronkan otomatis ke Nomor BAP Audit."
+            : 'Semua dokumen BAP (Buat BAP & Upload Audit) sudah tersinkron di Nomor BAP Audit.';
 
-        $picSuggestions = User::query()
-            ->orderBy('name')
-            ->pluck('name')
-            ->filter()
-            ->unique()
-            ->values();
-
-        return Inertia::render('BapNumbers/Index', [
-            'items'      => $records->map(fn (BapNumber $item) => $this->serializeItem($item))->values(),
-            'summary'    => $summary,
-            'filters'    => $filters,
-            'options'    => [
-                'businessEntities' => $entityNames,
-                'entityCodes'      => $entityCodes,
-                'maxNumbers'       => $maxNumbers,
-                'soResultTypes'    => BapNumber::SO_RESULT_TYPES,
-                'stores'           => $stores,
-                'picSuggestions'   => $picSuggestions,
-            ],
-            'defaultPic' => $request->user()?->name ?? '',
-            'today'      => Carbon::now()->format('Y-m-d'),
-        ]);
+        return redirect()->back()->with('success', $msg);
     }
 
     public function store(Request $request): RedirectResponse
@@ -111,18 +76,28 @@ class BapNumberController extends Controller
             $attachmentName = $file->getClientOriginalName();
         }
 
+        $date = Carbon::parse($data['bap_date']);
+        $isChecked = $data['status'] === BapNumber::STATUS_SELESAI;
+
         BapNumber::create([
             'bap_date'                => $data['bap_date'],
             'business_entities'       => $data['business_entities'],
             'primary_business_entity' => $data['primary_business_entity'],
+            'bank_burden_entity'      => $data['bank_burden_entity'] ?: $data['primary_business_entity'],
+            'salary_burden_entity'    => $data['salary_burden_entity'] ?: ($data['bank_burden_entity'] ?: $data['primary_business_entity']),
             'bap_number'              => $data['bap_number'],
             'formatted_bap_number'    => $data['formatted_bap_number'],
             'pic'                     => $data['pic'],
             'store_code'              => $data['store_code'],
+            'location_name'           => $data['location_name'] ?? null,
             'purpose'                 => $data['purpose'],
             'so_result_types'         => $data['so_result_types'],
             'nominal'                 => $data['nominal'],
             'status'                  => $data['status'],
+            'is_checked'              => $isChecked,
+            'checked_at'              => $isChecked ? now() : null,
+            'checked_by'              => $isChecked ? $request->user()?->id : null,
+            'period_label'            => $data['period_label'] ?: BapNumber::indonesianMonthUpper($date),
             'attachment_path'         => $attachmentPath,
             'attachment_name'         => $attachmentName,
             'created_by'              => $request->user()?->id,
@@ -151,23 +126,148 @@ class BapNumberController extends Controller
             $attachmentName = $file->getClientOriginalName();
         }
 
+        $isChecked = $data['status'] === BapNumber::STATUS_SELESAI;
+
         $bapNumber->update([
             'bap_date'                => $data['bap_date'],
             'business_entities'       => $data['business_entities'],
             'primary_business_entity' => $data['primary_business_entity'],
+            'bank_burden_entity'      => $data['bank_burden_entity'] ?: ($bapNumber->bank_burden_entity ?: $data['primary_business_entity']),
+            'salary_burden_entity'    => $data['salary_burden_entity'] ?: ($bapNumber->salary_burden_entity ?: $data['primary_business_entity']),
             'bap_number'              => $data['bap_number'],
             'formatted_bap_number'    => $data['formatted_bap_number'],
             'pic'                     => $data['pic'],
             'store_code'              => $data['store_code'],
+            'location_name'           => $data['location_name'] ?? $bapNumber->location_name,
             'purpose'                 => $data['purpose'],
             'so_result_types'         => $data['so_result_types'],
             'nominal'                 => $data['nominal'],
             'status'                  => $data['status'],
+            'is_checked'              => $isChecked,
+            'checked_at'              => $isChecked ? ($bapNumber->checked_at ?? now()) : null,
+            'checked_by'              => $isChecked ? ($bapNumber->checked_by ?? $request->user()?->id) : null,
             'attachment_path'         => $attachmentPath,
             'attachment_name'         => $attachmentName,
         ]);
 
         return redirect()->back()->with('success', 'Nomor BAP Audit berhasil diperbarui.');
+    }
+
+    /**
+     * Simpan isian Checker (Badan Usaha, Beban Gaji, Rincian Nama NBH, PIC HRD) sesuai format sheet 10. NBH.
+     */
+    public function saveChecker(Request $request, BapNumber $bapNumber): RedirectResponse
+    {
+        $validated = $request->validate([
+            'bank_burden_entity'                => ['nullable', 'string', 'max:150'],
+            'salary_burden_entity'              => ['nullable', 'string', 'max:150'],
+            'so_result_types'                   => ['nullable', 'array'],
+            'so_result_types.*'                 => ['string', 'max:80'],
+            'store_code'                        => ['nullable', 'string', 'max:255'],
+            'location_name'                     => ['nullable', 'string', 'max:200'],
+            'refnote'                           => ['nullable', 'string', 'max:200'],
+            'receipt_proof'                     => ['nullable', 'string', 'max:120'],
+            'write_off_note'                    => ['nullable', 'string', 'max:150'],
+            'nominal'                           => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'nbl_amount'                        => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'nbh_additional_amount'             => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'instruction'                       => ['nullable', 'string', 'max:255'],
+            'hrd_pic'                           => ['nullable', 'string', 'max:100'],
+            'period_label'                      => ['nullable', 'string', 'max:50'],
+            'is_checked'                        => ['boolean'],
+            'nbh_items'                         => ['nullable', 'array'],
+            'nbh_items.*.nik'                   => ['nullable', 'string', 'max:50'],
+            'nbh_items.*.employee_name'         => ['required', 'string', 'max:150'],
+            'nbh_items.*.position'              => ['nullable', 'string', 'max:100'],
+            'nbh_items.*.percentage'            => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'nbh_items.*.amount'                => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'nbh_items.*.salary_burden_entity'  => ['nullable', 'string', 'max:150'],
+            'nbh_items.*.hrd_pic'               => ['nullable', 'string', 'max:100'],
+            'nbh_items.*.notes'                 => ['nullable', 'string', 'max:255'],
+        ], [
+            'nbh_items.*.employee_name.required' => 'Nama karyawan pada pembagian tim wajib diisi.',
+        ]);
+
+        $isChecked = (bool) ($validated['is_checked'] ?? false);
+        $soTypes = array_values(array_unique(array_filter(array_map(
+            fn ($v) => trim((string) $v),
+            $validated['so_result_types'] ?? []
+        ))));
+
+        DB::transaction(function () use ($request, $bapNumber, $validated, $isChecked, $soTypes) {
+            $bapNumber->update([
+                'bank_burden_entity'    => filled($validated['bank_burden_entity'] ?? null)
+                    ? trim((string) $validated['bank_burden_entity'])
+                    : null,
+                'salary_burden_entity'  => filled($validated['salary_burden_entity'] ?? null)
+                    ? trim((string) $validated['salary_burden_entity'])
+                    : null,
+                'so_result_types'       => $soTypes,
+                'store_code'            => filled($validated['store_code'] ?? null)
+                    ? strtoupper(trim((string) $validated['store_code']))
+                    : null,
+                'location_name'         => filled($validated['location_name'] ?? null)
+                    ? trim((string) $validated['location_name'])
+                    : null,
+                'refnote'               => filled($validated['refnote'] ?? null)
+                    ? trim((string) $validated['refnote'])
+                    : null,
+                'receipt_proof'         => filled($validated['receipt_proof'] ?? null)
+                    ? trim((string) $validated['receipt_proof'])
+                    : null,
+                'write_off_note'        => filled($validated['write_off_note'] ?? null)
+                    ? trim((string) $validated['write_off_note'])
+                    : null,
+                'nominal'               => isset($validated['nominal']) && $validated['nominal'] !== ''
+                    ? (float) $validated['nominal']
+                    : 0,
+                'nbl_amount'            => isset($validated['nbl_amount']) && $validated['nbl_amount'] !== ''
+                    ? (float) $validated['nbl_amount']
+                    : 0,
+                'nbh_additional_amount' => isset($validated['nbh_additional_amount']) && $validated['nbh_additional_amount'] !== ''
+                    ? (float) $validated['nbh_additional_amount']
+                    : 0,
+                'instruction'           => filled($validated['instruction'] ?? null)
+                    ? trim((string) $validated['instruction'])
+                    : null,
+                'hrd_pic'               => filled($validated['hrd_pic'] ?? null)
+                    ? strtoupper(trim((string) $validated['hrd_pic']))
+                    : null,
+                'period_label'          => filled($validated['period_label'] ?? null)
+                    ? strtoupper(trim((string) $validated['period_label']))
+                    : BapNumber::indonesianMonthUpper($bapNumber->bap_date),
+                'is_checked'            => $isChecked,
+                'status'                => $isChecked ? BapNumber::STATUS_SELESAI : BapNumber::STATUS_PENDING,
+                'checked_at'            => $isChecked ? ($bapNumber->checked_at ?? now()) : null,
+                'checked_by'            => $isChecked ? ($bapNumber->checked_by ?? $request->user()?->id) : null,
+            ]);
+
+            $bapNumber->nbhItems()->delete();
+            foreach (array_values($validated['nbh_items'] ?? []) as $idx => $row) {
+                $name = trim((string) ($row['employee_name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+
+                $bapNumber->nbhItems()->create([
+                    'sort_order'           => $idx,
+                    'nik'                  => filled($row['nik'] ?? null) ? trim((string) $row['nik']) : null,
+                    'employee_name'        => $name,
+                    'position'             => filled($row['position'] ?? null) ? trim((string) $row['position']) : null,
+                    'percentage'           => isset($row['percentage']) && $row['percentage'] !== '' ? (float) $row['percentage'] : null,
+                    'amount'               => isset($row['amount']) && $row['amount'] !== '' ? (float) $row['amount'] : 0,
+                    'salary_burden_entity' => filled($row['salary_burden_entity'] ?? null)
+                        ? trim((string) $row['salary_burden_entity'])
+                        : null,
+                    'hrd_pic'              => filled($row['hrd_pic'] ?? null)
+                        ? strtoupper(trim((string) $row['hrd_pic']))
+                        : null,
+                    'notes'                => filled($row['notes'] ?? null) ? trim((string) $row['notes']) : null,
+                ]);
+            }
+        });
+
+        return redirect()->back()->with('success', "Data Checker & pembagian tim NBH untuk {$bapNumber->formatted_bap_number} berhasil disimpan.");
     }
 
     public function destroy(BapNumber $bapNumber): RedirectResponse
@@ -177,69 +277,64 @@ class BapNumberController extends Controller
         return redirect()->back()->with('success', 'Data Nomor BAP Audit berhasil dihapus.');
     }
 
-    public function exportExcel(Request $request, BapNumberExcelExportService $exportService): BinaryFileResponse
-    {
-        $filters = [
-            'search'          => trim((string) $request->input('search', '')),
-            'business_entity' => trim((string) $request->input('business_entity', '')),
-            'status'          => trim((string) $request->input('status', '')),
-            'so_result_type'  => trim((string) $request->input('so_result_type', '')),
-            'sort_by'         => (string) $request->input('sort_by', 'business_entity'),
-            'sort_dir'        => strtolower((string) $request->input('sort_dir', 'asc')) === 'desc' ? 'desc' : 'asc',
-        ];
-
-        $records = $this->filteredQuery($filters)->get();
+    public function exportExcel(
+        Request $request,
+        BapCheckerRegistryService $registry,
+        BapNumberExcelExportService $exportService
+    ): BinaryFileResponse {
+        $filters = $registry->extractFilters($request);
+        $records = $registry->filteredQuery($filters)->get();
 
         return $exportService->export($records, $filters);
     }
 
-    /**
-     * @param  array<string, string>  $filters
-     */
-    private function filteredQuery(array $filters): Builder
+    public function preview(Request $request, BapNumber $bapNumber): SymfonyResponse
     {
-        $query = BapNumber::query()->with('creator:id,name');
+        $bapNumber->loadMissing(['auditDocument', 'bap']);
 
-        if ($filters['search'] !== '') {
-            $term = '%' . $filters['search'] . '%';
-            $query->where(function (Builder $q) use ($term) {
-                $q->where('formatted_bap_number', 'like', $term)
-                    ->orWhere('primary_business_entity', 'like', $term)
-                    ->orWhere('business_entities', 'like', $term)
-                    ->orWhere('pic', 'like', $term)
-                    ->orWhere('store_code', 'like', $term)
-                    ->orWhere('purpose', 'like', $term)
-                    ->orWhere('so_result_types', 'like', $term)
-                    ->orWhere('attachment_name', 'like', $term);
-            });
+        if ($bapNumber->bap_id && !$bapNumber->attachment_path) {
+            return redirect()->route('bap.export-pdf', ['bap' => $bapNumber->bap_id, 'inline' => 1]);
         }
 
-        if ($filters['business_entity'] !== '') {
-            $entity = $filters['business_entity'];
-            $query->where(function (Builder $q) use ($entity) {
-                $q->where('primary_business_entity', $entity)
-                    ->orWhereJsonContains('business_entities', $entity);
-            });
+        $path = $bapNumber->attachment_path ?: $bapNumber->auditDocument?->file_path;
+        abort_if(empty($path), 404, 'Lampiran BAP tidak tersedia.');
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return redirect()->away($path);
         }
 
-        if ($filters['status'] !== '' && in_array($filters['status'], [BapNumber::STATUS_PENDING, BapNumber::STATUS_SELESAI], true)) {
-            $query->where('status', $filters['status']);
+        $downloadName = $bapNumber->effectiveAttachmentLabel() ?: basename($path);
+        $defaultDisk = config('filesystems.default', 'local');
+
+        if ($defaultDisk === 's3') {
+            try {
+                if (Storage::disk('s3')->exists($path)) {
+                    $url = Storage::disk('s3')->temporaryUrl($path, now()->addMinutes(30), [
+                        'ResponseContentDisposition' => 'inline; filename="' . addslashes($downloadName) . '"',
+                    ]);
+                    return redirect()->away($url);
+                }
+            } catch (\Throwable) {
+                try {
+                    return redirect()->away(Storage::disk('s3')->url($path));
+                } catch (\Throwable) {
+                }
+            }
         }
 
-        if ($filters['so_result_type'] !== '') {
-            $query->whereJsonContains('so_result_types', $filters['so_result_type']);
+        foreach (['public', 'local'] as $disk) {
+            try {
+                if (Storage::disk($disk)->exists($path)) {
+                    $fullPath = Storage::disk($disk)->path($path);
+                    return response()->file($fullPath, [
+                        'Content-Disposition' => 'inline; filename="' . addslashes($downloadName) . '"',
+                    ]);
+                }
+            } catch (\Throwable) {
+            }
         }
 
-        $dir = $filters['sort_dir'] === 'desc' ? 'desc' : 'asc';
-
-        match ($filters['sort_by']) {
-            'bap_date'   => $query->orderBy('bap_date', $dir)->orderBy('id', $dir),
-            'bap_number' => $query->orderBy('bap_number', $dir)->orderBy('primary_business_entity', 'asc'),
-            'nominal'    => $query->orderBy('nominal', $dir)->orderBy('primary_business_entity', 'asc'),
-            default      => $query->orderBy('primary_business_entity', $dir)->orderBy('bap_number', 'asc')->orderBy('bap_date', 'asc'),
-        };
-
-        return $query;
+        abort(404, 'File BAP tidak ditemukan di storage.');
     }
 
     /**
@@ -263,14 +358,18 @@ class BapNumberController extends Controller
             'bap_date'             => ['required', 'date'],
             'business_entities'    => ['required', 'array', 'min:1', 'max:4'],
             'business_entities.*'  => ['required', 'string', 'max:150'],
+            'bank_burden_entity'   => ['nullable', 'string', 'max:150'],
+            'salary_burden_entity' => ['nullable', 'string', 'max:150'],
             'bap_number'           => ['nullable', 'integer', 'min:1', 'max:999999'],
             'formatted_bap_number' => ['nullable', 'string', 'max:150'],
             'pic'                  => ['required', 'string', 'max:150'],
-            'store_code'           => ['nullable', 'string', 'max:60'],
+            'store_code'           => ['nullable', 'string', 'max:255'],
+            'location_name'        => ['nullable', 'string', 'max:200'],
             'purpose'              => ['required', 'string', 'max:255'],
             'so_result_types'      => ['nullable', 'array'],
             'so_result_types.*'    => ['string', 'max:80'],
             'nominal'              => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'period_label'         => ['nullable', 'string', 'max:50'],
             'status'               => ['required', 'in:PENDING,SELESAI'],
             'attachment'           => ['nullable', 'file', 'mimes:xlsx,xls,doc,docx,pdf,jpg,jpeg,png,webp', 'max:10240'],
             'remove_attachment'    => ['nullable', 'boolean'],
@@ -309,40 +408,18 @@ class BapNumberController extends Controller
             'bap_date'                => $date->format('Y-m-d'),
             'business_entities'       => $entities,
             'primary_business_entity' => $primaryEntity,
+            'bank_burden_entity'      => filled($validated['bank_burden_entity'] ?? null) ? trim((string) $validated['bank_burden_entity']) : null,
+            'salary_burden_entity'    => filled($validated['salary_burden_entity'] ?? null) ? trim((string) $validated['salary_burden_entity']) : null,
             'bap_number'              => $bapNumber,
             'formatted_bap_number'    => $formattedNumber,
             'pic'                     => trim((string) $validated['pic']),
             'store_code'              => filled($validated['store_code'] ?? null) ? strtoupper(trim((string) $validated['store_code'])) : null,
+            'location_name'           => filled($validated['location_name'] ?? null) ? trim((string) $validated['location_name']) : null,
             'purpose'                 => trim((string) $validated['purpose']),
             'so_result_types'         => $soTypes,
             'nominal'                 => isset($validated['nominal']) && $validated['nominal'] !== '' ? (float) $validated['nominal'] : 0,
+            'period_label'            => filled($validated['period_label'] ?? null) ? strtoupper(trim((string) $validated['period_label'])) : null,
             'status'                  => $validated['status'],
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function serializeItem(BapNumber $item): array
-    {
-        return [
-            'id'                      => $item->id,
-            'bap_date'                => $item->bap_date?->format('Y-m-d'),
-            'bap_date_display'        => $item->bap_date?->format('d/m/Y'),
-            'business_entities'       => is_array($item->business_entities) ? $item->business_entities : [],
-            'primary_business_entity' => $item->primary_business_entity,
-            'bap_number'              => (int) $item->bap_number,
-            'formatted_bap_number'    => $item->formatted_bap_number,
-            'pic'                     => $item->pic,
-            'store_code'              => $item->store_code,
-            'purpose'                 => $item->purpose,
-            'so_result_types'         => is_array($item->so_result_types) ? $item->so_result_types : [],
-            'nominal'                 => (float) ($item->nominal ?? 0),
-            'status'                  => $item->status,
-            'status_label'            => $item->statusLabel(),
-            'attachment_name'         => $item->attachment_name,
-            'attachment_url'          => $item->attachmentUrl(),
-            'creator_name'            => $item->creator?->name,
         ];
     }
 }

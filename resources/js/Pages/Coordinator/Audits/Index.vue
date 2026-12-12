@@ -292,7 +292,7 @@ const deleteAudit = (audit) => {
                                 >
                                     {{ audit.category || '—' }}
                                 </span>
-                                <div v-if="audit.audit_type" class="text-[10.5px] text-blue-700 font-medium mt-1 leading-tight">
+                                <div v-if="audit.audit_type" class="text-[11px] text-blue-700 font-medium mt-1 leading-tight">
                                     {{ audit.audit_type }}
                                 </div>
                             </td>

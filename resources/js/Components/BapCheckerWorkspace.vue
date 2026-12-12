@@ -1,0 +1,2224 @@
+<script setup>
+import { Link, router, useForm, usePage } from '@inertiajs/vue3';
+import { computed, ref, watch } from 'vue';
+import ConfirmModal from '@/Components/ConfirmModal.vue';
+import MultiSelectDropdown from '@/Components/MultiSelectDropdown.vue';
+import SearchableSelect from '@/Components/SearchableSelect.vue';
+
+const props = defineProps({
+    title: { type: String, default: 'Berita Acara Pemeriksaan (BAP)' },
+    subtitle: {
+        type: String,
+        default: 'Seluruh surat BAP & dokumen BAP audit otomatis masuk ke daftar; Checker menentukan Badan Usaha, Beban Gaji, dan pembagian tim NBH.',
+    },
+    indexRouteName: { type: String, default: 'bap.index' },
+    items: { type: Array, default: () => [] },
+    salaryRecap: { type: Array, default: () => [] },
+    summary: {
+        type: Object,
+        default: () => ({
+            total: 0,
+            pending: 0,
+            selesai: 0,
+            checked_count: 0,
+            synced_count: 0,
+            total_nominal: 0,
+            total_nbh_allocation: 0,
+        }),
+    },
+    filters: {
+        type: Object,
+        default: () => ({
+            search: '',
+            audit_category_id: '',
+            business_entity: '',
+            salary_entity: '',
+            period_label: '',
+            status: '',
+            so_result_type: '',
+            sort_by: 'bap_date',
+            sort_dir: 'desc',
+        }),
+    },
+    unsyncedBapCount: { type: Number, default: 0 },
+    options: {
+        type: Object,
+        default: () => ({
+            auditCategories: [],
+            businessEntities: [],
+            burdenEntities: [],
+            entityCodes: {},
+            maxNumbers: {},
+            soResultTypes: [],
+            stores: [],
+            picSuggestions: [],
+            hrdPicSuggestions: [],
+            periodOptions: [],
+        }),
+    },
+    defaultPic: { type: String, default: '' },
+    today: { type: String, default: '' },
+    canManageChecker: { type: Boolean, default: false },
+    showCreateBapButton: { type: Boolean, default: false },
+    showLettersTab: { type: Boolean, default: false },
+    letters: { type: Array, default: () => [] },
+});
+
+const page = usePage();
+const canEdit = computed(() =>
+    Boolean(props.canManageChecker || (page.props.auth?.user?.roles || []).includes('admin'))
+);
+
+const ROMAN_MONTHS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+const activeTab = ref('register'); // 'register' | 'nbh_recap' | 'letters'
+const syncingBaps = ref(false);
+
+const picOptions = computed(() =>
+    (props.options.picSuggestions || []).map((name) => ({ value: name, label: name }))
+);
+
+const storeCodeOptions = computed(() =>
+    (props.options.stores || []).map((st) => ({
+        value: st.code,
+        label: st.code,
+        hint: st.name,
+    }))
+);
+
+const burdenEntityOptions = computed(() =>
+    (props.options.burdenEntities || props.options.businessEntities || []).map((name) => ({
+        value: name,
+        label: name,
+    }))
+);
+
+const hrdPicOptions = computed(() =>
+    (props.options.hrdPicSuggestions || []).map((name) => ({ value: name, label: name }))
+);
+
+const periodSelectOptions = computed(() =>
+    (props.options.periodOptions || []).map((p) => ({ value: p, label: p }))
+);
+
+// --- Filters & Sorting ---
+const search = ref(props.filters.search || '');
+const auditCategoryId = ref(props.filters.audit_category_id || '');
+const businessEntity = ref(props.filters.business_entity || '');
+const salaryEntity = ref(props.filters.salary_entity || '');
+const periodLabel = ref(props.filters.period_label || '');
+const statusFilter = ref(props.filters.status || '');
+const soResultFilter = ref(props.filters.so_result_type || '');
+const sortValue = ref(`${props.filters.sort_by || 'bap_date'}|${props.filters.sort_dir || 'desc'}`);
+
+const hasActiveFilter = computed(() =>
+    Boolean(search.value || auditCategoryId.value || businessEntity.value || salaryEntity.value || periodLabel.value || statusFilter.value || soResultFilter.value)
+);
+
+const buildFilterParams = () => {
+    const [sort_by, sort_dir] = (sortValue.value || 'bap_date|desc').split('|');
+    const params = {
+        sort_by: sort_by || 'bap_date',
+        sort_dir: sort_dir || 'desc',
+    };
+    if (search.value.trim()) params.search = search.value.trim();
+    if (auditCategoryId.value) params.audit_category_id = auditCategoryId.value;
+    if (businessEntity.value) params.business_entity = businessEntity.value;
+    if (salaryEntity.value) params.salary_entity = salaryEntity.value;
+    if (periodLabel.value) params.period_label = periodLabel.value;
+    if (statusFilter.value) params.status = statusFilter.value;
+    if (soResultFilter.value) params.so_result_type = soResultFilter.value;
+    return params;
+};
+
+const applyFilter = () => {
+    currentPage.value = 1;
+    nbhCurrentPage.value = 1;
+    router.get(route(props.indexRouteName), buildFilterParams(), {
+        preserveState: true,
+        replace: true,
+    });
+};
+
+const resetFilter = () => {
+    search.value = '';
+    auditCategoryId.value = '';
+    businessEntity.value = '';
+    salaryEntity.value = '';
+    periodLabel.value = '';
+    statusFilter.value = '';
+    soResultFilter.value = '';
+    sortValue.value = 'bap_date|desc';
+    currentPage.value = 1;
+    nbhCurrentPage.value = 1;
+    router.get(route(props.indexRouteName), {}, { preserveState: false });
+};
+
+const exportExcelUrl = computed(() => route('bap-numbers.export-excel', buildFilterParams()));
+
+const syncExistingBaps = () => {
+    syncingBaps.value = true;
+    router.post(route('bap-numbers.sync-baps'), {}, {
+        preserveScroll: true,
+        onFinish: () => {
+            syncingBaps.value = false;
+        },
+    });
+};
+
+// --- Flattened Rekap NBH Rows ---
+const nbhSheetRows = computed(() => {
+    const out = [];
+    let no = 1;
+
+    for (const record of props.items) {
+        const rows = Array.isArray(record.nbh_items) && record.nbh_items.length > 0
+            ? record.nbh_items
+            : [null];
+
+        rows.forEach((emp, idx) => {
+            out.push({
+                key: `${record.id}-${emp?.id ?? 'empty'}-${idx}`,
+                no: no++,
+                is_first: idx === 0,
+                record,
+                emp,
+                salary_entity: emp?.salary_burden_entity || record.salary_burden_entity,
+                hrd_pic: emp?.hrd_pic || record.hrd_pic || '',
+            });
+        });
+    }
+
+    return out;
+});
+
+const salaryRecapGrandTotal = computed(() =>
+    props.salaryRecap.reduce((sum, g) => sum + Number(g.total_amount || 0), 0)
+);
+
+const showSalaryRecap = ref(true);
+const nbhCurrentPage = ref(1);
+const nbhTotalPages = computed(() => Math.max(1, Math.ceil(nbhSheetRows.value.length / perPage)));
+const paginatedNbhRows = computed(() => {
+    const start = (nbhCurrentPage.value - 1) * perPage;
+    return nbhSheetRows.value.slice(start, start + perPage);
+});
+const nbhPageRangeText = computed(() => {
+    if (!nbhSheetRows.value.length) return '0 baris';
+    const start = (nbhCurrentPage.value - 1) * perPage + 1;
+    const end = Math.min(nbhCurrentPage.value * perPage, nbhSheetRows.value.length);
+    return `Menampilkan ${start}-${end} dari ${nbhSheetRows.value.length} baris`;
+});
+
+const filterBySalaryEntity = (entityName) => {
+    salaryEntity.value = salaryEntity.value === entityName ? '' : entityName;
+    nbhCurrentPage.value = 1;
+    applyFilter();
+};
+
+watch(
+    () => nbhSheetRows.value.length,
+    () => {
+        if (nbhCurrentPage.value > nbhTotalPages.value) {
+            nbhCurrentPage.value = nbhTotalPages.value;
+        }
+    }
+);
+
+// --- Pagination ---
+const perPage = 25;
+const currentPage = ref(1);
+const totalPages = computed(() => Math.max(1, Math.ceil(props.items.length / perPage)));
+const paginatedItems = computed(() => {
+    const start = (currentPage.value - 1) * perPage;
+    return props.items.slice(start, start + perPage);
+});
+const pageRangeText = computed(() => {
+    if (!props.items.length) return '0 data';
+    const start = (currentPage.value - 1) * perPage + 1;
+    const end = Math.min(currentPage.value * perPage, props.items.length);
+    return `Menampilkan ${start}–${end} dari ${props.items.length} data`;
+});
+
+watch(
+    () => props.items.length,
+    () => {
+        if (currentPage.value > totalPages.value) {
+            currentPage.value = totalPages.value;
+        }
+    }
+);
+
+const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+});
+
+const buildFormattedNumber = (num, entityName, dateStr) => {
+    const seq = Number(num) || 1;
+    const seqStr = String(seq).padStart(3, '0');
+    const code = (props.options.entityCodes?.[entityName] || 'IA').toUpperCase();
+    const parts = (dateStr || props.today || '').split('-');
+    const year = parts[0] || String(new Date().getFullYear());
+    const monthIdx = parseInt(parts[1] || String(new Date().getMonth() + 1), 10);
+    const roman = ROMAN_MONTHS[monthIdx] || 'I';
+    return `${seqStr}/INTERNAL AUDIT/${code}/${roman}/${year}`;
+};
+
+const suggestNextNumber = (entityName, dateStr) => {
+    if (!entityName) return 1;
+    const year = (dateStr || props.today || '').split('-')[0] || String(new Date().getFullYear());
+    const key = `${entityName}|${year}`;
+    return (Number(props.options.maxNumbers?.[key]) || 0) + 1;
+};
+
+// --- Modal Checker NBH ---
+const checkerModalOpen = ref(false);
+const checkerRecord = ref(null);
+const showPreviewPane = ref(true);
+const checkerForm = useForm({
+    bank_burden_entity: '',
+    salary_burden_entity: '',
+    so_result_types: [],
+    store_code: '',
+    location_name: '',
+    refnote: '',
+    receipt_proof: '',
+    write_off_note: '',
+    nominal: 0,
+    nbl_amount: 0,
+    nbh_additional_amount: 0,
+    instruction: '',
+    hrd_pic: '',
+    period_label: '',
+    is_checked: true,
+    nbh_items: [],
+});
+
+const emptyNbhRow = (defaultSalaryEntity = '') => ({
+    nik: '',
+    employee_name: '',
+    position: '',
+    percentage: '',
+    amount: 0,
+    salary_burden_entity: defaultSalaryEntity,
+    hrd_pic: '',
+    notes: '',
+});
+
+const openCheckerModal = (item) => {
+    checkerRecord.value = item;
+    checkerForm.clearErrors();
+    checkerForm.bank_burden_entity = item.bank_burden_entity || item.primary_business_entity || '';
+    checkerForm.salary_burden_entity = item.salary_burden_entity || checkerForm.bank_burden_entity || '';
+    checkerForm.so_result_types = Array.isArray(item.so_result_types) ? [...item.so_result_types] : [];
+    checkerForm.store_code = item.store_code || '';
+    checkerForm.location_name = item.location_name || item.location_display || '';
+    checkerForm.refnote = item.refnote || item.purpose || '';
+    checkerForm.receipt_proof = item.receipt_proof || '';
+    checkerForm.write_off_note = item.write_off_note || '';
+    checkerForm.nominal = Number(item.nominal || 0);
+    checkerForm.nbl_amount = Number(item.nbl_amount || 0);
+    checkerForm.nbh_additional_amount = Number(item.nbh_additional_amount || 0);
+    checkerForm.instruction = item.instruction || '';
+    checkerForm.hrd_pic = item.hrd_pic || '';
+    checkerForm.period_label = item.period_label || '';
+    checkerForm.is_checked = item.status === 'SELESAI' || Boolean(item.is_checked);
+    checkerForm.nbh_items = Array.isArray(item.nbh_items) && item.nbh_items.length > 0
+        ? item.nbh_items.map((r) => ({
+            nik: r.nik || '',
+            employee_name: r.employee_name || '',
+            position: r.position || '',
+            percentage: r.percentage ?? '',
+            amount: Number(r.amount || 0),
+            salary_burden_entity: r.salary_burden_entity || '',
+            hrd_pic: r.hrd_pic || '',
+            notes: r.notes || '',
+        }))
+        : (Number(item.nominal || 0) > 0 ? [emptyNbhRow('')] : []);
+
+    showPreviewPane.value = Boolean(item.preview_url);
+    checkerModalOpen.value = true;
+};
+
+const closeCheckerModal = () => {
+    checkerModalOpen.value = false;
+    checkerRecord.value = null;
+};
+
+const addCheckerEmployeeRow = () => {
+    checkerForm.nbh_items.push(emptyNbhRow(''));
+};
+
+const removeCheckerEmployeeRow = (idx) => {
+    checkerForm.nbh_items.splice(idx, 1);
+};
+
+const splitCheckerEqually = () => {
+    const validRows = checkerForm.nbh_items.filter((r) => String(r.employee_name || '').trim() !== '');
+    const count = validRows.length || checkerForm.nbh_items.length;
+    if (count === 0) return;
+
+    const total = Number(checkerForm.nominal || 0) + Number(checkerForm.nbh_additional_amount || 0);
+    const base = Math.floor((total / count) * 100) / 100;
+    const targetList = validRows.length ? validRows : checkerForm.nbh_items;
+
+    let running = 0;
+    targetList.forEach((row, idx) => {
+        if (idx === targetList.length - 1) {
+            row.amount = Math.round((total - running) * 100) / 100;
+        } else {
+            row.amount = base;
+            running += base;
+        }
+    });
+};
+
+const matchSalaryToBankEntity = () => {
+    checkerForm.salary_burden_entity = checkerForm.bank_burden_entity;
+};
+
+const checkerItemsTotal = computed(() =>
+    checkerForm.nbh_items.reduce((sum, r) => sum + Number(r.amount || 0), 0)
+);
+
+const checkerTargetNbh = computed(() =>
+    Number(checkerForm.nominal || 0) + Number(checkerForm.nbh_additional_amount || 0)
+);
+
+const checkerSplitDiff = computed(() =>
+    Math.round((checkerTargetNbh.value - checkerItemsTotal.value) * 100) / 100
+);
+
+const submitChecker = () => {
+    if (!checkerRecord.value) return;
+
+    checkerForm
+        .transform((d) => ({
+            ...d,
+            nbh_items: (d.nbh_items || []).filter((r) => String(r.employee_name || '').trim() !== ''),
+        }))
+        .put(route('bap-numbers.checker', checkerRecord.value.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                closeCheckerModal();
+            },
+        });
+};
+
+// --- Modal Form (Manual Register Create / Edit) ---
+const modalOpen = ref(false);
+const editingId = ref(null);
+const existingAttachment = ref({ name: null, url: null });
+const fileInputRef = ref(null);
+const manualNumberEdited = ref(false);
+const manualFormatEdited = ref(false);
+
+const form = useForm({
+    bap_date: props.today || new Date().toISOString().slice(0, 10),
+    business_entities: [],
+    bap_number: 1,
+    formatted_bap_number: '',
+    pic: props.defaultPic || '',
+    store_code: '',
+    purpose: '',
+    so_result_types: [],
+    nominal: 0,
+    status: 'PENDING',
+    attachment: null,
+    remove_attachment: false,
+});
+
+const openCreateModal = () => {
+    editingId.value = null;
+    existingAttachment.value = { name: null, url: null };
+    manualNumberEdited.value = false;
+    manualFormatEdited.value = false;
+    form.clearErrors();
+    form.bap_date = props.today || new Date().toISOString().slice(0, 10);
+    form.business_entities = [];
+    form.bap_number = 1;
+    form.formatted_bap_number = '';
+    form.pic = props.defaultPic || '';
+    form.store_code = '';
+    form.purpose = '';
+    form.so_result_types = [];
+    form.nominal = 0;
+    form.status = 'PENDING';
+    form.attachment = null;
+    form.remove_attachment = false;
+    if (fileInputRef.value) fileInputRef.value.value = '';
+    modalOpen.value = true;
+};
+
+const openEditModal = (item) => {
+    editingId.value = item.id;
+    existingAttachment.value = {
+        name: item.has_manual_attachment ? item.attachment_name : null,
+        url: item.has_manual_attachment ? item.attachment_url : null,
+    };
+    manualNumberEdited.value = true;
+    manualFormatEdited.value = true;
+    form.clearErrors();
+    form.bap_date = item.bap_date || props.today;
+    form.business_entities = Array.isArray(item.business_entities) ? [...item.business_entities] : [];
+    form.bap_number = item.bap_number || 1;
+    form.formatted_bap_number = item.formatted_bap_number || '';
+    form.pic = item.pic || '';
+    form.store_code = item.store_code || '';
+    form.purpose = item.purpose || '';
+    form.so_result_types = Array.isArray(item.so_result_types) ? [...item.so_result_types] : [];
+    form.nominal = item.nominal ?? 0;
+    form.status = item.status || 'PENDING';
+    form.attachment = null;
+    form.remove_attachment = false;
+    if (fileInputRef.value) fileInputRef.value.value = '';
+    modalOpen.value = true;
+};
+
+const closeModal = () => {
+    modalOpen.value = false;
+};
+
+watch(
+    () => [form.business_entities[0], form.bap_date],
+    ([primaryEntity, bapDate]) => {
+        if (!modalOpen.value || !primaryEntity) return;
+        if (!editingId.value && !manualNumberEdited.value) {
+            form.bap_number = suggestNextNumber(primaryEntity, bapDate);
+        }
+        if (!manualFormatEdited.value) {
+            form.formatted_bap_number = buildFormattedNumber(form.bap_number, primaryEntity, bapDate);
+        }
+    }
+);
+
+watch(
+    () => form.bap_number,
+    (newNum) => {
+        if (!modalOpen.value || !form.business_entities.length) return;
+        if (!manualFormatEdited.value) {
+            form.formatted_bap_number = buildFormattedNumber(newNum, form.business_entities[0], form.bap_date);
+        }
+    }
+);
+
+const regenerateFormat = () => {
+    const primary = form.business_entities[0];
+    if (!primary) return;
+    if (!editingId.value && !form.bap_number) {
+        form.bap_number = suggestNextNumber(primary, form.bap_date);
+    }
+    form.formatted_bap_number = buildFormattedNumber(form.bap_number, primary, form.bap_date);
+    manualFormatEdited.value = false;
+};
+
+const handleFileChange = (event) => {
+    const file = event.target?.files?.[0] || null;
+    form.attachment = file;
+    if (file) {
+        form.remove_attachment = false;
+    }
+};
+
+const clearSelectedFile = () => {
+    form.attachment = null;
+    if (fileInputRef.value) fileInputRef.value.value = '';
+};
+
+const submitForm = () => {
+    const isEditing = Boolean(editingId.value);
+    const url = isEditing
+        ? route('bap-numbers.update', editingId.value)
+        : route('bap-numbers.store');
+
+    form.transform((d) => {
+        const payload = {
+            bap_date: d.bap_date,
+            business_entities: JSON.stringify(d.business_entities || []),
+            bap_number: d.bap_number,
+            formatted_bap_number: d.formatted_bap_number,
+            pic: d.pic,
+            store_code: d.store_code || '',
+            purpose: d.purpose,
+            so_result_types: JSON.stringify(d.so_result_types || []),
+            nominal: d.nominal === '' || d.nominal === null ? 0 : d.nominal,
+            status: d.status,
+            remove_attachment: d.remove_attachment ? 1 : 0,
+        };
+        if (d.attachment instanceof File) {
+            payload.attachment = d.attachment;
+        }
+        if (isEditing) {
+            payload._method = 'put';
+        }
+        return payload;
+    }).post(url, {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            closeModal();
+        },
+    });
+};
+
+// --- Delete Confirmation ---
+const confirmModal = ref({
+    show: false,
+    title: '',
+    message: '',
+    action: null,
+});
+
+const askDelete = (item) => {
+    confirmModal.value = {
+        show: true,
+        title: 'Hapus Nomor BAP Audit',
+        message: `Hapus data "${item.formatted_bap_number}" (${item.bank_burden_entity || item.primary_business_entity})?`,
+        action: () =>
+            router.delete(route('bap-numbers.destroy', item.id), {
+                preserveScroll: true,
+            }),
+    };
+};
+
+const askDeleteLetter = (bap) => {
+    confirmModal.value = {
+        show: true,
+        title: 'Hapus Berita Acara Pemeriksaan',
+        message: `Apakah Anda yakin ingin menghapus BAP "${bap.number}"?`,
+        action: () => router.delete(route('bap.destroy', bap.id), { preserveScroll: true }),
+    };
+};
+
+const handleConfirm = () => {
+    if (confirmModal.value.action) {
+        confirmModal.value.action();
+    }
+    confirmModal.value.show = false;
+};
+</script>
+
+<template>
+    <div class="space-y-4">
+        <!-- Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+                <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
+                    {{ title }}
+                </h1>
+                <p class="text-xs text-gray-500 mt-1">
+                    {{ subtitle }}
+                </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <a
+                    :href="exportExcelUrl"
+                    class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
+                >
+                    <svg class="w-4 h-4 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    Download Excel (Rekap NBH)
+                </a>
+
+                <button
+                    v-if="canEdit"
+                    type="button"
+                    @click="openCreateModal"
+                    class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors cursor-pointer"
+                >
+                    + Input Manual
+                </button>
+
+                <Link
+                    v-if="showCreateBapButton"
+                    :href="route('bap.create')"
+                    class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+                >
+                    + Buat BAP Baru
+                </Link>
+            </div>
+        </div>
+
+        <!-- Compact Summary Strip -->
+        <div class="bg-white rounded-lg border border-gray-200 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 sm:divide-x divide-gray-200">
+            <div class="px-4 py-3">
+                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Total BAP</div>
+                <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ summary.total }}</div>
+            </div>
+            <div class="px-4 py-3">
+                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Pending</div>
+                <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ summary.pending }}</div>
+            </div>
+            <div class="px-4 py-3">
+                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Selesai</div>
+                <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ summary.selesai }}</div>
+            </div>
+            <div class="px-4 py-3">
+                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Total Pembagian Tim</div>
+                <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ formatRp(summary.total_nbh_allocation) }}</div>
+            </div>
+        </div>
+
+        <!-- View Tabs -->
+        <div class="border-b border-gray-200 flex items-center gap-6 text-xs">
+            <button
+                type="button"
+                @click="activeTab = 'register'"
+                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                :class="activeTab === 'register'
+                    ? 'border-blue-600 font-semibold text-gray-900'
+                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+            >
+                Daftar BAP ({{ items.length }})
+            </button>
+            <button
+                type="button"
+                @click="activeTab = 'nbh_recap'"
+                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                :class="activeTab === 'nbh_recap'
+                    ? 'border-blue-600 font-semibold text-gray-900'
+                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+            >
+                Rekap NBH ({{ nbhSheetRows.length }})
+            </button>
+            <button
+                v-if="showLettersTab"
+                type="button"
+                @click="activeTab = 'letters'"
+                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                :class="activeTab === 'letters'
+                    ? 'border-blue-600 font-semibold text-gray-900'
+                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+            >
+                Surat Buat BAP ({{ letters.length }})
+            </button>
+        </div>
+
+        <!-- Filter Bar -->
+        <div class="bg-white rounded-lg border border-gray-200 p-3.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div class="sm:col-span-2 lg:col-span-2">
+                    <input
+                        v-model="search"
+                        type="text"
+                        placeholder="Cari nomor BAP, toko, PIC..."
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @keyup.enter="applyFilter"
+                    />
+                </div>
+
+                <div>
+                    <select
+                        v-model="auditCategoryId"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="">Semua Divisi / Kategori</option>
+                        <option v-for="cat in options.auditCategories" :key="'cat-' + cat.id" :value="cat.id">
+                            {{ cat.name }}
+                        </option>
+                    </select>
+                </div>
+
+                <div>
+                    <select
+                        v-model="businessEntity"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="">Semua Beban Bank</option>
+                        <option v-for="ent in options.burdenEntities" :key="'be-' + ent" :value="ent">
+                            {{ ent }}
+                        </option>
+                    </select>
+                </div>
+
+                <div>
+                    <select
+                        v-model="salaryEntity"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="">Semua Beban Gaji</option>
+                        <option v-for="ent in options.burdenEntities" :key="'sal-' + ent" :value="ent">
+                            {{ ent }}
+                        </option>
+                    </select>
+                </div>
+
+                <div>
+                    <select
+                        v-model="periodLabel"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="">Semua Periode</option>
+                        <option v-for="p in options.periodOptions" :key="'per-' + p" :value="p">
+                            {{ p }}
+                        </option>
+                    </select>
+                </div>
+
+                <div>
+                    <select
+                        v-model="statusFilter"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="">Semua Status</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="SELESAI">Selesai</option>
+                    </select>
+                </div>
+
+                <div class="flex items-center gap-2 min-w-0">
+                    <select
+                        v-model="sortValue"
+                        class="flex-1 min-w-0 h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="bap_date|desc">Terbaru</option>
+                        <option value="bap_date|asc">Terlama</option>
+                        <option value="business_entity|asc">Badan Usaha (A-Z)</option>
+                        <option value="bap_number|asc">Nomor BAP (1-9)</option>
+                        <option value="nominal|desc">Nominal Tertinggi</option>
+                    </select>
+
+                    <button
+                        v-if="hasActiveFilter"
+                        type="button"
+                        @click="resetFilter"
+                        class="h-9 px-3 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shrink-0 cursor-pointer"
+                    >
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 1: REGISTER BAP & CHECKER -->
+        <div v-if="activeTab === 'register'" class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+            <div v-if="!items.length" class="p-10 text-center space-y-2">
+                <div class="text-sm font-medium text-gray-900">Belum ada data BAP</div>
+                <p class="text-xs text-gray-500">
+                    BAP yang diunggah dari audit atau dibuat lewat <strong>+ Buat BAP Baru</strong> akan muncul otomatis di sini.
+                </p>
+            </div>
+
+            <template v-else>
+                <!-- Mobile Card View -->
+                <div class="md:hidden divide-y divide-gray-200">
+                    <div v-for="item in paginatedItems" :key="`m-${item.id}`" class="p-3.5 space-y-2 text-xs bg-white">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="font-semibold text-gray-900 tabular-nums">{{ item.formatted_bap_number }}</div>
+                                <div class="text-[11px] text-gray-500 tabular-nums mt-0.5">
+                                    {{ item.bap_date_display }} | No. {{ item.bap_number }}
+                                </div>
+                            </div>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium shrink-0"
+                                :class="item.status === 'SELESAI'
+                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                    : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                            >
+                                {{ item.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 bg-gray-50 rounded p-2 text-[11px]">
+                            <div>
+                                <span class="text-gray-500 block">Beban Bank NBH</span>
+                                <span class="font-medium text-gray-900">{{ item.bank_burden_entity }}</span>
+                            </div>
+                            <div>
+                                <span class="text-gray-500 block">Beban Gaji</span>
+                                <span class="font-medium text-gray-900">{{ item.salary_burden_entity }}</span>
+                            </div>
+                        </div>
+
+                        <div class="text-[11px] text-gray-600">
+                            Toko: <span class="font-medium text-gray-800">{{ item.location_display }}</span>
+                            | PIC: <span class="text-gray-800">{{ item.pic }}</span>
+                            <span v-if="item.hrd_pic"> | HRD: <span class="font-medium text-gray-800">{{ item.hrd_pic }}</span></span>
+                        </div>
+
+                        <div class="text-xs text-gray-800 leading-snug">
+                            {{ item.refnote || item.purpose }}
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
+                            <div>
+                                <span class="font-semibold text-gray-900 tabular-nums">{{ formatRp(item.nominal) }}</span>
+                                <span v-if="item.nbh_items.length" class="text-[11px] text-gray-500 ml-1.5 tabular-nums">
+                                    ({{ item.nbh_items.length }} orang)
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <a
+                                    v-if="item.attachment_url && item.attachment_name"
+                                    :href="item.attachment_url"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="text-xs font-medium text-blue-600 hover:underline truncate max-w-[160px]"
+                                >
+                                    {{ item.bap_show_url ? 'Lihat BAP' : 'Buka File' }}
+                                </a>
+                                <a
+                                    v-if="item.bap_id && item.bap_pdf_url"
+                                    :href="item.bap_pdf_url"
+                                    class="text-xs font-medium text-gray-700 hover:underline"
+                                >
+                                    PDF
+                                </a>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs">
+                            <button
+                                type="button"
+                                @click="openCheckerModal(item)"
+                                class="font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
+                            >
+                                {{ canEdit ? 'Isi NBH' : 'Detail' }}
+                            </button>
+                            <template v-if="canEdit">
+                                <button
+                                    type="button"
+                                    @click="openEditModal(item)"
+                                    class="font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2 cursor-pointer"
+                                >
+                                    Edit
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="askDelete(item)"
+                                    class="font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                >
+                                    Hapus
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Desktop Table View -->
+                <div class="hidden md:block">
+                    <table class="w-full table-fixed text-left text-xs border-collapse">
+                        <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                            <tr>
+                                <th class="w-[23%] px-3 py-3">Nomer BAP</th>
+                                <th class="w-[23%] px-3 py-3">Unit &amp; Badan Usaha</th>
+                                <th class="w-[13%] px-3 py-3">PIC Audit</th>
+                                <th class="w-[11%] px-3 py-3 text-right">NBH</th>
+                                <th class="w-[8%] px-2 py-3 text-center">Status</th>
+                                <th class="w-[6%] px-2 py-3 text-center">File</th>
+                                <th class="w-[16%] px-2.5 py-3 text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 bg-white">
+                            <tr
+                                v-for="item in paginatedItems"
+                                :key="item.id"
+                                class="hover:bg-gray-50/80 transition-colors"
+                            >
+                                <td class="px-3 py-3 align-middle">
+                                    <button
+                                        type="button"
+                                        @click="openCheckerModal(item)"
+                                        class="block w-full font-semibold text-blue-600 hover:underline tabular-nums text-left truncate cursor-pointer"
+                                        :title="item.formatted_bap_number"
+                                    >
+                                        {{ item.formatted_bap_number }}
+                                    </button>
+                                    <div class="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+                                        {{ item.bap_date_display }}
+                                    </div>
+                                </td>
+                                <td class="px-3 py-3 align-middle">
+                                    <div
+                                        class="font-medium text-gray-900 truncate"
+                                        :title="item.store_code ? `${item.location_display} (${item.store_code})` : item.location_display"
+                                    >
+                                        {{ item.location_display }}
+                                    </div>
+                                    <div
+                                        class="text-[11px] text-gray-500 mt-0.5 truncate"
+                                        :title="item.salary_burden_entity && item.salary_burden_entity !== item.bank_burden_entity
+                                            ? `${item.bank_burden_entity} | Beban Gaji: ${item.salary_burden_entity}`
+                                            : item.bank_burden_entity"
+                                    >
+                                        {{ item.bank_burden_entity }}
+                                        <span
+                                            v-if="item.salary_burden_entity && item.salary_burden_entity !== item.bank_burden_entity"
+                                            class="text-blue-700 font-medium"
+                                        >
+                                            (Gaji: {{ item.salary_burden_entity }})
+                                        </span>
+                                    </div>
+                                </td>
+                                <td class="px-3 py-3 align-middle">
+                                    <div class="text-gray-800 truncate" :title="item.pic">
+                                        {{ item.pic }}
+                                    </div>
+                                </td>
+                                <td class="px-3 py-3 text-right align-middle tabular-nums">
+                                    <div class="font-semibold text-gray-900 truncate" :title="formatRp(item.nominal)">
+                                        {{ formatRp(item.nominal) }}
+                                    </div>
+                                    <div v-if="item.nbh_items.length" class="text-[11px] text-gray-500 mt-0.5">
+                                        {{ item.nbh_items.length }} orang
+                                    </div>
+                                </td>
+                                <td class="px-2.5 py-3 text-center align-middle">
+                                    <span
+                                        class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
+                                        :class="item.status === 'SELESAI'
+                                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                            : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                                    >
+                                        {{ item.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
+                                    </span>
+                                </td>
+                                <td class="px-2.5 py-3 text-center align-middle whitespace-nowrap">
+                                    <Link
+                                        v-if="item.bap_id"
+                                        :href="item.bap_show_url"
+                                        class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                    >
+                                        Lihat
+                                    </Link>
+                                    <a
+                                        v-else-if="item.attachment_url"
+                                        :href="item.attachment_url"
+                                        target="_blank"
+                                        rel="noopener"
+                                        :title="item.attachment_name || 'Lampiran BAP'"
+                                        class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                    >
+                                        Buka
+                                    </a>
+                                    <span v-else class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-3 py-3 text-center align-middle whitespace-nowrap">
+                                    <div class="inline-flex items-center justify-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            @click="openCheckerModal(item)"
+                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
+                                        >
+                                            {{ canEdit ? 'Isi NBH' : 'Detail' }}
+                                        </button>
+                                        <template v-if="canEdit">
+                                            <span class="text-gray-300">|</span>
+                                            <button
+                                                type="button"
+                                                @click="openEditModal(item)"
+                                                class="text-xs font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2 cursor-pointer"
+                                            >
+                                                Edit
+                                            </button>
+                                            <span class="text-gray-300">|</span>
+                                            <button
+                                                type="button"
+                                                @click="askDelete(item)"
+                                                class="text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                            >
+                                                Hapus
+                                            </button>
+                                        </template>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </template>
+
+            <!-- Pagination Footer -->
+            <div
+                v-if="totalPages > 1"
+                class="px-4 py-3 border-t border-gray-200 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600"
+            >
+                <span>Halaman {{ currentPage }} dari {{ totalPages }}</span>
+                <div class="flex items-center gap-1.5">
+                    <button
+                        type="button"
+                        :disabled="currentPage <= 1"
+                        @click="currentPage--"
+                        class="px-2.5 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                    >
+                        Sebelumnya
+                    </button>
+                    <button
+                        type="button"
+                        :disabled="currentPage >= totalPages"
+                        @click="currentPage++"
+                        class="px-2.5 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                    >
+                        Berikutnya
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: REKAP NBH & BEBAN GAJI -->
+        <div v-else-if="activeTab === 'nbh_recap'" class="space-y-4">
+            <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                <div class="px-4 py-3 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-3">
+                        <h2 class="text-sm font-semibold text-gray-900">
+                            Rekap Beban Gaji per Badan Usaha
+                        </h2>
+                        <span class="text-xs font-medium text-gray-500 tabular-nums">
+                            Total: <strong class="text-gray-900">{{ formatRp(salaryRecapGrandTotal) }}</strong>
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        @click="showSalaryRecap = !showSalaryRecap"
+                        class="text-xs font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
+                    >
+                        {{ showSalaryRecap ? 'Sembunyikan' : 'Tampilkan' }}
+                    </button>
+                </div>
+
+                <template v-if="showSalaryRecap">
+                    <div v-if="!salaryRecap.length" class="p-6 text-center text-xs text-gray-500">
+                        Belum ada data pengajuan beban gaji.
+                    </div>
+
+                    <div v-else>
+                        <table class="w-full table-fixed text-left text-xs border-collapse">
+                            <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                                <tr>
+                                    <th class="w-[38%] px-4 py-2.5">Badan Usaha (Beban Gaji)</th>
+                                    <th class="w-[14%] px-3 py-2.5 text-center">Jumlah BAP</th>
+                                    <th class="w-[14%] px-3 py-2.5 text-center">Karyawan</th>
+                                    <th class="w-[16%] px-3 py-2.5">PIC HRD</th>
+                                    <th class="w-[18%] px-4 py-2.5 text-right">Total Beban Gaji</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-200 bg-white">
+                                <tr
+                                    v-for="row in salaryRecap"
+                                    :key="row.salary_entity"
+                                    class="hover:bg-gray-50/80 transition-colors"
+                                >
+                                    <td class="px-4 py-2.5">
+                                        <button
+                                            type="button"
+                                            @click="filterBySalaryEntity(row.salary_entity)"
+                                            class="font-medium text-left truncate max-w-full cursor-pointer"
+                                            :class="salaryEntity === row.salary_entity ? 'text-blue-600 underline' : 'text-gray-900 hover:text-blue-600'"
+                                            :title="`Filter berdasarkan ${row.salary_entity}`"
+                                        >
+                                            {{ row.salary_entity }}
+                                        </button>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-center tabular-nums text-gray-700">{{ row.bap_count }}</td>
+                                    <td class="px-3 py-2.5 text-center tabular-nums text-gray-700">{{ row.employee_rows }}</td>
+                                    <td class="px-3 py-2.5 text-gray-700 truncate">{{ row.hrd_pics.length ? row.hrd_pics.join(', ') : '-' }}</td>
+                                    <td class="px-4 py-2.5 text-right font-semibold text-gray-900 tabular-nums">{{ formatRp(row.total_amount) }}</td>
+                                </tr>
+                            </tbody>
+                            <tfoot class="bg-slate-50 border-t border-gray-200 font-semibold text-gray-900">
+                                <tr>
+                                    <td class="px-4 py-2.5" colspan="4">Total Pengajuan Beban Gaji</td>
+                                    <td class="px-4 py-2.5 text-right tabular-nums">{{ formatRp(salaryRecapGrandTotal) }}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </template>
+            </div>
+
+            <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                <div class="px-4 py-3 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-sm font-semibold text-gray-900">
+                        Rincian Rekap NBH
+                    </h2>
+                    <span class="text-xs text-gray-500 tabular-nums">{{ nbhPageRangeText }}</span>
+                </div>
+
+                <div v-if="!nbhSheetRows.length" class="p-8 text-center text-xs text-gray-500">
+                    Belum ada baris rincian Rekap NBH.
+                </div>
+
+                <div v-else class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                            <tr>
+                                <th class="px-3 py-3 text-center">No</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Tanggal</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Beban Bank NBH</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Beban Gaji</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Jenis</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Toko / Gudang</th>
+                                <th class="px-3 py-3 whitespace-nowrap">PIC Audit</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Refnote</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Nomer BAP</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Bukti Penyetrukan</th>
+                                <th class="px-3 py-3 text-right whitespace-nowrap">NBL</th>
+                                <th class="px-3 py-3 text-right whitespace-nowrap">NBH</th>
+                                <th class="px-3 py-3 whitespace-nowrap">NIK</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Pembagian Tim</th>
+                                <th class="px-3 py-3 text-right whitespace-nowrap">Nominal</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Keterangan</th>
+                                <th class="px-3 py-3 text-center">Cek</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Lampiran</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Instruksi</th>
+                                <th class="px-3 py-3 whitespace-nowrap">PIC HRD</th>
+                                <th class="px-3 py-3 whitespace-nowrap">Periode</th>
+                                <th class="sticky right-0 z-10 bg-slate-50 border-l border-gray-200 px-3 py-3 text-center whitespace-nowrap">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 bg-white">
+                            <tr v-for="r in paginatedNbhRows" :key="r.key" class="group hover:bg-gray-50 transition-colors">
+                                <td class="px-3 py-2.5 text-center tabular-nums text-gray-500">{{ r.no }}</td>
+                                <td class="px-3 py-2.5 whitespace-nowrap tabular-nums text-gray-700">
+                                    {{ r.is_first ? r.record.bap_date_display : '' }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[180px] truncate text-gray-900" :title="r.record.bank_burden_entity">
+                                    {{ r.record.bank_burden_entity }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[180px] truncate font-medium text-gray-900" :title="r.salary_entity">
+                                    {{ r.salary_entity }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap text-gray-700">
+                                    {{ r.record.so_result_types.join(', ') || '-' }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[165px] truncate text-gray-800" :title="r.record.location_display">
+                                    {{ r.record.location_display }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[140px] truncate text-gray-700" :title="r.record.pic">
+                                    {{ r.record.pic }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[165px] truncate text-gray-700" :title="r.record.refnote || r.record.purpose">
+                                    {{ r.record.refnote || r.record.purpose || '-' }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap tabular-nums">
+                                    <button
+                                        type="button"
+                                        @click="openCheckerModal(r.record)"
+                                        class="text-blue-600 hover:underline font-medium cursor-pointer"
+                                    >
+                                        {{ r.record.formatted_bap_number }}
+                                    </button>
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap tabular-nums text-gray-600">
+                                    {{ r.is_first ? (r.record.receipt_proof || '-') : '' }}
+                                </td>
+                                <td class="px-3 py-2.5 text-right whitespace-nowrap tabular-nums text-gray-700">
+                                    {{ r.is_first && r.record.nbl_amount > 0 ? formatRp(r.record.nbl_amount) : '-' }}
+                                </td>
+                                <td class="px-3 py-2.5 text-right whitespace-nowrap tabular-nums font-medium text-gray-900">
+                                    {{ r.is_first ? formatRp(r.record.nominal) : '' }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap tabular-nums text-gray-600">{{ r.emp?.nik || '-' }}</td>
+                                <td class="px-3 py-2.5 whitespace-nowrap" :class="r.emp?.employee_name ? 'font-medium text-gray-900' : 'text-gray-400'">
+                                    {{ r.emp?.employee_name || '-' }}
+                                </td>
+                                <td class="px-3 py-2.5 text-right whitespace-nowrap tabular-nums font-medium text-gray-900">
+                                    {{ r.emp ? formatRp(r.emp.amount) : '-' }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap text-gray-600">{{ r.emp?.notes || '-' }}</td>
+                                <td class="px-3 py-2.5 text-center whitespace-nowrap">
+                                    <span
+                                        class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
+                                        :class="r.record.status === 'SELESAI'
+                                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                            : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                                    >
+                                        {{ r.record.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
+                                    </span>
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap">
+                                    <a
+                                        v-if="r.record.attachment_url"
+                                        :href="r.record.attachment_url"
+                                        target="_blank"
+                                        rel="noopener"
+                                        :title="r.record.attachment_name || 'Lampiran BAP'"
+                                        class="text-blue-600 hover:text-blue-800 font-medium underline underline-offset-2"
+                                    >
+                                        Buka File
+                                    </a>
+                                    <span v-else class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap max-w-[165px] truncate text-gray-600" :title="r.record.instruction">
+                                    {{ r.record.instruction || '-' }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap text-gray-600">{{ r.hrd_pic || '-' }}</td>
+                                <td class="px-3 py-2.5 whitespace-nowrap text-gray-600">{{ r.record.period_label || '-' }}</td>
+                                <td class="sticky right-0 z-10 bg-white group-hover:bg-gray-50 border-l border-gray-200 px-3 py-2.5 text-center whitespace-nowrap">
+                                    <button
+                                        type="button"
+                                        @click="openCheckerModal(r.record)"
+                                        class="text-blue-600 hover:text-blue-800 underline underline-offset-2 font-medium cursor-pointer"
+                                    >
+                                        {{ canEdit ? 'Isi NBH' : 'Detail' }}
+                                    </button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div
+                    v-if="nbhTotalPages > 1"
+                    class="px-4 py-3 border-t border-gray-200 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600"
+                >
+                    <span>Halaman {{ nbhCurrentPage }} dari {{ nbhTotalPages }}</span>
+                    <div class="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            :disabled="nbhCurrentPage <= 1"
+                            @click="nbhCurrentPage--"
+                            class="px-2.5 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                        >
+                            Sebelumnya
+                        </button>
+                        <button
+                            type="button"
+                            :disabled="nbhCurrentPage >= nbhTotalPages"
+                            @click="nbhCurrentPage++"
+                            class="px-2.5 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                        >
+                            Berikutnya
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: ARSIP SURAT BUAT BAP (when shown inside /bap) -->
+        <div v-else-if="showLettersTab && activeTab === 'letters'" class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+            <div v-if="!letters.length" class="p-10 text-center space-y-2">
+                <div class="text-sm font-medium text-gray-900">Belum ada surat BAP yang dibuat dari menu + Buat BAP Baru</div>
+                <p class="text-xs text-gray-500">
+                    Klik tombol <strong>+ Buat BAP Baru</strong> untuk menyusun surat BAP dengan kop badan usaha.
+                </p>
+            </div>
+
+            <div v-else class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                        <tr>
+                            <th class="px-4 py-3">No. BAP &amp; Tanggal</th>
+                            <th class="px-4 py-3">Badan Usaha</th>
+                            <th class="px-4 py-3">Toko &amp; Perihal</th>
+                            <th class="px-4 py-3 text-right whitespace-nowrap">Nilai Barang Hilang</th>
+                            <th class="px-4 py-3 text-center whitespace-nowrap">Penanggung Jawab</th>
+                            <th class="px-4 py-3 text-center whitespace-nowrap w-48">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 bg-white">
+                        <tr v-for="item in letters" :key="item.id" class="hover:bg-gray-50/70 transition-colors">
+                            <td class="px-4 py-3 whitespace-nowrap">
+                                <div class="font-semibold text-gray-900">{{ item.number }}</div>
+                                <div class="text-[11px] text-gray-500 mt-0.5">{{ item.bap_date_label }}</div>
+                            </td>
+                            <td class="px-4 py-3 text-gray-800">{{ item.business_entity_name }}</td>
+                            <td class="px-4 py-3">
+                                <div class="font-medium text-gray-900">{{ item.location_label }}</div>
+                                <div class="text-[11px] text-gray-500 mt-0.5">
+                                    {{ item.subject }}
+                                    <span v-if="item.audit_number" class="text-gray-400"> | {{ item.audit_number }}</span>
+                                </div>
+                            </td>
+                            <td class="px-4 py-3 text-right font-medium text-gray-900 tabular-nums whitespace-nowrap">
+                                {{ item.total_loss > 0 ? formatRp(item.total_loss) : '-' }}
+                            </td>
+                            <td class="px-4 py-3 text-center text-gray-600 tabular-nums">
+                                {{ item.responsibles_count }} orang
+                            </td>
+                            <td class="px-4 py-3 text-center whitespace-nowrap">
+                                <div class="inline-flex items-center justify-center gap-2">
+                                    <Link :href="route('bap.show', item.id)" class="text-blue-600 hover:text-blue-800 font-medium underline underline-offset-2">Detail</Link>
+                                    <span class="text-gray-300">|</span>
+                                    <a :href="route('bap.export-pdf', item.id)" class="text-gray-700 hover:text-gray-950 font-medium underline underline-offset-2">PDF</a>
+                                    <span class="text-gray-300">|</span>
+                                    <Link :href="route('bap.edit', item.id)" class="text-gray-700 hover:text-gray-950 font-medium underline underline-offset-2">Edit</Link>
+                                    <span class="text-gray-300">|</span>
+                                    <button type="button" @click="askDeleteLetter(item)" class="text-red-600 hover:text-red-800 font-medium underline underline-offset-2 cursor-pointer">Hapus</button>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Checker Modal (NBH) -->
+        <div
+            v-if="checkerModalOpen && checkerRecord"
+            class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs"
+        >
+            <div
+                class="bg-white rounded-lg border border-gray-200 shadow-xl w-full flex flex-col overflow-hidden transition-all"
+                :class="showPreviewPane && checkerRecord.preview_url ? 'max-w-7xl h-[92vh]' : 'max-w-4xl max-h-[92vh]'"
+            >
+                <div class="px-5 py-3 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-gray-50/70">
+                    <div class="min-w-0">
+                        <h2 class="text-sm font-semibold text-gray-900 truncate">
+                            {{ canEdit ? 'Checker NBH' : 'Detail NBH' }} - {{ checkerRecord.formatted_bap_number }}
+                        </h2>
+                        <p class="text-xs text-gray-500 mt-0.5 truncate">
+                            {{ checkerRecord.bap_date_display }} | PIC: {{ checkerRecord.pic }} | {{ checkerRecord.location_display }}
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button
+                            v-if="checkerRecord.preview_url"
+                            type="button"
+                            @click="showPreviewPane = !showPreviewPane"
+                            class="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                        >
+                            {{ showPreviewPane ? 'Sembunyikan Preview' : 'Tampilkan Preview' }}
+                        </button>
+                        <a
+                            v-if="checkerRecord.bap_show_url"
+                            :href="checkerRecord.bap_show_url"
+                            target="_blank"
+                            class="px-2.5 py-1.5 text-xs font-medium rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                        >
+                            Lihat BAP
+                        </a>
+                        <a
+                            v-if="!showPreviewPane && (checkerRecord.bap_pdf_url || checkerRecord.attachment_url)"
+                            :href="checkerRecord.bap_pdf_url || checkerRecord.attachment_url"
+                            target="_blank"
+                            rel="noopener"
+                            class="px-2.5 py-1.5 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                        >
+                            {{ checkerRecord.bap_id ? 'Download PDF' : 'Buka File' }}
+                        </a>
+                        <button
+                            type="button"
+                            @click="closeCheckerModal"
+                            class="p-1 text-gray-400 hover:text-gray-700 rounded cursor-pointer"
+                        >
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Split-Pane Content -->
+                <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+                    <!-- Left Pane: Live BAP Document Preview -->
+                    <div
+                        v-if="showPreviewPane && checkerRecord.preview_url"
+                        class="lg:w-[46%] xl:w-[48%] shrink-0 border-b lg:border-b-0 lg:border-r border-gray-200 bg-slate-50 flex flex-col h-[38vh] lg:h-auto min-h-0"
+                    >
+                        <div class="px-4 py-2 border-b border-gray-200 bg-white flex items-center justify-between gap-2 shrink-0">
+                            <div class="min-w-0 flex items-center gap-2">
+                                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-600 shrink-0">Preview BAP</span>
+                                <span
+                                    v-if="checkerRecord.attachment_name"
+                                    class="text-xs text-gray-500 truncate"
+                                    :title="checkerRecord.attachment_name"
+                                >
+                                    {{ checkerRecord.attachment_name }}
+                                </span>
+                            </div>
+                            <a
+                                :href="checkerRecord.attachment_url || checkerRecord.preview_url"
+                                target="_blank"
+                                rel="noopener"
+                                class="text-xs font-medium text-blue-600 hover:underline shrink-0"
+                            >
+                                Buka Tab Baru
+                            </a>
+                        </div>
+
+                        <div class="flex-1 min-h-0 relative overflow-auto">
+                            <template v-if="checkerRecord.preview_available">
+                                <iframe
+                                    v-if="checkerRecord.preview_type === 'pdf'"
+                                    :key="checkerRecord.preview_url"
+                                    :src="checkerRecord.preview_url"
+                                    title="Preview Dokumen BAP"
+                                    class="w-full h-full border-0 bg-white"
+                                />
+                                <div
+                                    v-else-if="checkerRecord.preview_type === 'image'"
+                                    class="p-4 flex items-center justify-center min-h-full"
+                                >
+                                    <img
+                                        :src="checkerRecord.preview_url"
+                                        :alt="checkerRecord.attachment_name || 'Lampiran BAP'"
+                                        class="max-w-full h-auto rounded border border-gray-200 bg-white shadow-2xs"
+                                    />
+                                </div>
+                                <div v-else class="h-full flex flex-col items-center justify-center p-6 text-center space-y-2.5">
+                                    <div class="text-xs font-medium text-gray-800">
+                                        {{ checkerRecord.attachment_name || 'Dokumen BAP' }}
+                                    </div>
+                                    <p class="text-xs text-gray-500 max-w-xs">
+                                        Format file ini tidak dapat dipratinjau langsung di browser.
+                                    </p>
+                                    <a
+                                        :href="checkerRecord.preview_url"
+                                        target="_blank"
+                                        rel="noopener"
+                                        class="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                                    >
+                                        Buka / Unduh File
+                                    </a>
+                                </div>
+                            </template>
+                            <div v-else class="h-full flex flex-col items-center justify-center p-6 text-center space-y-2">
+                                <div class="text-xs font-semibold text-gray-800">
+                                    {{ checkerRecord.attachment_name || 'Dokumen BAP' }}
+                                </div>
+                                <p class="text-xs text-gray-500 max-w-xs leading-relaxed">
+                                    File fisik tidak ditemukan di storage lokal (data berasal dari storage server produksi / S3).
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right Pane: Checker Form / Read-Only Detail -->
+                    <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-white">
+                        <!-- Read-Only View for Non-Admin -->
+                        <div v-if="!canEdit" class="flex-1 min-h-0 flex flex-col overflow-hidden">
+                            <div class="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+                                <div
+                                    v-if="!showPreviewPane || !checkerRecord.preview_url"
+                                    class="rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2 flex items-center justify-between gap-3"
+                                >
+                                    <span class="text-xs font-medium text-gray-600 shrink-0">Lampiran BAP</span>
+                                    <a
+                                        v-if="checkerRecord.attachment_url"
+                                        :href="checkerRecord.attachment_url"
+                                        target="_blank"
+                                        rel="noopener"
+                                        :title="checkerRecord.attachment_name || 'Lampiran BAP'"
+                                        class="text-xs font-medium text-blue-600 hover:underline truncate"
+                                    >
+                                        {{ checkerRecord.attachment_name || 'Buka Lampiran BAP' }}
+                                    </a>
+                                    <span v-else class="text-xs text-gray-400">Belum ada lampiran</span>
+                                </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        <div>
+                            <div class="text-[11px] text-gray-500">Inputan Beban Bank NBH</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.bank_burden_entity || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">Beban Gaji</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.salary_burden_entity || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">Jenis NBH / NBL</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.so_result_types?.length ? checkerRecord.so_result_types.join(', ') : '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">Nama Toko / Gudang</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.location_display || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">Refnote</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.refnote || checkerRecord.purpose || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">Bukti Penyetrukan</div>
+                            <div class="font-medium text-gray-900 mt-0.5 tabular-nums">{{ checkerRecord.receipt_proof || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">NBH Pemeriksaan</div>
+                            <div class="font-semibold text-gray-900 mt-0.5 tabular-nums">{{ formatRp(checkerRecord.nominal) }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">NBH Tambahan</div>
+                            <div class="font-medium text-gray-900 mt-0.5 tabular-nums">{{ formatRp(checkerRecord.nbh_additional_amount) }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">NBL</div>
+                            <div class="font-medium text-gray-900 mt-0.5 tabular-nums">{{ formatRp(checkerRecord.nbl_amount) }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">PIC HRD</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.hrd_pic || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">Periode</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.period_label || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500">Status Cek</div>
+                            <div class="mt-0.5">
+                                <span
+                                    class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
+                                    :class="checkerRecord.status === 'SELESAI'
+                                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                        : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                                >
+                                    {{ checkerRecord.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="sm:col-span-2 lg:col-span-3">
+                            <div class="text-[11px] text-gray-500">Instruksi</div>
+                            <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.instruction || '-' }}</div>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-gray-200 pt-4 space-y-2.5">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-800">
+                            Pembagian Tim ({{ checkerRecord.nbh_items?.length || 0 }} orang)
+                        </h3>
+                        <div v-if="!checkerRecord.nbh_items?.length" class="p-4 rounded-lg border border-gray-200 bg-gray-50 text-center text-gray-500">
+                            Belum ada data pembagian tim.
+                        </div>
+                        <div v-else class="border border-gray-200 rounded-lg overflow-hidden">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+                                    <tr>
+                                        <th class="px-3 py-2">NIK</th>
+                                        <th class="px-3 py-2">Nama Karyawan</th>
+                                        <th class="px-3 py-2">Beban Gaji</th>
+                                        <th class="px-3 py-2 text-right">Nominal</th>
+                                        <th class="px-3 py-2">Keterangan</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-200 bg-white">
+                                    <tr v-for="(emp, idx) in checkerRecord.nbh_items" :key="'ro-' + idx">
+                                        <td class="px-3 py-2 tabular-nums text-gray-600">{{ emp.nik || '-' }}</td>
+                                        <td class="px-3 py-2 font-medium text-gray-900">{{ emp.employee_name }}</td>
+                                        <td class="px-3 py-2 text-gray-700">{{ emp.salary_burden_entity || checkerRecord.salary_burden_entity || '-' }}</td>
+                                        <td class="px-3 py-2 text-right font-semibold text-gray-900 tabular-nums">{{ formatRp(emp.amount) }}</td>
+                                        <td class="px-3 py-2 text-gray-600">{{ emp.notes || '-' }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                            </div>
+                            <div class="px-5 py-3 border-t border-gray-200 bg-gray-50/70 shrink-0 flex items-center justify-end">
+                                <button
+                                    type="button"
+                                    @click="closeCheckerModal"
+                                    class="px-4 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                >
+                                    Tutup
+                                </button>
+                            </div>
+                        </div>
+
+                        <form v-else @submit.prevent="submitChecker" class="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+                            <div class="flex-1 overflow-y-auto p-5 space-y-5">
+                                <!-- Lampiran BAP Bawaan (hanya tampil jika panel preview disembunyikan / belum ada file) -->
+                                <div
+                                    v-if="!showPreviewPane || !checkerRecord.preview_url"
+                                    class="rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2 flex items-center justify-between gap-3"
+                                >
+                                    <span class="text-xs font-medium text-gray-600 shrink-0">Lampiran BAP</span>
+                                    <a
+                                        v-if="checkerRecord.attachment_url"
+                                        :href="checkerRecord.attachment_url"
+                                        target="_blank"
+                                        rel="noopener"
+                                        :title="checkerRecord.attachment_name || 'Lampiran BAP'"
+                                        class="text-xs font-medium text-blue-600 hover:underline truncate"
+                                    >
+                                        {{ checkerRecord.attachment_name || 'Buka Lampiran BAP' }}
+                                    </a>
+                                    <span v-else class="text-xs text-gray-400">Belum ada lampiran</span>
+                                </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">
+                                Beban Bank NBH
+                            </label>
+                            <SearchableSelect
+                                v-model="checkerForm.bank_burden_entity"
+                                :options="burdenEntityOptions"
+                                size="form"
+                                allow-custom
+                                clearable
+                                placeholder="Pilih Badan Usaha"
+                                search-placeholder="Cari Badan Usaha..."
+                            />
+                        </div>
+
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="block text-xs font-medium text-gray-700">Beban Gaji</label>
+                                <button
+                                    type="button"
+                                    @click="matchSalaryToBankEntity"
+                                    class="text-[11px] font-medium text-blue-600 hover:underline cursor-pointer"
+                                >
+                                    Samakan
+                                </button>
+                            </div>
+                            <SearchableSelect
+                                v-model="checkerForm.salary_burden_entity"
+                                :options="burdenEntityOptions"
+                                size="form"
+                                allow-custom
+                                clearable
+                                placeholder="Pilih Beban Gaji"
+                                search-placeholder="Cari Badan Usaha..."
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">Jenis NBH / NBL</label>
+                            <MultiSelectDropdown
+                                v-model="checkerForm.so_result_types"
+                                :options="options.soResultTypes"
+                                placeholder="Pilih jenis"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">Periode</label>
+                            <SearchableSelect
+                                v-model="checkerForm.period_label"
+                                :options="periodSelectOptions"
+                                size="form"
+                                allow-custom
+                                clearable
+                                placeholder="Pilih bulan"
+                                search-placeholder="Cari bulan..."
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">Nama Toko / Gudang</label>
+                            <input
+                                v-model="checkerForm.location_name"
+                                type="text"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">PIC HRD</label>
+                            <SearchableSelect
+                                v-model="checkerForm.hrd_pic"
+                                :options="hrdPicOptions"
+                                size="form"
+                                allow-custom
+                                clearable
+                                placeholder="Pilih PIC HRD"
+                                search-placeholder="Cari atau ketik PIC HRD..."
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">Refnote</label>
+                            <input
+                                v-model="checkerForm.refnote"
+                                type="text"
+                                placeholder="RET-CS CILEDUG"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">Bukti Penyetrukan</label>
+                            <input
+                                v-model="checkerForm.receipt_proof"
+                                type="text"
+                                placeholder="FKT:0000042960"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 border-t border-gray-200 pt-4">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">NBH Pemeriksaan (Rp)</label>
+                            <input
+                                v-model.number="checkerForm.nominal"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                class="w-full h-9 text-xs tabular-nums rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">NBH Tambahan (Rp)</label>
+                            <input
+                                v-model.number="checkerForm.nbh_additional_amount"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                class="w-full h-9 text-xs tabular-nums rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">NBL (Rp)</label>
+                            <input
+                                v-model.number="checkerForm.nbl_amount"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                class="w-full h-9 text-xs tabular-nums rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">Write Off &amp; Koreksi</label>
+                            <input
+                                v-model="checkerForm.write_off_note"
+                                type="text"
+                                placeholder="-"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">Instruksi</label>
+                            <input
+                                v-model="checkerForm.instruction"
+                                type="text"
+                                placeholder="Catatan tindak lanjut"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="border-t border-gray-200 pt-4 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-sm font-semibold text-gray-900">
+                                Pembagian Tim ({{ checkerForm.nbh_items.length }})
+                            </h3>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    @click="splitCheckerEqually"
+                                    :disabled="checkerForm.nbh_items.length === 0"
+                                    class="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                                >
+                                    Bagi Rata
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="addCheckerEmployeeRow"
+                                    class="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+                                >
+                                    + Tambah
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="!checkerForm.nbh_items.length" class="p-4 rounded-lg border border-dashed border-gray-300 text-center text-xs text-gray-500">
+                            Belum ada pembagian tim.
+                        </div>
+
+                        <div v-else class="border border-gray-200 rounded-lg overflow-hidden bg-white">
+                            <div class="divide-y divide-gray-200">
+                                <div
+                                    v-for="(emp, idx) in checkerForm.nbh_items"
+                                    :key="'chk-row-' + idx"
+                                    class="p-3 space-y-2.5"
+                                >
+                                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                        <div class="sm:col-span-3">
+                                            <label class="block text-[11px] font-medium text-gray-600 mb-1">NIK</label>
+                                            <input
+                                                v-model="emp.nik"
+                                                type="text"
+                                                placeholder="2024.01.01.01"
+                                                class="w-full h-8 px-2.5 text-xs rounded-md border-gray-300 bg-white tabular-nums focus:border-blue-500 focus:ring-blue-500"
+                                            />
+                                        </div>
+                                        <div class="sm:col-span-6">
+                                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Nama Karyawan</label>
+                                            <input
+                                                v-model="emp.employee_name"
+                                                type="text"
+                                                required
+                                                placeholder="Nama lengkap"
+                                                class="w-full h-8 px-2.5 text-xs rounded-md border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                                            />
+                                        </div>
+                                        <div class="sm:col-span-3">
+                                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Nominal (Rp)</label>
+                                            <input
+                                                v-model.number="emp.amount"
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                class="w-full h-8 px-2.5 text-xs text-right rounded-md border-gray-300 bg-white tabular-nums focus:border-blue-500 focus:ring-blue-500"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                                        <div class="sm:col-span-5">
+                                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Beban Gaji</label>
+                                            <select
+                                                v-model="emp.salary_burden_entity"
+                                                class="w-full h-8 px-2.5 text-xs rounded-md border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                                            >
+                                                <option value="">Sesuai Default</option>
+                                                <option v-for="ent in options.burdenEntities" :key="'row-ent-' + ent" :value="ent">
+                                                    {{ ent }}
+                                                </option>
+                                            </select>
+                                        </div>
+                                        <div class="sm:col-span-5">
+                                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Keterangan</label>
+                                            <input
+                                                v-model="emp.notes"
+                                                type="text"
+                                                placeholder="Cicil / Resign"
+                                                class="w-full h-8 px-2.5 text-xs rounded-md border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                                            />
+                                        </div>
+                                        <div class="sm:col-span-2 flex justify-end pb-1">
+                                            <button
+                                                type="button"
+                                                @click="removeCheckerEmployeeRow(idx)"
+                                                class="text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                            >
+                                                Hapus
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border-t border-gray-200 text-xs tabular-nums">
+                                <span class="text-gray-600">
+                                    Total NBH: <strong class="text-gray-900">{{ formatRp(checkerTargetNbh) }}</strong>
+                                </span>
+                                <span class="text-gray-600">
+                                    Pembagian Tim: <strong class="text-gray-900">{{ formatRp(checkerItemsTotal) }}</strong>
+                                </span>
+                                <span
+                                    class="font-semibold"
+                                    :class="Math.abs(checkerSplitDiff) < 0.01 ? 'text-blue-700' : 'text-amber-700'"
+                                >
+                                    {{ Math.abs(checkerSplitDiff) < 0.01 ? 'Sesuai' : `Selisih: ${formatRp(checkerSplitDiff)}` }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                            </div>
+
+                            <div class="px-5 py-3 border-t border-gray-200 bg-gray-50/70 shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                                <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                                    <input
+                                        v-model="checkerForm.is_checked"
+                                        type="checkbox"
+                                        class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                    />
+                                    <span class="font-medium text-gray-800">Tandai Sudah Dicek (Selesai)</span>
+                                </label>
+
+                                <div class="flex items-center justify-end gap-2">
+                                    <button
+                                        type="button"
+                                        @click="closeCheckerModal"
+                                        class="px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        :disabled="checkerForm.processing"
+                                        class="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {{ checkerForm.processing ? 'Menyimpan...' : 'Simpan Checker NBH' }}
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Create / Edit Manual Register Modal -->
+        <div
+            v-if="modalOpen"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+        >
+            <div class="bg-white rounded-lg border border-gray-200 shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between shrink-0">
+                    <div>
+                        <h2 class="text-sm font-semibold text-gray-900">
+                            {{ editingId ? 'Edit Nomor BAP Audit' : 'Tambah Nomor BAP Audit' }}
+                        </h2>
+                        <p class="text-[11px] text-gray-500 mt-0.5">
+                            Input manual nomor BAP (atau gunakan modal Isi NBH untuk melengkapi detail NBH).
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="closeModal"
+                        class="p-1 text-gray-400 hover:text-gray-700 rounded cursor-pointer"
+                    >
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <form @submit.prevent="submitForm" class="flex-1 overflow-y-auto p-5 space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">
+                                Tanggal <span class="text-red-500">*</span>
+                            </label>
+                            <input
+                                v-model="form.bap_date"
+                                type="date"
+                                required
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-gray-500 focus:ring-gray-500"
+                            />
+                            <p v-if="form.errors.bap_date" class="text-[11px] text-red-600 mt-1">{{ form.errors.bap_date }}</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">
+                                Status <span class="text-red-500">*</span>
+                            </label>
+                            <select
+                                v-model="form.status"
+                                required
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-gray-500 focus:ring-gray-500"
+                            >
+                                <option value="PENDING">Pending</option>
+                                <option value="SELESAI">Selesai</option>
+                            </select>
+                            <p v-if="form.errors.status" class="text-[11px] text-red-600 mt-1">{{ form.errors.status }}</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                            Badan Usaha <span class="text-red-500">*</span>
+                            <span class="font-normal text-gray-500">(bisa pilih 1 sampai 4)</span>
+                        </label>
+                        <MultiSelectDropdown
+                            v-model="form.business_entities"
+                            :options="options.businessEntities"
+                            :max="4"
+                            placeholder="Pilih 1 hingga 4 Badan Usaha..."
+                        />
+                        <p v-if="form.errors.business_entities" class="text-[11px] text-red-600 mt-1">
+                            {{ form.errors.business_entities }}
+                        </p>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                        <div class="sm:col-span-4">
+                            <label class="block text-xs font-medium text-gray-700 mb-1">
+                                Nomer BAP <span class="text-red-500">*</span>
+                            </label>
+                            <input
+                                v-model.number="form.bap_number"
+                                type="number"
+                                min="1"
+                                required
+                                @input="manualNumberEdited = true"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 tabular-nums focus:border-gray-500 focus:ring-gray-500"
+                            />
+                            <p v-if="form.errors.bap_number" class="text-[11px] text-red-600 mt-1">{{ form.errors.bap_number }}</p>
+                        </div>
+
+                        <div class="sm:col-span-8">
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="block text-xs font-medium text-gray-700">
+                                    Format Penulisan BAP <span class="text-red-500">*</span>
+                                </label>
+                                <button
+                                    type="button"
+                                    @click="regenerateFormat"
+                                    :disabled="!form.business_entities.length"
+                                    class="text-[11px] text-gray-600 hover:text-gray-900 underline disabled:opacity-40 cursor-pointer"
+                                >
+                                    Generate Otomatis
+                                </button>
+                            </div>
+                            <input
+                                v-model="form.formatted_bap_number"
+                                type="text"
+                                required
+                                placeholder="001/INTERNAL AUDIT/CS/XII/2026"
+                                @input="manualFormatEdited = true"
+                                class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-gray-500 focus:ring-gray-500"
+                            />
+                            <p v-if="form.errors.formatted_bap_number" class="text-[11px] text-red-600 mt-1">
+                                {{ form.errors.formatted_bap_number }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">
+                                PIC <span class="text-red-500">*</span>
+                            </label>
+                            <SearchableSelect
+                                v-model="form.pic"
+                                :options="picOptions"
+                                size="form"
+                                allow-custom
+                                placeholder="Pilih atau ketik nama PIC..."
+                                search-placeholder="Cari atau ketik nama PIC..."
+                            />
+                            <p v-if="form.errors.pic" class="text-[11px] text-red-600 mt-1">{{ form.errors.pic }}</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">
+                                Kode Gudang <span class="font-normal text-gray-400">(Opsional)</span>
+                            </label>
+                            <SearchableSelect
+                                v-model="form.store_code"
+                                :options="storeCodeOptions"
+                                size="form"
+                                allow-custom
+                                clearable
+                                placeholder="Pilih atau ketik kode gudang..."
+                                search-placeholder="Cari kode atau nama unit..."
+                            />
+                            <p v-if="form.errors.store_code" class="text-[11px] text-red-600 mt-1">{{ form.errors.store_code }}</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                            Keperluan <span class="text-red-500">*</span>
+                        </label>
+                        <input
+                            v-model="form.purpose"
+                            type="text"
+                            required
+                            placeholder="Contoh: SO PEKANBARU / NBH GUDANG SALES / WRITE OFF"
+                            class="w-full h-9 text-xs rounded-lg border-gray-300 focus:border-gray-500 focus:ring-gray-500"
+                        />
+                        <p v-if="form.errors.purpose" class="text-[11px] text-red-600 mt-1">{{ form.errors.purpose }}</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                            Jenis Hasil SO
+                            <span class="font-normal text-gray-500">(bisa pilih lebih dari 1)</span>
+                        </label>
+                        <MultiSelectDropdown
+                            v-model="form.so_result_types"
+                            :options="options.soResultTypes"
+                            placeholder="Pilih Jenis Hasil SO (NBH, NBL, KOREKSI, ...)"
+                        />
+                        <p v-if="form.errors.so_result_types" class="text-[11px] text-red-600 mt-1">
+                            {{ form.errors.so_result_types }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                            Nominal (Rp)
+                        </label>
+                        <input
+                            v-model="form.nominal"
+                            type="number"
+                            min="0"
+                            step="1"
+                            placeholder="0"
+                            class="w-full h-9 text-xs tabular-nums rounded-lg border-gray-300 focus:border-gray-500 focus:ring-gray-500"
+                        />
+                        <p class="text-[11px] text-gray-500 mt-1 tabular-nums">
+                            Pratinjau: <span class="font-medium text-gray-800">{{ formatRp(form.nominal) }}</span>
+                        </p>
+                        <p v-if="form.errors.nominal" class="text-[11px] text-red-600 mt-1">{{ form.errors.nominal }}</p>
+                    </div>
+
+                    <div class="rounded-lg border border-gray-200 bg-gray-50/70 p-3.5 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label class="block text-xs font-medium text-gray-700">
+                                Lampiran Dokumen <span class="font-normal text-gray-500">(Opsional — otomatis terhubung jika dari BAP)</span>
+                            </label>
+                            <span class="text-[10px] text-gray-500">Excel, Word, PDF, Gambar</span>
+                        </div>
+
+                        <div
+                            v-if="existingAttachment.name && !form.remove_attachment && !form.attachment"
+                            class="flex items-center justify-between gap-2 bg-white border border-gray-200 rounded px-3 py-2 text-xs"
+                        >
+                            <a
+                                :href="existingAttachment.url"
+                                target="_blank"
+                                rel="noopener"
+                                class="text-gray-800 underline truncate"
+                            >
+                                {{ existingAttachment.name }}
+                            </a>
+                            <button
+                                type="button"
+                                @click="form.remove_attachment = true"
+                                class="text-[11px] text-red-600 hover:text-red-800 shrink-0 cursor-pointer"
+                            >
+                                Hapus
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <input
+                                ref="fileInputRef"
+                                type="file"
+                                accept=".xlsx,.xls,.doc,.docx,.pdf,.jpg,.jpeg,.png,.webp"
+                                @change="handleFileChange"
+                                class="block w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-gray-300 file:text-xs file:font-medium file:bg-white file:text-gray-700 hover:file:bg-gray-50"
+                            />
+                            <button
+                                v-if="form.attachment"
+                                type="button"
+                                @click="clearSelectedFile"
+                                class="text-[11px] text-gray-500 hover:text-gray-900 underline shrink-0 cursor-pointer"
+                            >
+                                Batal
+                            </button>
+                        </div>
+
+                        <p v-if="form.errors.attachment" class="text-[11px] text-red-600">{{ form.errors.attachment }}</p>
+                    </div>
+
+                    <div class="pt-3 border-t border-gray-200 flex items-center justify-end gap-2">
+                        <button
+                            type="button"
+                            @click="closeModal"
+                            class="px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="form.processing"
+                            class="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                        >
+                            {{ form.processing ? 'Menyimpan...' : (editingId ? 'Simpan Perubahan' : 'Simpan Nomor BAP') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <ConfirmModal
+            :show="confirmModal.show"
+            :title="confirmModal.title"
+            :message="confirmModal.message"
+            confirm-text="Ya, Hapus"
+            type="danger"
+            @confirm="handleConfirm"
+            @close="confirmModal.show = false"
+        />
+    </div>
+</template>
