@@ -980,7 +980,7 @@ class AuditChecklistController extends Controller
             'target_type'                   => ['required', Rule::in([AuditChecklist::TARGET_STORE, AuditChecklist::TARGET_BUSINESS_ENTITY])],
             'store_id'                      => ['nullable', 'required_if:target_type,' . AuditChecklist::TARGET_STORE, 'exists:stores,id'],
             'business_entity_id'            => ['nullable', 'exists:business_entities,id'],
-            'business_entity'               => ['nullable', 'required_if:target_type,' . AuditChecklist::TARGET_BUSINESS_ENTITY, 'string', 'max:200'],
+            'business_entity'               => ['nullable', 'required_if:target_type,' . AuditChecklist::TARGET_BUSINESS_ENTITY, 'string', 'max:1000'],
             'audit_id'                      => ['nullable', 'exists:audits,id'],
             'check_date'                    => ['required', 'date'],
             'audit_mode'                    => ['nullable', 'string', 'max:50'],
@@ -1041,7 +1041,7 @@ class AuditChecklistController extends Controller
             }
             $storeId = $store?->id;
             $storeName = $store?->name ?? '-';
-            $storeCode = $store?->code;
+            $storeCode = filled($store?->code) ? mb_substr(trim((string) $store->code), 0, 255) : null;
             $businessEntityName = $resolvedEntityText !== '' ? $resolvedEntityText : null;
             $businessEntityId = $entityModel?->id;
         }
