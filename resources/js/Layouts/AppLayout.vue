@@ -647,6 +647,22 @@ const logout = () => {
                             </svg>
                             <span v-if="!isCollapsed" class="truncate">Badan Usaha & Tipe</span>
                         </Link>
+
+                        <Link
+                            v-if="isMenuVisible('notification_rules')"
+                            :href="route('coordinator.notification-rules.index')"
+                            :title="isCollapsed ? 'Jadwal Notifikasi' : ''"
+                            class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded transition-colors"
+                            :class="[
+                                route().current('coordinator.notification-rules.*') ? 'bg-slate-800 text-white font-medium border border-slate-700/60 shadow-2xs' : 'text-gray-300 hover:bg-gray-800 hover:text-white',
+                                isCollapsed ? 'justify-center px-2' : ''
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                            </svg>
+                            <span v-if="!isCollapsed" class="truncate">Jadwal Notifikasi</span>
+                        </Link>
                     </div>
                 </template>
 
@@ -844,6 +860,7 @@ const logout = () => {
                         <Link v-if="isMenuVisible('stores')" :href="route('coordinator.stores.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Master Data Toko, Gudang, HO</Link>
                         <Link v-if="isMenuVisible('bap_numbers')" :href="route('bap-numbers.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Nomor BAP Audit</Link>
                         <Link v-if="isMenuVisible('store_masters')" :href="route('coordinator.store-masters.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Badan Usaha & Tipe</Link>
+                        <Link v-if="isMenuVisible('notification_rules')" :href="route('coordinator.notification-rules.index')" class="flex items-center gap-3 px-3 py-2 text-xs font-medium rounded text-gray-300 hover:bg-gray-800 hover:text-white">Jadwal Notifikasi</Link>
                     </template>
 
                     <!-- Auditor Mobile -->

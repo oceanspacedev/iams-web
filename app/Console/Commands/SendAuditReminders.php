@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\ActionPlan;
 use App\Models\Audit;
 use App\Models\Finding;
+use App\Models\NotificationRule;
 use App\Services\WhatsAppService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -16,12 +17,12 @@ class SendAuditReminders extends Command
      */
     protected $signature = 'audit:send-reminders
                             {--type=all : Jenis pengingat: all, deadline, overdue, unfilled, audit}
-                            {--force : Abaikan batas pengiriman sekali per hari untuk test/trigger manual}';
+                            {--force : Abaikan batas jam kirim dan batas pengiriman sekali per hari untuk test/trigger manual}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Kirim pengingat WhatsApp otomatis Action Plan (MINOR H-1, MEDIUM H-3, MAJOR H-5, Overdue) dan jadwal audit H-1';
+    protected $description = 'Kirim pengingat WhatsApp otomatis Action Plan sesuai aturan Jadwal Notifikasi dan jadwal audit H-1';
 
     /**
      * Summary counters from the most recent execution (used by controllers for flash feedback).
@@ -43,7 +44,9 @@ class SendAuditReminders extends Command
     {
         $type = $this->option('type') ?: 'all';
         $force = (bool) $this->option('force');
-        $today = Carbon::now('Asia/Jakarta')->startOfDay();
+        $nowWib = Carbon::now('Asia/Jakarta');
+        $today = $nowWib->copy()->startOfDay();
+        $nowTime = $nowWib->format('H:i');
 
         $totalSent = 0;
         $upcomingMatched = 0;
@@ -51,7 +54,7 @@ class SendAuditReminders extends Command
         $unfilledMatched = 0;
 
         $this->info("=== Memulai Pengiriman Pengingat WhatsApp (Mode: {$type}) ===");
-        $this->info('Waktu: ' . Carbon::now('Asia/Jakarta')->format('Y-m-d H:i:s') . ' WIB');
+        $this->info('Waktu: ' . $nowWib->format('Y-m-d H:i:s') . ' WIB');
 
         // Always sync past-due active Action Plans into OVERDUE status first
         $syncedOverdue = ActionPlan::syncOverdueStatuses($today);
@@ -59,13 +62,124 @@ class SendAuditReminders extends Command
             $this->info("Status OVERDUE diperbarui otomatis untuk {$syncedOverdue} Action Plan.");
         }
 
-        // 1. Pengingat Pra-Deadline Action Plan berdasarkan Severity:
-        //    MINOR = H-1, MEDIUM = H-3, MAJOR = H-5 (+ Hari H / H-0)
-        if (in_array($type, ['all', 'deadline'], true)) {
-            $this->line("\n[1/4] Mengecek Action Plan mendekati deadline (MINOR H-1, MEDIUM H-3, MAJOR H-5, Hari H)...");
+        // Load active Action Plan notification rules configured in "Jadwal Notifikasi"
+        $rules = NotificationRule::actionPlan()
+            ->active()
+            ->where('channel', 'whatsapp')
+            ->orderByDesc('days_before')
+            ->orderBy('send_time')
+            ->get();
 
-            $maxLookahead = max(ActionPlan::REMINDER_DAYS_BY_SEVERITY);
-            $candidatePlans = ActionPlan::with([
+        // Filter rules by --type option
+        $matchingRules = $rules->filter(function (NotificationRule $rule) use ($type, $force, $nowTime) {
+            if (!$force && $rule->send_time && $nowTime < $rule->send_time) {
+                return false;
+            }
+
+            $severity = strtoupper((string) ($rule->severity ?: 'ALL'));
+
+            return match ($type) {
+                'deadline' => !in_array($severity, ['OVERDUE', 'UNFILLED'], true),
+                'overdue'  => $severity === 'OVERDUE',
+                'unfilled' => $severity === 'UNFILLED',
+                'audit'    => false,
+                default    => true,
+            };
+        });
+
+        // 1-3. Execute each matching Action Plan NotificationRule
+        foreach ($matchingRules as $rule) {
+            $severity = strtoupper((string) ($rule->severity ?: 'ALL'));
+            $recipientType = $rule->recipient_type ?: 'all';
+
+            if ($severity === 'OVERDUE') {
+                $plans = ActionPlan::with([
+                    'finding.audit.store',
+                    'finding.audit.category',
+                    'finding.audit.auditor',
+                    'finding.audit.auditors',
+                    'finding.category',
+                ])
+                    ->overdue()
+                    ->get();
+
+                $overdueMatched += $plans->count();
+
+                foreach ($plans as $plan) {
+                    if ($plan->status !== 'OVERDUE') {
+                        $plan->update(['status' => 'OVERDUE']);
+                    }
+
+                    if (!$force && $plan->wasRemindedTodayWith('OVERDUE', $today)) {
+                        continue;
+                    }
+
+                    $result = WhatsAppService::sendActionPlanReminder($plan, 'OVERDUE', 'OVERDUE', $recipientType);
+                    $sent = $result['sent'];
+                    $totalSent += $sent;
+
+                    if ($sent > 0) {
+                        $plan->update([
+                            'last_reminder_sent_at' => now(),
+                            'last_reminder_type'    => 'OVERDUE',
+                        ]);
+                    }
+
+                    $storeName = $plan->finding?->audit?->store?->name ?? '-';
+                    $this->line("  [{$rule->name}] Sent to {$sent} recipient(s) for Unit: {$storeName}");
+                }
+
+                continue;
+            }
+
+            if ($severity === 'UNFILLED') {
+                $plans = ActionPlan::with([
+                    'finding.audit.store',
+                    'finding.audit.category',
+                    'finding.audit.auditor',
+                    'finding.audit.auditors',
+                    'finding.category',
+                ])
+                    ->where('status', 'OPEN')
+                    ->where(function ($q) {
+                        $q->whereNull('action_plan')->orWhere('action_plan', '');
+                    })
+                    ->whereHas('finding', fn ($q) => $q
+                        ->where('status', '!=', Finding::STATUS_CLOSED)
+                        ->whereNotIn('severity', Finding::NON_SLA_SEVERITIES)
+                        ->where('created_at', '<=', now()->subDay()))
+                    ->get();
+
+                $unfilledMatched += $plans->count();
+
+                foreach ($plans as $plan) {
+                    if (!$force && $plan->wasRemindedTodayWith('UNFILLED', $today)) {
+                        continue;
+                    }
+
+                    $result = WhatsAppService::sendActionPlanReminder($plan, 'UNFILLED', 'UNFILLED', $recipientType);
+                    $sent = $result['sent'];
+                    $totalSent += $sent;
+
+                    if ($sent > 0) {
+                        $plan->update([
+                            'last_reminder_sent_at' => now(),
+                            'last_reminder_type'    => 'UNFILLED',
+                        ]);
+                    }
+
+                    $storeName = $plan->finding?->audit?->store?->name ?? '-';
+                    $this->line("  [{$rule->name}] Sent to {$sent} recipient(s) for Unit: {$storeName}");
+                }
+
+                continue;
+            }
+
+            // Pre-deadline rule (MINOR, MEDIUM, MAJOR, or ALL) at exact days_before
+            $targetDate = $today->copy()->addDays((int) $rule->days_before)->toDateString();
+            $code = 'H-' . (int) $rule->days_before;
+
+            $plansQuery = ActionPlan::with([
                 'finding.audit.store',
                 'finding.audit.category',
                 'finding.audit.auditor',
@@ -73,148 +187,49 @@ class SendAuditReminders extends Command
                 'finding.category',
             ])
                 ->whereIn('status', ['OPEN', 'IN_PROGRESS'])
-                ->whereNotNull('deadline')
-                ->whereBetween('deadline', [
-                    $today->toDateString(),
-                    $today->copy()->addDays($maxLookahead)->toDateString(),
-                ])
-                ->whereHas('finding', fn ($q) => $q
-                    ->where('status', '!=', Finding::STATUS_CLOSED)
-                    ->whereNotIn('severity', Finding::NON_SLA_SEVERITIES))
-                ->get();
+                ->whereDate('deadline', $targetDate)
+                ->whereHas('finding', function ($q) use ($severity) {
+                    $q->where('status', '!=', Finding::STATUS_CLOSED)
+                      ->whereNotIn('severity', Finding::NON_SLA_SEVERITIES);
 
-            foreach ($candidatePlans as $plan) {
-                $reminderCode = $plan->dueUpcomingReminderCode($today);
-                if ($reminderCode === null) {
+                    if ($severity === Finding::SEVERITY_MAJOR) {
+                        $q->whereIn('severity', [Finding::SEVERITY_MAJOR, Finding::SEVERITY_CRITICAL]);
+                    } elseif ($severity !== 'ALL') {
+                        $q->where('severity', $severity);
+                    }
+                });
+
+            $plans = $plansQuery->get();
+            $upcomingMatched += $plans->count();
+
+            foreach ($plans as $plan) {
+                if (!$force && $plan->wasRemindedTodayWith($code, $today)) {
                     continue;
                 }
 
-                $upcomingMatched++;
-
-                if (!$force && $plan->wasRemindedTodayWith($reminderCode, $today)) {
-                    $this->line("  - Skip AP #{$plan->id} ({$reminderCode}): sudah terkirim hari ini.");
-                    continue;
-                }
-
-                $result = WhatsAppService::sendActionPlanReminder($plan, 'UPCOMING', $reminderCode);
+                $result = WhatsAppService::sendActionPlanReminder($plan, 'UPCOMING', $code, $recipientType);
                 $sent = $result['sent'];
                 $totalSent += $sent;
 
                 if ($sent > 0) {
                     $plan->update([
                         'last_reminder_sent_at' => now(),
-                        'last_reminder_type'    => $reminderCode,
+                        'last_reminder_type'    => $code,
                     ]);
                 }
 
                 $auditNo = $plan->finding?->audit?->audit_number ?? '-';
-                $severity = $plan->finding?->severity ?? '-';
-                $this->line("  [{$severity} {$reminderCode}] Sent to {$sent} recipient(s) for Audit: {$auditNo}");
-            }
-
-            $this->info("Ditemukan: {$upcomingMatched} Action Plan tepat jadwal pengingat hari ini.");
-        }
-
-        // 2. Pengingat Action Plan OVERDUE (Melewati Deadline)
-        if (in_array($type, ['all', 'overdue'], true)) {
-            $this->line("\n[2/4] Mengecek Action Plan yang OVERDUE (Melewati Deadline)...");
-
-            $overduePlans = ActionPlan::with([
-                'finding.audit.store',
-                'finding.audit.category',
-                'finding.audit.auditor',
-                'finding.audit.auditors',
-                'finding.category',
-            ])
-                ->overdue()
-                ->get();
-
-            $overdueMatched = $overduePlans->count();
-            $this->info("Ditemukan: {$overdueMatched} Action Plan OVERDUE.");
-
-            foreach ($overduePlans as $plan) {
-                if ($plan->status !== 'OVERDUE') {
-                    $plan->update(['status' => 'OVERDUE']);
-                }
-
-                if (!$force && $plan->wasRemindedTodayWith('OVERDUE', $today)) {
-                    $this->line("  - Skip AP #{$plan->id} (OVERDUE): sudah terkirim hari ini.");
-                    continue;
-                }
-
-                $result = WhatsAppService::sendActionPlanReminder($plan, 'OVERDUE', 'OVERDUE');
-                $sent = $result['sent'];
-                $totalSent += $sent;
-
-                if ($sent > 0) {
-                    $plan->update([
-                        'last_reminder_sent_at' => now(),
-                        'last_reminder_type'    => 'OVERDUE',
-                    ]);
-                }
-
-                $storeName = $plan->finding?->audit?->store?->name ?? '-';
-                $this->line("  [OVERDUE] Sent to {$sent} recipient(s) for Unit: {$storeName}");
+                $this->line("  [{$rule->name} / {$code}] Sent to {$sent} recipient(s) for Audit: {$auditNo}");
             }
         }
 
-        // 3. Pengingat Temuan aktif yang belum diisi Action Plan (> 24 jam)
-        if (in_array($type, ['all', 'unfilled'], true)) {
-            $this->line("\n[3/4] Mengecek temuan aktif yang belum diisi Action Plan (> 24 jam)...");
-
-            $unfilledPlans = ActionPlan::with([
-                'finding.audit.store',
-                'finding.audit.category',
-                'finding.audit.auditor',
-                'finding.audit.auditors',
-                'finding.category',
-            ])
-                ->where('status', 'OPEN')
-                ->where(function ($q) {
-                    $q->whereNull('action_plan')->orWhere('action_plan', '');
-                })
-                ->whereHas('finding', fn ($q) => $q
-                    ->where('status', '!=', Finding::STATUS_CLOSED)
-                    ->whereNotIn('severity', Finding::NON_SLA_SEVERITIES)
-                    ->where('created_at', '<=', now()->subDay()))
-                ->get();
-
-            $unfilledMatched = $unfilledPlans->count();
-            $this->info("Ditemukan: {$unfilledMatched} Action Plan belum diisi.");
-
-            foreach ($unfilledPlans as $plan) {
-                if (!$force && $plan->wasRemindedTodayWith('UNFILLED', $today)) {
-                    $this->line("  - Skip AP #{$plan->id} (UNFILLED): sudah terkirim hari ini.");
-                    continue;
-                }
-
-                $result = WhatsAppService::sendActionPlanReminder($plan, 'UNFILLED', 'UNFILLED');
-                $sent = $result['sent'];
-                $totalSent += $sent;
-
-                if ($sent > 0) {
-                    $plan->update([
-                        'last_reminder_sent_at' => now(),
-                        'last_reminder_type'    => 'UNFILLED',
-                    ]);
-                }
-
-                $storeName = $plan->finding?->audit?->store?->name ?? '-';
-                $this->line("  [UNFILLED] Sent to {$sent} recipient(s) for Unit: {$storeName}");
-            }
-        }
-
-        // 4. Pengingat Audit H-1 (Jadwal besok hari)
-        if (in_array($type, ['all', 'audit'], true)) {
-            $this->line("\n[4/4] Mengecek jadwal Audit yang akan berlangsung besok (H-1)...");
-
+        // 4. Legacy fallback Audit H-1 check (only at 08:00 WIB or when --type=audit explicitly requested)
+        if ($type === 'audit' || ($type === 'all' && ($force || $nowTime === '08:00'))) {
             $tomorrow = $today->copy()->addDay()->toDateString();
             $upcomingAudits = Audit::with(['store.auditees', 'auditor'])
                 ->where('status', 'PLANNED')
                 ->whereDate('audit_date', $tomorrow)
                 ->get();
-
-            $this->info("Ditemukan: {$upcomingAudits->count()} Audit terjadwal besok ({$tomorrow}).");
 
             foreach ($upcomingAudits as $audit) {
                 $sent = WhatsAppService::notifyAuditH1Reminder($audit);

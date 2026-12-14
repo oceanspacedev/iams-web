@@ -19,11 +19,12 @@ Schedule::command('audit:dispatch-scheduled-notifications')
     ->appendOutputTo(storage_path('logs/audit-scheduled-notifications.log'));
 
 /**
- * 2. Daily Reminders (Action Plan Deadlines & Overdue)
- * - Berjalan setiap hari pada pukul 08:00 WIB
+ * 2. Otomatisasi Reminder Action Plan (mengikuti jam & aturan di menu Jadwal Notifikasi)
+ * - Mengecek setiap menit aturan aktif (Minor H-1, Medium H-3, Major H-5, Overdue, dll)
+ * - Mengirim maksimal 1 kali per hari sesuai jam kirim yang diatur pada NotificationRules
  */
 Schedule::command('audit:send-reminders')
-    ->dailyAt('08:00')
+    ->everyMinute()
     ->timezone('Asia/Jakarta')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/audit-reminders.log'));

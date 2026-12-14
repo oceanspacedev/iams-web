@@ -11,6 +11,14 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    reminder_schedule_summary: {
+        type: String,
+        default: '',
+    },
+    notification_rules_url: {
+        type: String,
+        default: '',
+    },
 });
 
 const searchQuery = ref('');
@@ -58,6 +66,21 @@ const deadlineHint = (ap) => {
     if (ap.days_until_deadline < 0) return `Terlambat ${Math.abs(ap.days_until_deadline)} hari`;
     if (ap.days_until_deadline === 0) return 'Deadline hari ini';
     return `H-${ap.days_until_deadline}`;
+};
+
+const reminderRuleTags = (ruleText) => {
+    if (!ruleText || ruleText === '—') return [];
+    return String(ruleText)
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+};
+
+const formatAuditSegments = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return [];
+    const parts = text.split('/');
+    return parts.map((part, idx) => (idx < parts.length - 1 ? `${part}/` : part));
 };
 
 const confirmModal = ref({
@@ -120,10 +143,17 @@ const broadcastAllReminders = () => {
             <div>
                 <h1 class="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Manajemen Action Plans</h1>
                 <p class="text-xs text-gray-500 mt-1">
-                    Pengingat WA otomatis pukul 08:00 WIB ke Auditor &amp; Koordinator: Minor H-1, Medium H-3, Major H-5, dan Overdue.
+                    {{ reminder_schedule_summary || 'Pengingat WA otomatis ke Auditor & Koordinator diatur di menu Jadwal Notifikasi.' }}
                 </p>
             </div>
-            <div>
+            <div class="flex flex-wrap items-center gap-2">
+                <Link
+                    v-if="notification_rules_url"
+                    :href="notification_rules_url"
+                    class="w-full sm:w-auto text-center px-3.5 py-2 text-xs font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors shadow-2xs"
+                >
+                    Atur Jadwal Notifikasi
+                </Link>
                 <button
                     @click="broadcastAllReminders"
                     type="button"
@@ -286,17 +316,17 @@ const broadcastAllReminders = () => {
             </div>
 
             <!-- 2. DESKTOP TABLE VIEW -->
-            <div class="hidden md:block overflow-x-auto">
-                <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200">
+            <div class="hidden md:block">
+                <table class="w-full table-fixed text-left text-xs border-collapse">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-wide border-b border-gray-200">
                         <tr>
-                            <th class="px-4 py-3 whitespace-nowrap">No. Audit &amp; Unit</th>
-                            <th class="px-4 py-3">Temuan &amp; Rencana</th>
-                            <th class="px-4 py-3 whitespace-nowrap">Severity</th>
-                            <th class="px-4 py-3 whitespace-nowrap">PIC &amp; Deadline</th>
-                            <th class="px-4 py-3 whitespace-nowrap">Status Plan</th>
-                            <th class="px-4 py-3 whitespace-nowrap">Reminder WA</th>
-                            <th class="px-4 py-3 whitespace-nowrap text-right">Aksi</th>
+                            <th class="w-[18%] px-2.5 lg:px-3 py-2.5">No. Audit &amp; Unit</th>
+                            <th class="w-[25%] px-2.5 lg:px-3 py-2.5">Temuan &amp; Rencana</th>
+                            <th class="w-[11.5%] px-2 lg:px-2.5 py-2.5">Severity</th>
+                            <th class="w-[12%] px-2 lg:px-2.5 py-2.5">PIC &amp; Deadline</th>
+                            <th class="w-[10.5%] px-2 lg:px-2.5 py-2.5">Status Plan</th>
+                            <th class="w-[10.5%] px-2 lg:px-2.5 py-2.5">Reminder WA</th>
+                            <th class="w-[12.5%] px-2.5 lg:px-3 py-2.5 text-right">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
@@ -310,17 +340,17 @@ const broadcastAllReminders = () => {
                             :key="ap.id"
                             class="hover:bg-gray-50/70"
                         >
-                            <td class="px-4 py-3 align-top whitespace-nowrap">
-                                <div class="tabular-nums font-medium text-gray-900">
-                                    {{ ap.audit_number }}
+                            <td class="px-2.5 lg:px-3 py-3 align-top">
+                                <div class="tabular-nums font-medium text-gray-900 leading-snug break-words">
+                                    <template v-for="(seg, sIdx) in formatAuditSegments(ap.audit_number)" :key="sIdx">{{ seg }}<wbr v-if="sIdx < formatAuditSegments(ap.audit_number).length - 1" /></template>
                                 </div>
-                                <div class="text-[11px] text-gray-600 mt-0.5">{{ ap.store }}</div>
-                                <div class="text-[11px] text-gray-400 mt-0.5">{{ ap.auditor_name }}</div>
+                                <div class="text-[11px] text-gray-600 mt-0.5 leading-snug break-words">{{ ap.store }}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5 leading-snug break-words">{{ ap.auditor_name }}</div>
                             </td>
 
-                            <td class="px-4 py-3 align-top max-w-sm">
-                                <div class="text-gray-900 line-clamp-2">{{ ap.finding }}</div>
-                                <div v-if="ap.action_plan" class="text-[11px] text-gray-600 mt-1 line-clamp-2">
+                            <td class="px-2.5 lg:px-3 py-3 align-top">
+                                <div class="text-gray-900 line-clamp-2 leading-snug break-words">{{ ap.finding }}</div>
+                                <div v-if="ap.action_plan" class="text-[11px] text-gray-600 mt-1 line-clamp-2 leading-snug break-words">
                                     <span class="font-medium text-gray-500">Plan:</span> {{ ap.action_plan }}
                                 </div>
                                 <div v-else class="text-[11px] text-gray-400 italic mt-1">
@@ -328,59 +358,67 @@ const broadcastAllReminders = () => {
                                 </div>
                             </td>
 
-                            <td class="px-4 py-3 align-top whitespace-nowrap">
+                            <td class="px-2 lg:px-2.5 py-3 align-top">
                                 <SeverityBadge v-if="ap.severity && ap.severity !== '—'" :severity="ap.severity" />
                                 <span v-else class="text-gray-400">—</span>
-                                <div v-if="ap.reminder_rule !== '—'" class="text-[11px] text-gray-500 mt-1">
-                                    Auto: {{ ap.reminder_rule }}
+                                <div v-if="reminderRuleTags(ap.reminder_rule).length" class="mt-1 space-y-0.5">
+                                    <div
+                                        v-for="(tag, tIdx) in reminderRuleTags(ap.reminder_rule)"
+                                        :key="`rt-${ap.id}-${tIdx}`"
+                                        class="text-[11px] text-gray-500 tabular-nums leading-tight"
+                                    >
+                                        {{ tag }}
+                                    </div>
                                 </div>
                             </td>
 
-                            <td class="px-4 py-3 align-top whitespace-nowrap">
-                                <div class="text-gray-900 font-medium">{{ ap.pic || '—' }}</div>
+                            <td class="px-2 lg:px-2.5 py-3 align-top">
+                                <div class="text-gray-900 font-medium leading-snug break-words">{{ ap.pic || '—' }}</div>
                                 <div
-                                    class="text-[11px] mt-0.5 tabular-nums"
+                                    class="text-[11px] mt-0.5 tabular-nums leading-snug"
                                     :class="ap.is_overdue ? 'text-red-600 font-semibold' : 'text-gray-600'"
                                 >
                                     {{ ap.deadline || '—' }}
                                 </div>
                                 <div
                                     v-if="deadlineHint(ap)"
-                                    class="text-[11px] mt-0.5"
+                                    class="text-[11px] mt-0.5 leading-snug"
                                     :class="ap.is_overdue ? 'text-red-600 font-medium' : 'text-blue-600'"
                                 >
                                     {{ deadlineHint(ap) }}
                                 </div>
                             </td>
 
-                            <td class="px-4 py-3 align-top whitespace-nowrap">
+                            <td class="px-2 lg:px-2.5 py-3 align-top">
                                 <StatusBadge :status="ap.effective_status" />
-                                <div class="text-[11px] text-gray-400 mt-1">Finding: {{ ap.finding_status }}</div>
+                                <div class="text-[11px] text-gray-400 mt-1 leading-snug break-words">{{ ap.finding_status }}</div>
                             </td>
 
-                            <td class="px-4 py-3 align-top whitespace-nowrap">
+                            <td class="px-2 lg:px-2.5 py-3 align-top">
                                 <template v-if="ap.last_reminder_sent_at">
-                                    <div class="text-[11px] font-medium text-gray-800">{{ ap.last_reminder_type || 'Terkirim' }}</div>
-                                    <div class="text-[11px] text-gray-500 tabular-nums mt-0.5">{{ ap.last_reminder_sent_at }}</div>
+                                    <div class="text-[11px] font-medium text-gray-800 leading-snug">{{ ap.last_reminder_type || 'Terkirim' }}</div>
+                                    <div class="text-[11px] text-gray-500 tabular-nums mt-0.5 leading-snug">{{ ap.last_reminder_sent_at }}</div>
                                 </template>
                                 <span v-else class="text-[11px] text-gray-400">Belum dikirim</span>
                             </td>
 
-                            <td class="px-4 py-3 align-top whitespace-nowrap text-right space-x-1.5">
-                                <button
-                                    v-if="ap.effective_status !== 'COMPLETED'"
-                                    @click="sendSingleReminder(ap)"
-                                    type="button"
-                                    class="px-2.5 py-1 text-xs rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-medium cursor-pointer"
-                                >
-                                    Ingatkan WA
-                                </button>
-                                <Link
-                                    :href="route('coordinator.findings.show', ap.finding_id)"
-                                    class="px-2.5 py-1 text-xs rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-medium cursor-pointer"
-                                >
-                                    Detail
-                                </Link>
+                            <td class="px-2.5 lg:px-3 py-3 align-top text-right">
+                                <div class="flex flex-col items-end gap-1">
+                                    <button
+                                        v-if="ap.effective_status !== 'COMPLETED'"
+                                        @click="sendSingleReminder(ap)"
+                                        type="button"
+                                        class="w-full max-w-[88px] px-2 py-1 text-[11px] rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-medium text-center cursor-pointer"
+                                    >
+                                        Ingatkan WA
+                                    </button>
+                                    <Link
+                                        :href="route('coordinator.findings.show', ap.finding_id)"
+                                        class="w-full max-w-[88px] px-2 py-1 text-[11px] rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-medium text-center cursor-pointer"
+                                    >
+                                        Detail
+                                    </Link>
+                                </div>
                             </td>
                         </tr>
                     </tbody>

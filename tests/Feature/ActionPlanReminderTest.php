@@ -6,6 +6,7 @@ use App\Models\ActionPlan;
 use App\Models\Audit;
 use App\Models\AuditCategory;
 use App\Models\Finding;
+use App\Models\NotificationRule;
 use App\Models\Store;
 use App\Models\User;
 use Carbon\Carbon;
@@ -234,6 +235,84 @@ class ActionPlanReminderTest extends TestCase
         Http::assertSentCount(2);
         $this->assertSame('OVERDUE', $plan->fresh()->last_reminder_type);
         $this->assertNotNull($plan->fresh()->last_reminder_sent_at);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_coordinator_and_admin_can_manage_action_plan_schedule_in_notification_rules(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 14, 7, 30, 0, 'Asia/Jakarta'));
+
+        Http::fake([
+            'https://waghub.example.test/*' => Http::response(['status' => 'ok'], 200),
+        ]);
+
+        $coordinator = $this->makeUser('coordinator', '0814000002');
+        $auditor = $this->makeUser('auditor', '0814000001');
+        $category = AuditCategory::create(['name' => 'Audit Retail', 'code' => 'RET', 'is_active' => true]);
+        $coordinator->auditCategories()->sync([$category->id]);
+
+        $store = Store::create(['code' => 'CS-JDL', 'name' => 'CS JADWAL', 'business_entity' => 'CV. COMPLETE SELULAR']);
+        $audit = Audit::create([
+            'audit_number' => 'AUD-RET/099/XII/2026',
+            'category_id'  => $category->id,
+            'audit_date'   => '2026-12-01',
+            'status'       => 'IN_PROGRESS',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+        ]);
+
+        // Only AUDIT_SCHEDULE rules sync onto AuditNotification rows (default 0 in fresh DB)
+        $audit->syncNotificationSchedules();
+        $this->assertSame(0, $audit->notifications()->count());
+
+        // Coordinator can view Jadwal Notifikasi with seeded ACTION_PLAN rules
+        $this->actingAs($coordinator)
+            ->get(route('coordinator.notification-rules.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/NotificationRules/Index')
+                ->where('rules', fn ($rules) => collect($rules)->where('rule_scope', 'ACTION_PLAN')->count() >= 6)
+            );
+
+        // Customize Minor rule to H-2 at 09:00 and Coordinator only
+        $minorRule = NotificationRule::actionPlan()->where('severity', 'MINOR')->firstOrFail();
+        $this->actingAs($coordinator)
+            ->put(route('coordinator.notification-rules.update', $minorRule), [
+                'name'           => 'Action Plan Minor Custom (H-2)',
+                'rule_scope'     => 'ACTION_PLAN',
+                'severity'       => 'MINOR',
+                'days_before'    => 2,
+                'send_time'      => '09:00',
+                'channel'        => 'whatsapp',
+                'recipient_type' => 'coordinator',
+                'is_active'      => true,
+            ])
+            ->assertRedirect();
+
+        $planH2 = $this->makeFinding($audit, $category, Finding::SEVERITY_MINOR, Finding::STATUS_OPEN)
+            ->actionPlan()->create([
+                'action_plan' => 'Follow up kasir',
+                'deadline'    => '2026-12-16', // H-2 from 2026-12-14
+                'status'      => 'OPEN',
+            ]);
+
+        // At 07:30 WIB (before 09:00 send_time) -> rule does NOT send yet
+        Artisan::call('audit:send-reminders', ['--type' => 'deadline']);
+        Http::assertSentCount(0);
+
+        // Advance clock to 09:00 WIB -> rule sends ONLY to coordinator (not auditor)
+        Carbon::setTestNow(Carbon::create(2026, 12, 14, 9, 0, 0, 'Asia/Jakarta'));
+        Artisan::call('audit:send-reminders', ['--type' => 'deadline']);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => ($request['recipient']['value'] ?? '') === '0814000002');
+        $this->assertSame('H-2', $planH2->fresh()->last_reminder_type);
+
+        // Toggle rule off via coordinator route
+        $this->actingAs($coordinator)
+            ->patch(route('coordinator.notification-rules.toggle-active', $minorRule))
+            ->assertRedirect();
+        $this->assertFalse($minorRule->fresh()->is_active);
 
         Carbon::setTestNow();
     }

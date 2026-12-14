@@ -458,13 +458,16 @@ class WhatsAppService
 
     /**
      * Resolve active WhatsApp recipients for an Action Plan reminder:
-     * 1. Assigned Auditor(s) on the audit (lead auditor + team auditors).
-     * 2. Active Coordinator(s) responsible for the audit / audit category.
+     * - 'auditor'     : Assigned Auditor(s) on the audit.
+     * - 'coordinator' : Active Coordinator(s) responsible for the audit / audit category.
+     * - 'all'         : Assigned Auditor(s) + Active Coordinator(s).
      *
      * @return \Illuminate\Support\Collection<int, array{id: int, name: string, phone: string, role_label: string}>
      */
-    public static function resolveActionPlanReminderRecipients(ActionPlan $actionPlan): \Illuminate\Support\Collection
-    {
+    public static function resolveActionPlanReminderRecipients(
+        ActionPlan $actionPlan,
+        string $recipientType = 'all'
+    ): \Illuminate\Support\Collection {
         $actionPlan->loadMissing([
             'finding.audit.auditor',
             'finding.audit.auditors',
@@ -478,14 +481,19 @@ class WhatsAppService
 
         $candidates = collect();
 
-        if ($audit->auditor) {
-            $candidates->push(['user' => $audit->auditor, 'role_label' => 'Auditor']);
+        if (in_array($recipientType, ['all', 'auditor', 'auditee'], true)) {
+            if ($audit->auditor) {
+                $candidates->push(['user' => $audit->auditor, 'role_label' => 'Auditor']);
+            }
+            foreach ($audit->auditors as $member) {
+                $candidates->push(['user' => $member, 'role_label' => 'Tim Auditor']);
+            }
         }
-        foreach ($audit->auditors as $member) {
-            $candidates->push(['user' => $member, 'role_label' => 'Tim Auditor']);
-        }
-        foreach ($audit->resolveClosureCoordinators() as $coordinator) {
-            $candidates->push(['user' => $coordinator, 'role_label' => 'Koordinator']);
+
+        if (in_array($recipientType, ['all', 'coordinator', 'auditee'], true)) {
+            foreach ($audit->resolveClosureCoordinators() as $coordinator) {
+                $candidates->push(['user' => $coordinator, 'role_label' => 'Koordinator']);
+            }
         }
 
         $seenPhones = [];
@@ -529,7 +537,8 @@ class WhatsAppService
     public static function sendActionPlanReminder(
         ActionPlan $actionPlan,
         string $type = 'UPCOMING',
-        ?string $reminderCode = null
+        ?string $reminderCode = null,
+        string $recipientType = 'all'
     ): array {
         $actionPlan->loadMissing([
             'finding.audit.store',
@@ -559,7 +568,7 @@ class WhatsAppService
             ];
         }
 
-        $recipients = self::resolveActionPlanReminderRecipients($actionPlan);
+        $recipients = self::resolveActionPlanReminderRecipients($actionPlan, $recipientType);
         if ($recipients->isEmpty()) {
             return [
                 'sent'       => 0,
@@ -658,9 +667,10 @@ class WhatsAppService
     public static function notifyActionPlanReminder(
         ActionPlan $actionPlan,
         string $type = 'UPCOMING',
-        ?string $reminderCode = null
+        ?string $reminderCode = null,
+        string $recipientType = 'all'
     ): int {
-        $result = self::sendActionPlanReminder($actionPlan, $type, $reminderCode);
+        $result = self::sendActionPlanReminder($actionPlan, $type, $reminderCode, $recipientType);
 
         return $result['sent'];
     }

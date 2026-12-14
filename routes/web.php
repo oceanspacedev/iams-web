@@ -257,6 +257,13 @@ Route::middleware(['auth', 'role:coordinator|asmen|chief|admin'])->prefix('coord
     Route::delete('/documents/{document}', [AuditorAuditDocumentController::class, 'destroy'])->name('documents.destroy');
     Route::post('/audits/notifications/{notification}/send-now', [CoordinatorAuditController::class, 'sendNotificationNow'])->name('audits.notifications.send-now');
 
+    // Notification Rules (Jadwal Audit & Reminder Action Plan)
+    Route::get('/notification-rules', [AdminNotificationRuleController::class, 'index'])->name('notification-rules.index');
+    Route::post('/notification-rules', [AdminNotificationRuleController::class, 'store'])->name('notification-rules.store');
+    Route::put('/notification-rules/{notificationRule}', [AdminNotificationRuleController::class, 'update'])->name('notification-rules.update');
+    Route::patch('/notification-rules/{notificationRule}/toggle-active', [AdminNotificationRuleController::class, 'toggleActive'])->name('notification-rules.toggle-active');
+    Route::delete('/notification-rules/{notificationRule}', [AdminNotificationRuleController::class, 'destroy'])->name('notification-rules.destroy');
+
     // Action Plans
     Route::get('/action-plans', [CoordinatorActionPlanController::class, 'index'])->name('action-plans.index');
     Route::patch('/action-plans/{actionPlan}', [CoordinatorActionPlanController::class, 'update'])->name('action-plans.update');

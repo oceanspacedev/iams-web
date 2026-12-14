@@ -193,4 +193,55 @@ class ActionPlan extends Model
                 ->whereNotIn('severity', Finding::NON_SLA_SEVERITIES))
             ->update(['status' => 'OVERDUE']);
     }
+
+    /**
+     * Format the configured Action Plan reminder rules matching this plan's severity.
+     *
+     * @param  \Illuminate\Support\Collection<int, NotificationRule>  $activeRules
+     */
+    public function configuredReminderLabel(\Illuminate\Support\Collection $activeRules): string
+    {
+        $severity = strtoupper(trim((string) ($this->finding?->severity ?? '')));
+        if ($severity === '' || in_array($severity, Finding::NON_SLA_SEVERITIES, true)) {
+            return '—';
+        }
+
+        $targetSev = $severity === Finding::SEVERITY_CRITICAL ? Finding::SEVERITY_MAJOR : $severity;
+
+        $matching = $activeRules
+            ->filter(fn (NotificationRule $r) => in_array($r->severity, [$targetSev, 'ALL'], true))
+            ->map(fn (NotificationRule $r) => 'H-' . (int) $r->days_before . ' (' . $r->send_time . ')')
+            ->unique()
+            ->values();
+
+        return $matching->isNotEmpty() ? $matching->implode(', ') : 'Nonaktif';
+    }
+
+    /**
+     * Build a concise human-readable summary of active Action Plan WA rules.
+     *
+     * @param  \Illuminate\Support\Collection<int, NotificationRule>  $activeRules
+     */
+    public static function summarizeActiveScheduleRules(\Illuminate\Support\Collection $activeRules): string
+    {
+        if ($activeRules->isEmpty()) {
+            return 'Belum ada aturan reminder Action Plan yang aktif di Jadwal Notifikasi.';
+        }
+
+        $parts = $activeRules->map(function (NotificationRule $r) {
+            $label = match ($r->severity) {
+                'MINOR'    => 'Minor H-' . (int) $r->days_before,
+                'MEDIUM'   => 'Medium H-' . (int) $r->days_before,
+                'MAJOR'    => 'Major H-' . (int) $r->days_before,
+                'ALL'      => (int) $r->days_before === 0 ? 'Hari H' : 'SLA H-' . (int) $r->days_before,
+                'OVERDUE'  => 'Overdue',
+                'UNFILLED' => 'Belum Diisi',
+                default    => $r->name,
+            };
+
+            return "{$label} ({$r->send_time})";
+        })->unique()->values();
+
+        return 'Jadwal WA aktif: ' . $parts->implode(' · ');
+    }
 }

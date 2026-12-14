@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Console\Commands\SendAuditReminders;
 use App\Http\Controllers\Controller;
 use App\Models\ActionPlan;
+use App\Models\NotificationRule;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,6 +20,13 @@ class ActionPlanController extends Controller
     {
         ActionPlan::syncOverdueStatuses();
 
+        $activeRules = NotificationRule::actionPlan()
+            ->active()
+            ->where('channel', 'whatsapp')
+            ->orderByDesc('days_before')
+            ->orderBy('send_time')
+            ->get();
+
         $actionPlans = ActionPlan::with([
             'finding.audit.store',
             'finding.audit.category',
@@ -28,9 +36,8 @@ class ActionPlanController extends Controller
         ])
             ->whereHas('finding')
             ->get()
-            ->map(function (ActionPlan $ap) {
+            ->map(function (ActionPlan $ap) use ($activeRules) {
                 $effectiveStatus = $ap->effectiveStatus();
-                $reminderDays = $ap->reminderDaysBefore();
                 $recipients = WhatsAppService::resolveActionPlanReminderRecipients($ap);
 
                 return [
@@ -52,7 +59,7 @@ class ActionPlanController extends Controller
                     'status'                => $ap->status,
                     'effective_status'      => $effectiveStatus,
                     'finding_status'        => $ap->finding?->status ?? '—',
-                    'reminder_rule'         => $reminderDays !== null ? 'H-' . $reminderDays : '—',
+                    'reminder_rule'         => $ap->configuredReminderLabel($activeRules),
                     'last_reminder_sent_at' => $ap->last_reminder_sent_at?->copy()->timezone('Asia/Jakarta')->format('d M Y H:i'),
                     'last_reminder_type'    => $ap->last_reminder_type,
                     'recipient_names'       => $recipients->pluck('name')->values()->all(),
@@ -72,7 +79,9 @@ class ActionPlanController extends Controller
             ->values();
 
         return Inertia::render('Admin/ActionPlans/Index', [
-            'action_plans' => $actionPlans,
+            'action_plans'              => $actionPlans,
+            'reminder_schedule_summary' => ActionPlan::summarizeActiveScheduleRules($activeRules),
+            'notification_rules_url'    => route('admin.notification-rules.index', ['tab' => 'action_plan']),
         ]);
     }
 

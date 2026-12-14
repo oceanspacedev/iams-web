@@ -221,7 +221,7 @@ class Audit extends Model
      */
     public function syncNotificationSchedules(): void
     {
-        $rules = NotificationRule::all();
+        $rules = NotificationRule::auditSchedule()->get();
 
         foreach ($rules as $rule) {
             $sendTime = $rule->send_time ?: '08:00';
