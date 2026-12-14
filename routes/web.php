@@ -253,6 +253,7 @@ Route::middleware(['auth', 'role:coordinator|asmen|chief|admin'])->prefix('coord
     Route::put('/audits/{audit}', [CoordinatorAuditController::class, 'update'])->name('audits.update');
     Route::delete('/audits/{audit}', [CoordinatorAuditController::class, 'destroy'])->name('audits.destroy');
     Route::post('/audits/{audit}/documents', [AuditorAuditDocumentController::class, 'store'])->name('audits.documents.store');
+    Route::patch('/documents/{document}/receipt-proof', [AuditorAuditDocumentController::class, 'updateReceiptProof'])->name('documents.receipt-proof.update');
     Route::delete('/documents/{document}', [AuditorAuditDocumentController::class, 'destroy'])->name('documents.destroy');
     Route::post('/audits/notifications/{notification}/send-now', [CoordinatorAuditController::class, 'sendNotificationNow'])->name('audits.notifications.send-now');
 
@@ -283,6 +284,7 @@ Route::middleware(['auth', 'role:auditor'])->prefix('auditor')->name('auditor.')
 
     // Audit Signed Documents (LHP, BAP, Bukti Lapangan)
     Route::post('/audits/{audit}/documents', [AuditorAuditDocumentController::class, 'store'])->name('audits.documents.store');
+    Route::patch('/documents/{document}/receipt-proof', [AuditorAuditDocumentController::class, 'updateReceiptProof'])->name('documents.receipt-proof.update');
     Route::delete('/documents/{document}', [AuditorAuditDocumentController::class, 'destroy'])->name('documents.destroy');
 
     // Findings

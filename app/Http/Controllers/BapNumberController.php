@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Audit;
 use App\Models\AuditDocument;
 use App\Models\Bap;
 use App\Models\BapNumber;
 use App\Models\BusinessEntity;
 use App\Services\BapCheckerRegistryService;
 use App\Services\BapNumberExcelExportService;
+use App\Services\LhpCompilerService;
+use App\Services\LhpPdfExportService;
 use App\Support\PublicAssetHelper;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -242,6 +245,11 @@ class BapNumberController extends Controller
                 'checked_by'            => $isChecked ? ($bapNumber->checked_by ?? $request->user()?->id) : null,
             ]);
 
+            if ($bapNumber->audit_document_id) {
+                AuditDocument::whereKey($bapNumber->audit_document_id)
+                    ->update(['receipt_proof' => $bapNumber->receipt_proof]);
+            }
+
             $bapNumber->nbhItems()->delete();
             foreach (array_values($validated['nbh_items'] ?? []) as $idx => $row) {
                 $name = trim((string) ($row['employee_name'] ?? ''));
@@ -288,8 +296,12 @@ class BapNumberController extends Controller
         return $exportService->export($records, $filters);
     }
 
-    public function preview(Request $request, BapNumber $bapNumber): SymfonyResponse
-    {
+    public function preview(
+        Request $request,
+        BapNumber $bapNumber,
+        LhpCompilerService $lhpCompiler,
+        LhpPdfExportService $lhpPdfExporter
+    ): SymfonyResponse {
         $docMode = strtolower((string) $request->query('doc', 'bap'));
         $bapNumber->loadMissing([
             'auditDocument.audit.documents',
@@ -297,8 +309,39 @@ class BapNumberController extends Controller
         ]);
 
         if ($docMode === 'lhp') {
-            $audit = $bapNumber->auditDocument?->audit ?? $bapNumber->bap?->audit;
+            $audit = $bapNumber->auditDocument?->audit
+                ?? $bapNumber->bap?->audit
+                ?? (filled($bapNumber->formatted_bap_number)
+                    ? Audit::with('documents')->where('audit_number', $bapNumber->formatted_bap_number)->first()
+                    : null);
             $lhpDoc = $audit?->documents?->where('document_type', 'LHP')->sortByDesc('id')->first();
+
+            if (!$lhpDoc && $audit && $request->user()) {
+                $compiled = $lhpCompiler->compile($request->user(), [
+                    'mode'               => 'audit',
+                    'audit_id'           => $audit->id,
+                    'store_id'           => null,
+                    'start_date'         => null,
+                    'end_date'           => null,
+                    'category_id'        => null,
+                    'status'             => null,
+                    'business_entity_id' => null,
+                    'should_compile'     => true,
+                    'unscoped'           => true,
+                ]);
+                abort_if(!$compiled || !empty($compiled['empty']), 404, 'Lampiran LHP tidak tersedia.');
+
+                $overrideEntityId = null;
+                if (empty($compiled['meta']['entity']['id'])) {
+                    $resolvedEntity = BusinessEntity::resolveForStore($bapNumber->resolvedBankEntity())->first();
+                    $overrideEntityId = $resolvedEntity?->id;
+                }
+
+                return $lhpPdfExporter->export($compiled, [
+                    'business_entity_id' => $overrideEntityId,
+                ], true);
+            }
+
             $path = $lhpDoc?->file_path;
             abort_if(empty($path), 404, 'Lampiran LHP tidak tersedia.');
             $downloadName = $lhpDoc->file_name ?: $lhpDoc->title ?: basename($path);

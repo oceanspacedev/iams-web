@@ -60,6 +60,7 @@ const docForm = useForm({
     title: '',
     file: null,
     notes: '',
+    receipt_proof: '',
 });
 
 const submitDoc = () => {
@@ -67,6 +68,39 @@ const submitDoc = () => {
         onSuccess: () => {
             uploadDocModalOpen.value = false;
             docForm.reset();
+        },
+    });
+};
+
+// Bukti Penyetrukan Modal State (BAP)
+const receiptModalOpen = ref(false);
+const activeReceiptDoc = ref(null);
+const receiptForm = useForm({
+    receipt_proof: '',
+});
+
+const receiptSummary = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    const match = text.match(/FKT\s*:\s*[A-Z0-9\-\/]+/i);
+    if (match) return match[0].replace(/\s+/g, '');
+    return text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || '';
+};
+
+const openReceiptModal = (doc) => {
+    activeReceiptDoc.value = doc;
+    receiptForm.receipt_proof = doc.receipt_proof || '';
+    receiptForm.clearErrors();
+    receiptModalOpen.value = true;
+};
+
+const submitReceiptProof = () => {
+    if (!activeReceiptDoc.value) return;
+    receiptForm.patch(route('auditor.documents.receipt-proof.update', activeReceiptDoc.value.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            receiptModalOpen.value = false;
+            activeReceiptDoc.value = null;
         },
     });
 };
@@ -283,6 +317,17 @@ const toggleRequestApproval = () => {
                             {{ doc.notes }}
                         </div>
 
+                        <div v-if="doc.document_type === 'BAP'" class="flex items-center justify-between gap-2 text-[11px] pt-0.5">
+                            <span class="text-gray-500">Penyetrukan:</span>
+                            <button
+                                type="button"
+                                @click="openReceiptModal(doc)"
+                                class="text-blue-600 hover:underline font-medium tabular-nums truncate max-w-[200px] cursor-pointer"
+                            >
+                                {{ doc.receipt_proof ? receiptSummary(doc.receipt_proof) : 'Isi Penyetrukan' }}
+                            </button>
+                        </div>
+
                         <div class="flex items-center justify-between pt-1 text-[10px] text-gray-400 border-t border-gray-100">
                             <span>{{ doc.created_at }}</span>
                             <div class="flex items-center gap-1.5">
@@ -313,6 +358,7 @@ const toggleRequestApproval = () => {
                                 <th class="px-3.5 py-2.5">Judul Dokumen</th>
                                 <th class="px-3.5 py-2.5">Nama File & Ukuran</th>
                                 <th class="px-3.5 py-2.5">Keterangan</th>
+                                <th class="px-3.5 py-2.5 whitespace-nowrap">Penyetrukan</th>
                                 <th class="px-3.5 py-2.5 w-32 whitespace-nowrap">Waktu Upload</th>
                                 <th class="px-3.5 py-2.5 w-28 text-right">Aksi</th>
                             </tr>
@@ -335,6 +381,19 @@ const toggleRequestApproval = () => {
                                 </td>
                                 <td class="px-3.5 py-2.5 text-gray-600 align-middle">
                                     {{ doc.notes || '—' }}
+                                </td>
+                                <td class="px-3.5 py-2.5 align-middle whitespace-nowrap">
+                                    <template v-if="doc.document_type === 'BAP'">
+                                        <button
+                                            type="button"
+                                            @click="openReceiptModal(doc)"
+                                            :title="doc.receipt_proof || 'Isi Bukti Penyetrukan'"
+                                            class="text-[11px] font-medium text-blue-600 hover:underline tabular-nums cursor-pointer"
+                                        >
+                                            {{ doc.receipt_proof ? receiptSummary(doc.receipt_proof) : 'Isi Penyetrukan' }}
+                                        </button>
+                                    </template>
+                                    <span v-else class="text-gray-400">—</span>
                                 </td>
                                 <td class="px-3.5 py-2.5 text-gray-500 tabular-nums text-[11px] align-middle whitespace-nowrap">
                                     {{ doc.created_at }}
@@ -519,7 +578,7 @@ const toggleRequestApproval = () => {
 
         <!-- ================= MODAL: UPLOAD LHP / BAP ================= -->
         <div v-if="uploadDocModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-            <div class="bg-white rounded-lg max-w-lg w-full p-6 shadow-xl border border-gray-200 animate-in fade-in zoom-in-95 text-xs">
+            <div class="bg-white rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl border border-gray-200 animate-in fade-in zoom-in-95 text-xs">
                 <div class="flex items-center justify-between pb-3 mb-4 border-b border-gray-100">
                     <h3 class="text-sm font-bold text-gray-900">Unggah Dokumen LHP / BAP Bertanda Tangan</h3>
                     <button @click="uploadDocModalOpen = false" class="text-gray-400 hover:text-gray-600 text-sm">✕</button>
@@ -563,6 +622,16 @@ const toggleRequestApproval = () => {
                         <div v-if="docForm.errors.file" class="text-red-600 text-[11px] mt-1">{{ docForm.errors.file }}</div>
                     </div>
 
+                    <div v-if="docForm.document_type === 'BAP'">
+                        <label class="block font-medium text-gray-700 mb-1">Bukti Penyetrukan (Opsional)</label>
+                        <textarea
+                            v-model="docForm.receipt_proof"
+                            rows="5"
+                            class="w-full text-xs font-mono rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 leading-relaxed"
+                        ></textarea>
+                        <div v-if="docForm.errors.receipt_proof" class="text-red-600 text-[11px] mt-1">{{ docForm.errors.receipt_proof }}</div>
+                    </div>
+
                     <div>
                         <label class="block font-medium text-gray-700 mb-1">Catatan Tambahan (Opsional)</label>
                         <textarea
@@ -587,6 +656,48 @@ const toggleRequestApproval = () => {
                             class="px-4 py-2 rounded bg-emerald-600 text-white hover:bg-emerald-700 font-medium disabled:opacity-50 shadow-xs"
                         >
                             {{ docForm.processing ? 'Mengunggah...' : 'Unggah Dokumen' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- ================= MODAL: BUKTI PENYETRUKAN BAP ================= -->
+        <div v-if="receiptModalOpen && activeReceiptDoc" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+            <div class="bg-white rounded-lg max-w-lg w-full p-6 shadow-xl border border-gray-200 text-xs">
+                <div class="flex items-center justify-between pb-3 mb-4 border-b border-gray-100">
+                    <div>
+                        <h3 class="text-sm font-semibold text-gray-900">Bukti Penyetrukan</h3>
+                        <p class="text-[11px] text-gray-500 mt-0.5">{{ activeReceiptDoc.title }}</p>
+                    </div>
+                    <button type="button" @click="receiptModalOpen = false" class="text-gray-400 hover:text-gray-600 text-lg leading-none cursor-pointer">&times;</button>
+                </div>
+
+                <form @submit.prevent="submitReceiptProof" class="space-y-4">
+                    <div>
+                        <label class="block font-medium text-gray-700 mb-1">Bukti Penyetrukan (Opsional)</label>
+                        <textarea
+                            v-model="receiptForm.receipt_proof"
+                            rows="8"
+                            class="w-full text-xs font-mono rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500 leading-relaxed"
+                        ></textarea>
+                        <div v-if="receiptForm.errors.receipt_proof" class="text-red-600 text-[11px] mt-1">{{ receiptForm.errors.receipt_proof }}</div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
+                        <button
+                            type="button"
+                            @click="receiptModalOpen = false"
+                            class="px-4 py-2 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-medium cursor-pointer"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="receiptForm.processing"
+                            class="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 font-medium disabled:opacity-50 shadow-xs cursor-pointer"
+                        >
+                            {{ receiptForm.processing ? 'Menyimpan...' : 'Simpan' }}
                         </button>
                     </div>
                 </form>

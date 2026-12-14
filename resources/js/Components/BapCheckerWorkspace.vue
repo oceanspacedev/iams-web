@@ -989,9 +989,19 @@ const handleConfirm = () => {
                         </div>
 
                         <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
-                            <div>
+                            <div class="flex flex-wrap items-center gap-1.5">
                                 <span class="font-semibold text-gray-900 tabular-nums">{{ formatRp(item.nominal) }}</span>
-                                <span v-if="item.nbh_items.length" class="text-[11px] text-gray-500 ml-1.5 tabular-nums">
+                                <span
+                                    v-for="(jenis, jIdx) in (item.so_result_types || [])"
+                                    :key="`m-jenis-${item.id}-${jIdx}`"
+                                    class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border"
+                                    :class="jenis === 'KESESUAIAN'
+                                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                        : 'bg-gray-100 text-gray-700 border-gray-300'"
+                                >
+                                    {{ jenis }}
+                                </span>
+                                <span v-if="item.nbh_items.length" class="text-[11px] text-gray-500 tabular-nums">
                                     ({{ item.nbh_items.length }} orang)
                                 </span>
                             </div>
@@ -1056,7 +1066,7 @@ const handleConfirm = () => {
 
                 <!-- Desktop Table View -->
                 <div class="hidden lg:block overflow-x-auto">
-                    <table class="w-full min-w-[1080px] table-fixed text-left text-xs border-collapse">
+                    <table class="w-full min-w-[1100px] table-fixed text-left text-xs border-collapse">
                         <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-[0.02em] border-b border-gray-200">
                             <tr>
                                 <th class="w-[4%] px-1.5 py-2.5 text-center whitespace-nowrap">
@@ -1093,9 +1103,9 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[14.5%] px-2 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
-                                <th class="w-[10%] px-2 py-2.5 whitespace-nowrap">Unit</th>
-                                <th class="w-[10.5%] px-2 py-2.5 whitespace-nowrap">
+                                <th class="w-[12%] px-2 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
+                                <th class="w-[9%] px-2 py-2.5 whitespace-nowrap">Unit</th>
+                                <th class="w-[9%] px-2 py-2.5 whitespace-nowrap">
                                     <button
                                         type="button"
                                         @click="toggleEntitySort"
@@ -1129,14 +1139,15 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[9%] px-2 py-2.5 whitespace-nowrap">PIC Audit</th>
-                                <th class="w-[9.5%] px-2 py-2.5 whitespace-nowrap">Pembagian Tim</th>
-                                <th class="w-[8%] px-2 py-2.5 whitespace-nowrap">Keterangan</th>
-                                <th class="w-[8.5%] px-2 py-2.5 whitespace-nowrap">Penyetrukan</th>
-                                <th class="w-[7.5%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
-                                <th class="w-[6%] px-1 py-2.5 text-center whitespace-nowrap">Status</th>
-                                <th class="w-[5.5%] px-1 py-2.5 text-center whitespace-nowrap">File</th>
-                                <th class="w-[7%] px-1.5 py-2.5 text-center whitespace-nowrap">Aksi</th>
+                                <th class="w-[8.5%] px-2 py-2.5 whitespace-nowrap">PIC Audit</th>
+                                <th class="w-[8.5%] px-2 py-2.5 whitespace-nowrap">Pembagian Tim</th>
+                                <th class="w-[7%] px-2 py-2.5 whitespace-nowrap">Keterangan</th>
+                                <th class="w-[11%] px-1.5 py-2.5 whitespace-nowrap">Penyetrukan</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 text-center whitespace-nowrap">Jenis</th>
+                                <th class="w-[7%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
+                                <th class="w-[5.5%] px-1 py-2.5 text-center whitespace-nowrap">Status</th>
+                                <th class="w-[5%] px-1 py-2.5 text-center whitespace-nowrap">File</th>
+                                <th class="w-[6%] px-1.5 py-2.5 text-center whitespace-nowrap">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200 bg-white">
@@ -1209,7 +1220,7 @@ const handleConfirm = () => {
                                     </template>
                                     <span v-else class="text-gray-400">-</span>
                                 </td>
-                                <td class="px-2 py-3 align-top">
+                                <td class="px-1.5 py-3 align-top">
                                     <button
                                         v-if="item.receipt_proof"
                                         type="button"
@@ -1219,6 +1230,23 @@ const handleConfirm = () => {
                                     >
                                         {{ receiptSummary(item.receipt_proof) }}
                                     </button>
+                                    <span v-else class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-1.5 py-3 text-center align-top">
+                                    <template v-if="item.so_result_types && item.so_result_types.length">
+                                        <div class="flex flex-col items-center gap-0.5 leading-snug">
+                                            <span
+                                                v-for="(jenis, jIdx) in item.so_result_types"
+                                                :key="`jenis-${item.id}-${jIdx}`"
+                                                class="text-[11px] whitespace-nowrap"
+                                                :class="jenis === 'KESESUAIAN'
+                                                    ? 'font-semibold text-blue-700'
+                                                    : 'font-medium text-gray-700'"
+                                            >
+                                                {{ jenis }}
+                                            </span>
+                                        </div>
+                                    </template>
                                     <span v-else class="text-gray-400">-</span>
                                 </td>
                                 <td class="px-1.5 py-3 text-right align-top tabular-nums whitespace-nowrap">

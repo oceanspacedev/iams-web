@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Audit;
 use App\Models\AuditCategory;
 use App\Models\AuditDocument;
 use App\Models\Bap;
@@ -162,11 +163,27 @@ class BapCheckerRegistryService
             ->values()
             ->all();
 
+        $unlinkedNumbers = $records
+            ->filter(fn (BapNumber $r) => !$r->auditDocument?->audit && !$r->bap?->audit && filled($r->formatted_bap_number))
+            ->pluck('formatted_bap_number')
+            ->unique()
+            ->values();
+
+        $auditsByNumber = $unlinkedNumbers->isNotEmpty()
+            ? Audit::query()
+                ->with(['category:id,name', 'documents' => fn ($q) => $q->where('document_type', 'LHP')
+                    ->select(['id', 'audit_id', 'document_type', 'title', 'file_path', 'file_name'])
+                    ->latest('id')])
+                ->whereIn('audit_number', $unlinkedNumbers->all())
+                ->get()
+                ->keyBy('audit_number')
+            : collect();
+
         return [
             'filters' => $filters,
             'records' => $records,
             'payload' => [
-                'items'            => $records->map(fn (BapNumber $item) => $this->serializeItem($item))->values(),
+                'items'            => $records->map(fn (BapNumber $item) => $this->serializeItem($item, $auditsByNumber))->values(),
                 'salaryRecap'      => $this->buildSalaryRecap($records),
                 'summary'          => $summary,
                 'filters'          => $filters,
@@ -263,6 +280,23 @@ class BapCheckerRegistryService
                     }
                     $record->so_result_types = $types;
                     $record->save();
+                }
+            });
+
+        // Sync receipt_proof from uploaded BAP document in My Audits into BAP register when empty
+        BapNumber::query()
+            ->whereNotNull('audit_document_id')
+            ->where(function (Builder $q) {
+                $q->whereNull('receipt_proof')->orWhere('receipt_proof', '');
+            })
+            ->whereHas('auditDocument', function (Builder $q) {
+                $q->whereNotNull('receipt_proof')->where('receipt_proof', '!=', '');
+            })
+            ->with('auditDocument:id,receipt_proof')
+            ->each(function (BapNumber $record) {
+                $docProof = trim((string) ($record->auditDocument?->receipt_proof ?? ''));
+                if ($docProof !== '') {
+                    $record->update(['receipt_proof' => $docProof]);
                 }
             });
     }
@@ -476,12 +510,16 @@ class BapCheckerRegistryService
     }
 
     /**
+     * @param  Collection<string, Audit>|null  $auditsByNumber
      * @return array<string, mixed>
      */
-    public function serializeItem(BapNumber $item): array
+    public function serializeItem(BapNumber $item, ?Collection $auditsByNumber = null): array
     {
         $itemsTotal = (float) $item->nbhItems->sum(fn ($r) => (float) $r->amount);
-        $category = $item->auditDocument?->audit?->category ?? $item->bap?->audit?->category;
+        $linkedAudit = $item->auditDocument?->audit
+            ?? $item->bap?->audit
+            ?? ($auditsByNumber && filled($item->formatted_bap_number) ? $auditsByNumber->get($item->formatted_bap_number) : null);
+        $category = $linkedAudit?->category;
         $attachmentUrl = $item->effectiveAttachmentUrl();
         $attachmentLabel = $item->effectiveAttachmentLabel();
 
@@ -524,7 +562,6 @@ class BapCheckerRegistryService
             }
         }
 
-        $linkedAudit = $item->auditDocument?->audit ?? $item->bap?->audit;
         $lhpDoc = $linkedAudit?->documents?->firstWhere('document_type', 'LHP');
         $lhpName = $lhpDoc ? ($lhpDoc->file_name ?: $lhpDoc->title ?: 'LHP.pdf') : null;
         $lhpUrl = null;
@@ -563,6 +600,14 @@ class BapCheckerRegistryService
                 $lhpUrl = $lhpExistsLocally ? $lhpRouteUrl : $lhpDoc->file_url;
                 $lhpPreviewUrl = $lhpUrl;
             }
+        } elseif ($linkedAudit) {
+            // Audit Finance & other audits without an uploaded LHP file still get live LHP PDF compiled from My Audit
+            $lhpRouteUrl = route('bap-numbers.preview', ['bapNumber' => $item->id, 'doc' => 'lhp']);
+            $lhpName = 'LHP ' . ($linkedAudit->audit_number ?: $item->formatted_bap_number) . '.pdf';
+            $lhpUrl = $lhpRouteUrl;
+            $lhpPreviewUrl = $lhpRouteUrl;
+            $lhpPreviewType = 'pdf';
+            $lhpPreviewAvailable = true;
         }
 
         return [

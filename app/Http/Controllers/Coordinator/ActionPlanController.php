@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Coordinator;
 
+use App\Console\Commands\SendAuditReminders;
 use App\Http\Controllers\Controller;
 use App\Models\ActionPlan;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -17,24 +19,59 @@ class ActionPlanController extends Controller
     {
         $user = $request->user();
 
-        $actionPlans = ActionPlan::with(['finding.audit.store', 'finding.audit.category', 'finding.category'])
+        ActionPlan::syncOverdueStatuses();
+
+        $actionPlans = ActionPlan::with([
+            'finding.audit.store',
+            'finding.audit.category',
+            'finding.audit.auditor',
+            'finding.audit.auditors',
+            'finding.category',
+        ])
             ->whereHas('finding', fn ($q) => $q->visibleToUser($user))
             ->get()
-            ->map(fn ($ap) => [
-                'id'             => $ap->id,
-                'finding_id'     => $ap->finding_id,
-                'audit_number'   => $ap->finding?->audit?->audit_number ?? '—',
-                'store'          => $ap->finding?->audit?->store?->name ?? '—',
-                'category'       => $ap->finding?->audit?->category?->name ?? $ap->finding?->category?->name ?? '—',
-                'finding'        => \Str::limit($ap->finding?->finding ?? '', 50),
-                'action_plan'    => $ap->action_plan,
-                'response'       => $ap->response,
-                'pic'            => $ap->pic,
-                'deadline'       => $ap->deadline?->format('d M Y'),
-                'is_overdue'     => $ap->isOverdue(),
-                'status'         => $ap->status,
-                'finding_status' => $ap->finding?->status ?? '—',
-            ]);
+            ->map(function (ActionPlan $ap) {
+                $effectiveStatus = $ap->effectiveStatus();
+                $reminderDays = $ap->reminderDaysBefore();
+                $recipients = WhatsAppService::resolveActionPlanReminderRecipients($ap);
+
+                return [
+                    'id'                    => $ap->id,
+                    'finding_id'            => $ap->finding_id,
+                    'audit_number'          => $ap->finding?->audit?->audit_number ?? '—',
+                    'store'                 => $ap->finding?->audit?->store?->name ?? '—',
+                    'category'              => $ap->finding?->audit?->category?->name ?? $ap->finding?->category?->name ?? '—',
+                    'auditor_name'          => $ap->finding?->audit?->auditor?->name ?? '—',
+                    'severity'              => $ap->finding?->severity ?? '—',
+                    'finding'               => Str::limit((string) ($ap->finding?->finding ?? ''), 80),
+                    'action_plan'           => $ap->action_plan,
+                    'response'              => $ap->response,
+                    'pic'                   => $ap->pic,
+                    'deadline'              => $ap->deadline?->format('d M Y'),
+                    'deadline_iso'          => $ap->deadline?->format('Y-m-d'),
+                    'days_until_deadline'   => $ap->daysUntilDeadline(),
+                    'is_overdue'            => $ap->isOverdue(),
+                    'status'                => $ap->status,
+                    'effective_status'      => $effectiveStatus,
+                    'finding_status'        => $ap->finding?->status ?? '—',
+                    'reminder_rule'         => $reminderDays !== null ? 'H-' . $reminderDays : '—',
+                    'last_reminder_sent_at' => $ap->last_reminder_sent_at?->copy()->timezone('Asia/Jakarta')->format('d M Y H:i'),
+                    'last_reminder_type'    => $ap->last_reminder_type,
+                    'recipient_names'       => $recipients->pluck('name')->values()->all(),
+                ];
+            })
+            ->sortBy(function (array $row) {
+                $rank = match ($row['effective_status']) {
+                    'OVERDUE'     => 0,
+                    'OPEN'        => $row['deadline_iso'] ? 1 : 2,
+                    'IN_PROGRESS' => $row['deadline_iso'] ? 1 : 2,
+                    default       => 3,
+                };
+                $daysKey = $row['days_until_deadline'] !== null ? sprintf('%06d', $row['days_until_deadline'] + 100000) : '999999';
+
+                return sprintf('%d-%s-%08d', $rank, $daysKey, 99999999 - $row['id']);
+            })
+            ->values();
 
         return Inertia::render('Coordinator/ActionPlans/Index', [
             'action_plans' => $actionPlans,
@@ -55,18 +92,36 @@ class ActionPlanController extends Controller
     }
 
     /**
-     * Send instant WhatsApp reminder for specific Action Plan.
+     * Send instant WhatsApp reminder for specific Action Plan to Auditor(s) & Coordinator(s).
      */
     public function sendReminder(ActionPlan $actionPlan): RedirectResponse
     {
-        $type = $actionPlan->isOverdue() ? 'OVERDUE' : (empty($actionPlan->action_plan) ? 'UNFILLED' : 'UPCOMING');
-        $sentCount = WhatsAppService::notifyActionPlanReminder($actionPlan, $type);
+        $type = $actionPlan->isOverdue()
+            ? 'OVERDUE'
+            : (empty($actionPlan->action_plan) ? 'UNFILLED' : 'UPCOMING');
 
-        if ($sentCount > 0) {
-            return back()->with('success', "Pengingat WhatsApp berhasil dikirim ke {$sentCount} kontak tim toko.");
+        $daysUntil = $actionPlan->daysUntilDeadline();
+        $reminderCode = match (true) {
+            $type === 'OVERDUE'  => 'OVERDUE',
+            $type === 'UNFILLED' => 'UNFILLED',
+            $daysUntil !== null && $daysUntil >= 0 => 'H-' . $daysUntil,
+            default              => 'MANUAL',
+        };
+
+        $result = WhatsAppService::sendActionPlanReminder($actionPlan, $type, $reminderCode);
+
+        if ($result['sent'] > 0) {
+            $actionPlan->update([
+                'last_reminder_sent_at' => now(),
+                'last_reminder_type'    => $reminderCode,
+            ]);
+
+            $names = implode(', ', $result['recipients']);
+
+            return back()->with('success', "Pengingat WhatsApp berhasil dikirim ke {$result['sent']} penerima ({$names}).");
         }
 
-        return back()->with('warning', 'Pesan tidak terkirim. Pastikan nomor WhatsApp toko sudah terisi dengan benar.');
+        return back()->with('warning', $result['reason'] ?: 'Pesan WhatsApp tidak terkirim.');
     }
 
     /**
@@ -74,8 +129,27 @@ class ActionPlanController extends Controller
      */
     public function broadcastReminders(): RedirectResponse
     {
-        Artisan::call('audit:send-reminders');
+        Artisan::call('audit:send-reminders', ['--force' => true]);
+        $summary = SendAuditReminders::$lastSummary;
 
-        return back()->with('success', 'Proses pengingat WhatsApp otomatis (Cron Job) berhasil dijalankan.');
+        $totalMatched = $summary['upcoming_plans'] + $summary['overdue_plans'] + $summary['unfilled_plans'];
+        if ($summary['messages_sent'] > 0) {
+            return back()->with(
+                'success',
+                "Pengingat WA berhasil dikirim ({$summary['messages_sent']} pesan: {$summary['overdue_plans']} overdue, {$summary['upcoming_plans']} jadwal H-1/H-3/H-5, {$summary['unfilled_plans']} belum diisi)."
+            );
+        }
+
+        if ($totalMatched === 0) {
+            return back()->with(
+                'warning',
+                'Tidak ada Action Plan yang masuk jadwal pengingat hari ini (Minor H-1, Medium H-3, Major H-5, atau Overdue).'
+            );
+        }
+
+        return back()->with(
+            'warning',
+            "Ditemukan {$totalMatched} Action Plan namun 0 pesan terkirim. Pastikan nomor WA Auditor/Koordinator dan koneksi WagHub aktif."
+        );
     }
 }

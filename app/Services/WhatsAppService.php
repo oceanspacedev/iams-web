@@ -457,61 +457,212 @@ class WhatsAppService
     }
 
     /**
-     * Send Reminder to Store Auditees about Action Plan Deadlines / Follow-ups.
+     * Resolve active WhatsApp recipients for an Action Plan reminder:
+     * 1. Assigned Auditor(s) on the audit (lead auditor + team auditors).
+     * 2. Active Coordinator(s) responsible for the audit / audit category.
+     *
+     * @return \Illuminate\Support\Collection<int, array{id: int, name: string, phone: string, role_label: string}>
      */
-    public static function notifyActionPlanReminder(ActionPlan $actionPlan, string $type = 'UPCOMING'): int
+    public static function resolveActionPlanReminderRecipients(ActionPlan $actionPlan): \Illuminate\Support\Collection
     {
-        $actionPlan->loadMissing(['finding.audit.store.auditees', 'finding.category']);
+        $actionPlan->loadMissing([
+            'finding.audit.auditor',
+            'finding.audit.auditors',
+            'finding.audit.category',
+        ]);
 
-        $store = $actionPlan->finding->audit->store ?? null;
-        if (!$store || !$store->auditees) return 0;
+        $audit = $actionPlan->finding?->audit;
+        if (!$audit) {
+            return collect();
+        }
+
+        $candidates = collect();
+
+        if ($audit->auditor) {
+            $candidates->push(['user' => $audit->auditor, 'role_label' => 'Auditor']);
+        }
+        foreach ($audit->auditors as $member) {
+            $candidates->push(['user' => $member, 'role_label' => 'Tim Auditor']);
+        }
+        foreach ($audit->resolveClosureCoordinators() as $coordinator) {
+            $candidates->push(['user' => $coordinator, 'role_label' => 'Koordinator']);
+        }
+
+        $seenPhones = [];
+        $recipients = collect();
+
+        foreach ($candidates as $entry) {
+            /** @var User $user */
+            $user = $entry['user'];
+            if (isset($user->is_active) && !$user->is_active) {
+                continue;
+            }
+
+            $rawPhone = trim((string) ($user->phone ?? ''));
+            if ($rawPhone === '') {
+                continue;
+            }
+
+            $normalized = preg_replace('/[^0-9]/', '', $rawPhone);
+            if ($normalized === '' || isset($seenPhones[$normalized])) {
+                continue;
+            }
+
+            $seenPhones[$normalized] = true;
+            $recipients->push([
+                'id'         => (int) $user->id,
+                'name'       => (string) $user->name,
+                'phone'      => $rawPhone,
+                'role_label' => $entry['role_label'],
+            ]);
+        }
+
+        return $recipients;
+    }
+
+    /**
+     * Send Action Plan reminder via WhatsApp to assigned Auditor(s) & Coordinator(s)
+     * with detailed delivery feedback.
+     *
+     * @return array{sent: int, attempted: int, recipients: array<int, string>, reason: ?string}
+     */
+    public static function sendActionPlanReminder(
+        ActionPlan $actionPlan,
+        string $type = 'UPCOMING',
+        ?string $reminderCode = null
+    ): array {
+        $actionPlan->loadMissing([
+            'finding.audit.store',
+            'finding.audit.category',
+            'finding.audit.auditor',
+            'finding.audit.auditors',
+            'finding.category',
+        ]);
+
+        $finding = $actionPlan->finding;
+        $audit = $finding?->audit;
+        if (!$finding || !$audit) {
+            return [
+                'sent'       => 0,
+                'attempted'  => 0,
+                'recipients' => [],
+                'reason'     => 'Data temuan atau audit untuk Action Plan ini tidak ditemukan.',
+            ];
+        }
+
+        if (empty(config('services.waghub.token')) || empty(config('services.waghub.url'))) {
+            return [
+                'sent'       => 0,
+                'attempted'  => 0,
+                'recipients' => [],
+                'reason'     => 'Konfigurasi Gateway WhatsApp (WAGHUB_URL / WAGHUB_TOKEN) belum diatur.',
+            ];
+        }
+
+        $recipients = self::resolveActionPlanReminderRecipients($actionPlan);
+        if ($recipients->isEmpty()) {
+            return [
+                'sent'       => 0,
+                'attempted'  => 0,
+                'recipients' => [],
+                'reason'     => 'Tidak ada nomor WhatsApp aktif pada Auditor maupun Koordinator kategori audit terkait.',
+            ];
+        }
+
+        $storeName = $audit->store?->name ?? 'Unit Audit';
+        $categoryName = $audit->category?->name ?? $finding->category?->name ?? '-';
+        $severity = strtoupper((string) ($finding->severity ?: '-'));
+        $deadlineStr = $actionPlan->deadline ? $actionPlan->deadline->format('d M Y') : 'Belum ditentukan';
+        $daysUntil = $actionPlan->daysUntilDeadline();
+        $findingSummary = \Illuminate\Support\Str::limit((string) ($finding->finding ?? '-'), 100);
+        $planSummary = $actionPlan->action_plan
+            ? \Illuminate\Support\Str::limit((string) $actionPlan->action_plan, 100)
+            : 'Belum diisi';
+        $picLabel = $actionPlan->pic ?: '-';
+        $portalUrl = self::portalUrl();
+
+        $countdownLabel = match (true) {
+            $type === 'OVERDUE' && $daysUntil !== null && $daysUntil < 0 => 'TERLAMBAT ' . abs($daysUntil) . ' HARI',
+            $type === 'OVERDUE'                                          => 'TERLAMBAT (OVERDUE)',
+            $daysUntil === 0                                             => 'HARI H DEADLINE',
+            $daysUntil !== null && $daysUntil > 0                        => 'H-' . $daysUntil . ' SEBELUM DEADLINE',
+            $reminderCode !== null && $reminderCode !== ''               => $reminderCode,
+            default                                                      => 'PENGINGAT DEADLINE',
+        };
 
         $sentCount = 0;
-        $deadlineStr = $actionPlan->deadline ? $actionPlan->deadline->format('d M Y') : 'Belum ditentukan';
+        $sentNames = [];
 
-        foreach ($store->auditees as $auditee) {
-            if (empty($auditee->phone)) continue;
-
+        foreach ($recipients as $target) {
             if ($type === 'OVERDUE') {
-                $msg = "🚨 *PERINGATAN: ACTION PLAN MELEWATI DEADLINE (OVERDUE)*\n\n"
-                    . "Halo *{$auditee->name}* ({$store->name}),\n"
-                    . "Action Plan untuk temuan audit berikut *TELAH MELEWATI BATAS WAKTU*:\n\n"
-                    . "• *No. Audit:* {$actionPlan->finding->audit->audit_number}\n"
-                    . "• *Kategori:* {$actionPlan->finding->category->name}\n"
-                    . "• *Temuan:* " . \Illuminate\Support\Str::limit($actionPlan->finding->finding, 70) . "\n"
-                    . "• *Batas Deadline:* *{$deadlineStr} (TERLAMBAT)*\n"
-                    . "• *PIC Bertugas:* " . ($actionPlan->pic ?: '-') . "\n\n"
-                    . "Mohon segera selesaikan tindakan perbaikan dan unggah bukti di portal Toko.\n"
+                $msg = "🚨 *PERINGATAN ACTION PLAN OVERDUE*\n\n"
+                    . "Halo *{$target['name']}*,\n"
+                    . "Action Plan berikut *TELAH MELEWATI DEADLINE* ({$countdownLabel}):\n\n"
+                    . "• *No. Audit:* {$audit->audit_number}\n"
+                    . "• *Unit / Toko:* {$storeName}\n"
+                    . "• *Kategori:* {$categoryName}\n"
+                    . "• *Severity:* {$severity}\n"
+                    . "• *Temuan:* {$findingSummary}\n"
+                    . "• *Rencana Perbaikan:* {$planSummary}\n"
+                    . "• *PIC:* {$picLabel}\n"
+                    . "• *Deadline:* *{$deadlineStr}* ({$countdownLabel})\n\n"
+                    . "Mohon segera ditindaklanjuti di portal IAMS:\n{$portalUrl}\n"
                     . "_Sistem Audit (IAMS)_";
             } elseif ($type === 'UNFILLED') {
-                $msg = "⏰ *PENGINGAT: PENGISIAN ACTION PLAN TOKO*\n\n"
-                    . "Halo *{$auditee->name}* ({$store->name}),\n"
-                    . "Terdapat temuan audit yang *BELUM DIBUATKAN ACTION PLAN*:\n\n"
-                    . "• *No. Audit:* {$actionPlan->finding->audit->audit_number}\n"
-                    . "• *Kategori:* {$actionPlan->finding->category->name}\n"
-                    . "• *Temuan:* " . \Illuminate\Support\Str::limit($actionPlan->finding->finding, 70) . "\n\n"
-                    . "Harap segera login ke portal Toko untuk menentukan rencana perbaikan, PIC, dan target deadline.\n"
+                $msg = "⏰ *PENGINGAT: ACTION PLAN BELUM DIISI*\n\n"
+                    . "Halo *{$target['name']}*,\n"
+                    . "Terdapat temuan audit yang *BELUM MEMILIKI RENCANA PERBAIKAN (ACTION PLAN)*:\n\n"
+                    . "• *No. Audit:* {$audit->audit_number}\n"
+                    . "• *Unit / Toko:* {$storeName}\n"
+                    . "• *Kategori:* {$categoryName}\n"
+                    . "• *Severity:* {$severity}\n"
+                    . "• *Temuan:* {$findingSummary}\n\n"
+                    . "Mohon segera dilengkapi rencana perbaikan, PIC, dan target deadline di portal IAMS:\n{$portalUrl}\n"
                     . "_Sistem Audit (IAMS)_";
             } else {
-                // UPCOMING
-                $msg = "⏰ *PENGINGAT DEADLINE ACTION PLAN*\n\n"
-                    . "Halo *{$auditee->name}* ({$store->name}),\n"
-                    . "Mengingatkan batas waktu pelaksanaan Action Plan perbaikan audit:\n\n"
-                    . "• *No. Audit:* {$actionPlan->finding->audit->audit_number}\n"
-                    . "• *Kategori:* {$actionPlan->finding->category->name}\n"
-                    . "• *Rencana:* " . ($actionPlan->action_plan ? \Illuminate\Support\Str::limit($actionPlan->action_plan, 70) : '-') . "\n"
-                    . "• *Target Deadline:* *{$deadlineStr}*\n"
-                    . "• *PIC:* " . ($actionPlan->pic ?: '-') . "\n\n"
-                    . "Pastikan perbaikan sudah selesai dan bukti telah diunggah sebelum deadline berakhir.\n"
+                $msg = "⏰ *PENGINGAT DEADLINE ACTION PLAN ({$countdownLabel})*\n\n"
+                    . "Halo *{$target['name']}*,\n"
+                    . "Mengingatkan batas waktu penyelesaian Action Plan audit berikut:\n\n"
+                    . "• *No. Audit:* {$audit->audit_number}\n"
+                    . "• *Unit / Toko:* {$storeName}\n"
+                    . "• *Kategori:* {$categoryName}\n"
+                    . "• *Severity:* {$severity}\n"
+                    . "• *Temuan:* {$findingSummary}\n"
+                    . "• *Rencana Perbaikan:* {$planSummary}\n"
+                    . "• *PIC:* {$picLabel}\n"
+                    . "• *Target Deadline:* *{$deadlineStr}* ({$countdownLabel})\n\n"
+                    . "Mohon pastikan tindak lanjut dan bukti perbaikan diselesaikan sebelum deadline.\n"
+                    . "Portal IAMS: {$portalUrl}\n"
                     . "_Sistem Audit (IAMS)_";
             }
 
-            if (self::send($auditee->phone, $msg)) {
+            if (self::send($target['phone'], $msg)) {
                 $sentCount++;
+                $sentNames[] = $target['name'];
             }
         }
 
-        return $sentCount;
+        return [
+            'sent'       => $sentCount,
+            'attempted'  => $recipients->count(),
+            'recipients' => $sentNames,
+            'reason'     => $sentCount > 0
+                ? null
+                : 'Gagal mengirim pesan melalui Gateway WhatsApp WagHub. Periksa log aplikasi atau status perangkat WA.',
+        ];
+    }
+
+    /**
+     * Send Reminder to Auditor(s) & Coordinator(s) about Action Plan Deadlines / Follow-ups.
+     */
+    public static function notifyActionPlanReminder(
+        ActionPlan $actionPlan,
+        string $type = 'UPCOMING',
+        ?string $reminderCode = null
+    ): int {
+        $result = self::sendActionPlanReminder($actionPlan, $type, $reminderCode);
+
+        return $result['sent'];
     }
 
     /**

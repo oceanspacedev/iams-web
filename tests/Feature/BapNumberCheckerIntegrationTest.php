@@ -409,6 +409,143 @@ class BapNumberCheckerIntegrationTest extends TestCase
             );
     }
 
+    public function test_audit_without_uploaded_lhp_generates_live_lhp_pdf_from_my_audit(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.default' => 'local']);
+
+        $staff = $this->member('auditor');
+        $otherViewer = $this->member('auditor');
+        $financeCategory = AuditCategory::create(['name' => 'Audit Finance', 'is_active' => true]);
+        $entity = BusinessEntity::firstOrCreate(
+            ['name' => 'CV. COMPLETE SELULAR'],
+            [
+                'legal_name'  => 'CV. COMPLETE SELULAR',
+                'letter_code' => 'CS',
+                'is_active'   => true,
+            ]
+        );
+        $store = Store::create([
+            'code'            => 'HO-CRB',
+            'name'            => 'Head Office Cirebon',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+        ]);
+        $audit = Audit::create([
+            'audit_number' => '416/INTERNAL AUDIT/AF/XII/2026',
+            'category_id'  => $financeCategory->id,
+            'audit_date'   => '2026-12-09',
+            'status'       => 'IN_PROGRESS',
+            'store_id'     => $store->id,
+            'auditor_id'   => $staff->id,
+        ]);
+
+        // Audit Finance only uploads BAP (no uploaded LHP document)
+        $this->actingAs($staff)
+            ->post(route('auditor.audits.documents.store', $audit), [
+                'document_type' => 'BAP',
+                'title'         => 'BAP AUDIT FINANCE 416',
+                'file'          => UploadedFile::fake()->create('AF_416_BAP.pdf', 100, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        $bapNumber = BapNumber::where('formatted_bap_number', '416/INTERNAL AUDIT/AF/XII/2026')->firstOrFail();
+
+        $this->actingAs($otherViewer)
+            ->get(route('bap-numbers.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->where('items.0.id', $bapNumber->id)
+                ->where('items.0.lhp_preview_type', 'pdf')
+                ->where('items.0.lhp_preview_available', true)
+                ->where('items.0.lhp_url', route('bap-numbers.preview', ['bapNumber' => $bapNumber->id, 'doc' => 'lhp']))
+            );
+
+        // Generated LHP PDF streams inline even for another audit team member viewing /nomor-bap-audit
+        $pdfResponse = $this->actingAs($otherViewer)
+            ->get(route('bap-numbers.preview', ['bapNumber' => $bapNumber->id, 'doc' => 'lhp']));
+
+        $pdfResponse->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfResponse->headers->get('content-type'));
+    }
+
+    public function test_receipt_proof_in_my_audit_syncs_two_way_with_bap_register(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.default' => 'local']);
+
+        $admin = $this->member('admin');
+        $auditor = $this->member('auditor');
+        $category = AuditCategory::create(['name' => 'Audit Retail', 'code' => 'RET', 'is_active' => true]);
+        $store = Store::create([
+            'code'            => 'CS-BBN',
+            'name'            => 'CS BABAKAN',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+        ]);
+        $audit = Audit::create([
+            'audit_number' => 'AUD-RET/OPR/012/XII/2026',
+            'category_id'  => $category->id,
+            'audit_date'   => '2026-12-12',
+            'status'       => 'IN_PROGRESS',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+        ]);
+
+        $initialReceipt = "COMPLETE SELULAR BABAKAN\nFKT:0000046444\nTOTAL 37.000";
+
+        // 1. Upload BAP in My Audits with Bukti Penyetrukan -> auto-generated into bap_numbers
+        $this->actingAs($auditor)
+            ->post(route('auditor.audits.documents.store', $audit), [
+                'document_type' => 'BAP',
+                'title'         => 'BAP CS BABAKAN 12-12-2026',
+                'file'          => UploadedFile::fake()->create('CS346 BAP CS BABAKAN.pdf', 100, 'application/pdf'),
+                'receipt_proof' => $initialReceipt,
+            ])
+            ->assertRedirect();
+
+        $doc = AuditDocument::latest('id')->firstOrFail();
+        $bapNumber = BapNumber::where('audit_document_id', $doc->id)->firstOrFail();
+
+        $this->assertSame($initialReceipt, $doc->receipt_proof);
+        $this->assertSame($initialReceipt, $bapNumber->receipt_proof);
+
+        // 2. Edit Bukti Penyetrukan from My Audits -> updates both audit_documents & bap_numbers
+        $updatedFromAudit = "COMPLETE SELULAR BABAKAN\nFKT:0000046555\nTOTAL 42.000";
+        $this->actingAs($auditor)
+            ->patch(route('auditor.documents.receipt-proof.update', $doc), [
+                'receipt_proof' => $updatedFromAudit,
+            ])
+            ->assertRedirect();
+
+        $doc->refresh();
+        $bapNumber->refresh();
+        $this->assertSame($updatedFromAudit, $doc->receipt_proof);
+        $this->assertSame($updatedFromAudit, $bapNumber->receipt_proof);
+
+        // 3. Edit Bukti Penyetrukan from Checker NBH (admin) -> syncs back to My Audits document
+        $updatedFromChecker = "COMPLETE SELULAR BABAKAN\nFKT:0000046999\nTOTAL 42.000";
+        $this->actingAs($admin)
+            ->put(route('bap-numbers.checker', $bapNumber), [
+                'bank_burden_entity'   => 'CV. COMPLETE SELULAR',
+                'salary_burden_entity' => 'CV. COMPLETE SELULAR',
+                'so_result_types'      => ['NBH'],
+                'receipt_proof'        => $updatedFromChecker,
+                'nominal'              => 42000,
+                'nbh_items'            => [
+                    [
+                        'employee_name' => 'BUDI SANTOSO',
+                        'amount'        => 42000,
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $doc->refresh();
+        $bapNumber->refresh();
+        $this->assertSame($updatedFromChecker, $bapNumber->receipt_proof);
+        $this->assertSame($updatedFromChecker, $doc->receipt_proof);
+    }
+
     private function member(string $role): User
     {
         $user = User::factory()->create(['is_active' => true]);

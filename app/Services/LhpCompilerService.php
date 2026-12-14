@@ -163,8 +163,10 @@ class LhpCompilerService
             return null;
         }
 
-        $auditQuery = $this->scopedAuditQuery($user)
-            ->with(['store', 'category', 'auditor', 'auditors', 'documents.uploader']);
+        $auditQuery = !empty($filters['unscoped'])
+            ? Audit::query()->with(['store', 'category', 'auditor', 'auditors', 'documents.uploader'])
+            : $this->scopedAuditQuery($user)
+                ->with(['store', 'category', 'auditor', 'auditors', 'documents.uploader']);
 
         if ($filters['mode'] === 'audit') {
             if (!$filters['audit_id']) {

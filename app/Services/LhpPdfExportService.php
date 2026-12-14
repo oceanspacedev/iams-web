@@ -12,7 +12,7 @@ class LhpPdfExportService
         private readonly LhpCompilerService $compiler,
     ) {}
 
-    public function export(array $compiled, array $overrides = []): Response
+    public function export(array $compiled, array $overrides = [], bool $inline = false): Response
     {
         $resolved = $this->compiler->resolveExportData($compiled, $overrides);
         $entity = $resolved['entity'] ?? ($compiled['meta']['entity'] ?? null);
@@ -58,6 +58,8 @@ class LhpPdfExportService
             'pdf'
         );
 
-        return $pdf->download($filename);
+        return $inline
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
     }
 }

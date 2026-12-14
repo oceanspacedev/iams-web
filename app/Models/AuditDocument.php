@@ -18,6 +18,7 @@ class AuditDocument extends Model
         'file_name',
         'file_size',
         'notes',
+        'receipt_proof',
         'uploaded_by',
     ];
 

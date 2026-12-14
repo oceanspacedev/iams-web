@@ -103,6 +103,7 @@ class AuditController extends Controller
                     'file_size'     => $d->file_size,
                     'file_url'      => $d->file_url,
                     'notes'         => $d->notes,
+                    'receipt_proof' => $d->receipt_proof,
                     'uploaded_by'   => $d->uploader?->name ?? 'System',
                     'created_at'    => $d->created_at->copy()->timezone('Asia/Jakarta')->format('d M Y H:i') . ' WIB',
                 ]),

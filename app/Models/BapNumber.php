@@ -416,6 +416,9 @@ class BapNumber extends Model
             if ($nbl > 0 && (float) $record->nbl_amount <= 0) {
                 $record->nbl_amount = $nbl;
             }
+            if (filled($doc->receipt_proof) && empty($record->receipt_proof)) {
+                $record->receipt_proof = trim((string) $doc->receipt_proof);
+            }
             if (empty($record->period_label)) {
                 $record->period_label = static::indonesianMonthUpper($date);
             }
@@ -438,6 +441,7 @@ class BapNumber extends Model
             'store_code'              => $storeCode,
             'location_name'           => $locationName,
             'purpose'                 => $purpose,
+            'receipt_proof'           => filled($doc->receipt_proof) ? trim((string) $doc->receipt_proof) : null,
             'so_result_types'         => $soTypes,
             'nominal'                 => $nominal,
             'nbl_amount'              => $nbl,
