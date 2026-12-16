@@ -1294,10 +1294,10 @@ const handleConfirm = () => {
 
                 <!-- Desktop Table View -->
                 <div class="hidden lg:block overflow-x-auto">
-                    <table class="w-full min-w-[1100px] table-fixed text-left text-xs border-collapse">
-                        <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-[0.02em] border-b border-gray-200">
+                    <table class="w-full min-w-[1140px] table-fixed text-left text-xs border-collapse">
+                        <thead class="bg-slate-50 text-slate-700 uppercase text-[10.5px] font-semibold tracking-[0.02em] leading-tight border-b border-gray-200">
                             <tr>
-                                <th class="w-[3.5%] px-1 py-2.5 text-center whitespace-nowrap">
+                                <th class="w-[3.5%] px-1 py-2.5 text-center align-middle whitespace-nowrap">
                                     <button
                                         type="button"
                                         @click="toggleNumberSort"
@@ -1331,13 +1331,13 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[11.5%] px-1.5 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
-                                <th class="w-[8%] px-1.5 py-2.5 whitespace-nowrap">Unit</th>
-                                <th class="w-[8%] px-1.5 py-2.5 whitespace-nowrap">
+                                <th class="w-[11%] px-1.5 py-2.5 align-middle">Format BAP</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 align-middle">Unit</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 align-middle">
                                     <button
                                         type="button"
                                         @click="toggleEntitySort"
-                                        class="inline-flex items-center gap-1 uppercase hover:text-blue-600 cursor-pointer text-left"
+                                        class="inline-flex items-center gap-0.5 uppercase hover:text-blue-600 cursor-pointer text-left leading-tight"
                                         :class="sortValue.startsWith('business_entity|') ? 'text-blue-600' : ''"
                                         title="Urutkan Badan Usaha"
                                     >
@@ -1367,16 +1367,16 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[7.5%] px-1.5 py-2.5 whitespace-nowrap">PIC Audit</th>
-                                <th class="w-[7.5%] px-1.5 py-2.5 whitespace-nowrap">Pembagian Tim</th>
-                                <th class="w-[6%] px-1.5 py-2.5 whitespace-nowrap">Keterangan</th>
-                                <th class="w-[10%] px-1.5 py-2.5 whitespace-nowrap">Penyetrukan</th>
-                                <th class="w-[6.5%] px-1 py-2.5 text-center whitespace-nowrap">Jenis</th>
-                                <th class="w-[6.5%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
-                                <th class="w-[8.5%] px-1 py-2.5 text-center whitespace-nowrap">St. Koord.</th>
-                                <th class="w-[5.5%] px-1 py-2.5 text-center whitespace-nowrap">St. Checker</th>
-                                <th class="w-[5%] px-1 py-2.5 text-center whitespace-nowrap">File</th>
-                                <th class="w-[6%] px-1.5 py-2.5 text-center whitespace-nowrap">Aksi</th>
+                                <th class="w-[7%] px-1.5 py-2.5 align-middle">PIC Audit</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 align-middle">Pembagian Tim</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 align-middle">Keterangan</th>
+                                <th class="w-[9.5%] px-1.5 py-2.5 align-middle">Penyetrukan</th>
+                                <th class="w-[6%] px-1 py-2.5 text-center align-middle">Jenis</th>
+                                <th class="w-[6.5%] px-1.5 py-2.5 text-right align-middle">NBH</th>
+                                <th class="w-[8%] px-1 py-2.5 text-center align-middle">Koord.</th>
+                                <th class="w-[6.5%] px-1 py-2.5 text-center align-middle">Checker</th>
+                                <th class="w-[5%] px-1 py-2.5 text-center align-middle">File</th>
+                                <th class="w-[7%] px-1.5 py-2.5 text-center align-middle">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200 bg-white">
@@ -1455,7 +1455,7 @@ const handleConfirm = () => {
                                         type="button"
                                         @click="openCheckerModal(item)"
                                         :title="item.receipt_proof"
-                                        class="block w-full text-left font-medium text-blue-600 hover:underline leading-snug break-words tabular-nums cursor-pointer"
+                                        class="block w-full text-left text-[11px] font-medium text-blue-600 hover:underline leading-snug break-words tabular-nums cursor-pointer"
                                     >
                                         {{ receiptSummary(item.receipt_proof) }}
                                     </button>
