@@ -20,6 +20,9 @@ const props = defineProps({
             total: 0,
             pending: 0,
             selesai: 0,
+            coordinator_unapproved: 0,
+            coordinator_pending: 0,
+            coordinator_approved: 0,
             checked_count: 0,
             synced_count: 0,
             total_nominal: 0,
@@ -35,7 +38,11 @@ const props = defineProps({
             business_entity: '',
             salary_entity: '',
             period_label: '',
+            date_range: '',
+            date_from: '',
+            date_to: '',
             status: '',
+            coordinator_status: '',
             so_result_type: '',
             sort_by: 'bap_date',
             sort_dir: 'desc',
@@ -111,15 +118,84 @@ const search = ref(props.filters.search || '');
 const bapNumberFilter = ref(props.filters.bap_number || '');
 const auditCategoryId = ref(props.filters.audit_category_id || '');
 const businessEntity = ref(props.filters.business_entity || '');
+const computePresetDates = (rangeKey) => {
+    const presetDays = { '7d': 7, '30d': 30, '45d': 45, '90d': 90 };
+    if (!presetDays[rangeKey]) return { from: '', to: '' };
+    const base = props.today && /^\d{4}-\d{2}-\d{2}$/.test(props.today)
+        ? new Date(`${props.today}T00:00:00`)
+        : new Date();
+    const start = new Date(base);
+    start.setDate(start.getDate() - presetDays[rangeKey]);
+    const toIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    return { from: toIso(start), to: toIso(base) };
+};
+
+const initialDateBounds = props.filters.date_range && props.filters.date_range !== 'custom'
+    ? computePresetDates(props.filters.date_range)
+    : { from: props.filters.date_from || '', to: props.filters.date_to || '' };
+
 const salaryEntity = ref(props.filters.salary_entity || '');
 const periodLabel = ref(props.filters.period_label || '');
+const dateRange = ref(props.filters.date_range || '');
+const dateFrom = ref(initialDateBounds.from);
+const dateTo = ref(initialDateBounds.to);
 const statusFilter = ref(props.filters.status || '');
+const coordinatorStatusFilter = ref(props.filters.coordinator_status || '');
 const soResultFilter = ref(props.filters.so_result_type || '');
 const sortValue = ref(`${props.filters.sort_by || 'bap_date'}|${props.filters.sort_dir || 'desc'}`);
 
 const hasActiveFilter = computed(() =>
-    Boolean(search.value || bapNumberFilter.value || auditCategoryId.value || businessEntity.value || salaryEntity.value || periodLabel.value || statusFilter.value || soResultFilter.value)
+    Boolean(
+        search.value
+        || bapNumberFilter.value
+        || auditCategoryId.value
+        || businessEntity.value
+        || salaryEntity.value
+        || periodLabel.value
+        || dateRange.value
+        || dateFrom.value
+        || dateTo.value
+        || statusFilter.value
+        || coordinatorStatusFilter.value
+        || soResultFilter.value
+    )
 );
+
+const handlePeriodChange = () => {
+    if (periodLabel.value) {
+        dateRange.value = '';
+        dateFrom.value = '';
+        dateTo.value = '';
+    }
+    applyFilter();
+};
+
+const handleDatePresetSelect = (event) => {
+    const val = event?.target?.value || '';
+    if (!val) {
+        dateRange.value = '';
+        dateFrom.value = '';
+        dateTo.value = '';
+        applyFilter();
+        return;
+    }
+    periodLabel.value = '';
+    dateRange.value = val;
+    const bounds = computePresetDates(val);
+    dateFrom.value = bounds.from;
+    dateTo.value = bounds.to;
+    applyFilter();
+};
+
+const handleCustomDateChange = () => {
+    if (dateFrom.value || dateTo.value) {
+        periodLabel.value = '';
+        dateRange.value = 'custom';
+    } else {
+        dateRange.value = '';
+    }
+    applyFilter();
+};
 
 const buildFilterParams = () => {
     const [sort_by, sort_dir] = (sortValue.value || 'bap_date|desc').split('|');
@@ -133,9 +209,39 @@ const buildFilterParams = () => {
     if (businessEntity.value) params.business_entity = businessEntity.value;
     if (salaryEntity.value) params.salary_entity = salaryEntity.value;
     if (periodLabel.value) params.period_label = periodLabel.value;
+    if (dateRange.value) params.date_range = dateRange.value;
+    if (dateRange.value === 'custom' && dateFrom.value) params.date_from = dateFrom.value;
+    if (dateRange.value === 'custom' && dateTo.value) params.date_to = dateTo.value;
     if (statusFilter.value) params.status = statusFilter.value;
+    if (coordinatorStatusFilter.value) params.coordinator_status = coordinatorStatusFilter.value;
     if (soResultFilter.value) params.so_result_type = soResultFilter.value;
     return params;
+};
+
+const toggleSummaryCoordinatorFilter = () => {
+    coordinatorStatusFilter.value = coordinatorStatusFilter.value === 'UNAPPROVED' ? '' : 'UNAPPROVED';
+    applyFilter();
+};
+
+const toggleSummaryCheckerFilter = (targetStatus) => {
+    statusFilter.value = statusFilter.value === targetStatus ? '' : targetStatus;
+    applyFilter();
+};
+
+const coordinatorBadgeClass = (coordStatus) => {
+    if (coordStatus === 'APPROVED') return 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+    if (coordStatus === 'PENDING') return 'bg-amber-50 text-amber-700 border border-amber-200';
+    if (coordStatus === 'REJECTED') return 'bg-red-50 text-red-700 border border-red-200';
+    if (coordStatus === 'NOT_REQUESTED') return 'bg-gray-100 text-gray-600 border border-gray-300';
+    return 'text-gray-400';
+};
+
+const coordinatorShortLabel = (item) => {
+    if (item.coordinator_status === 'APPROVED') return 'Approved';
+    if (item.coordinator_status === 'PENDING') return 'Menunggu';
+    if (item.coordinator_status === 'REJECTED') return 'Ditolak';
+    if (item.coordinator_status === 'NOT_REQUESTED') return 'Belum';
+    return '-';
 };
 
 const applyFilter = () => {
@@ -164,7 +270,11 @@ const resetFilter = () => {
     businessEntity.value = '';
     salaryEntity.value = '';
     periodLabel.value = '';
+    dateRange.value = '';
+    dateFrom.value = '';
+    dateTo.value = '';
     statusFilter.value = '';
+    coordinatorStatusFilter.value = '';
     soResultFilter.value = '';
     sortValue.value = 'bap_date|desc';
     currentPage.value = 1;
@@ -173,6 +283,9 @@ const resetFilter = () => {
 };
 
 const exportExcelUrl = computed(() => route('bap-numbers.export-excel', buildFilterParams()));
+const exportSequenceUrl = computed(() =>
+    route('bap-numbers.export-excel', { ...buildFilterParams(), type: 'sequence' })
+);
 
 const syncExistingBaps = () => {
     syncingBaps.value = true;
@@ -722,13 +835,23 @@ const handleConfirm = () => {
 
             <div v-if="canEdit" class="flex flex-wrap items-center gap-2 shrink-0">
                 <a
-                    :href="exportExcelUrl"
-                    class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
+                    :href="exportSequenceUrl"
+                    class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
                 >
                     <svg class="w-4 h-4 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                     </svg>
-                    Download Excel (Rekap NBH)
+                    Download No. Urut BAP
+                </a>
+
+                <a
+                    :href="exportExcelUrl"
+                    class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
+                >
+                    <svg class="w-4 h-4 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    Download Rekap NBH
                 </a>
 
                 <button
@@ -750,64 +873,108 @@ const handleConfirm = () => {
         </div>
 
         <!-- Compact Summary Strip -->
-        <div class="bg-white rounded-lg border border-gray-200 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 sm:divide-x divide-gray-200">
+        <div class="bg-white rounded-lg border border-gray-200 grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 sm:divide-x divide-gray-200 overflow-hidden">
             <div class="px-4 py-3">
                 <div class="text-[11px] text-gray-500 uppercase tracking-wide">Total BAP</div>
                 <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ summary.total }}</div>
             </div>
-            <div class="px-4 py-3">
-                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Pending</div>
+            <button
+                type="button"
+                @click="toggleSummaryCoordinatorFilter"
+                class="px-4 py-3 text-left transition-colors cursor-pointer"
+                :class="coordinatorStatusFilter === 'UNAPPROVED' ? 'bg-amber-50/70' : 'hover:bg-gray-50/70'"
+                title="Klik untuk filter BAP yang belum di-approve Koordinator"
+            >
+                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Belum Approve Koord.</div>
+                <div class="flex items-baseline gap-2 mt-0.5">
+                    <span
+                        class="text-base font-semibold tabular-nums"
+                        :class="(summary.coordinator_unapproved || 0) > 0 ? 'text-amber-700' : 'text-gray-900'"
+                    >
+                        {{ summary.coordinator_unapproved ?? 0 }}
+                    </span>
+                    <span v-if="(summary.coordinator_pending || 0) > 0" class="text-[11px] text-amber-600 tabular-nums">
+                        ({{ summary.coordinator_pending }} menunggu)
+                    </span>
+                </div>
+            </button>
+            <button
+                type="button"
+                @click="toggleSummaryCheckerFilter('PENDING')"
+                class="px-4 py-3 text-left transition-colors cursor-pointer"
+                :class="statusFilter === 'PENDING' ? 'bg-blue-50/60' : 'hover:bg-gray-50/70'"
+                title="Klik untuk filter Checker Pending"
+            >
+                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Checker Pending</div>
                 <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ summary.pending }}</div>
-            </div>
-            <div class="px-4 py-3">
-                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Selesai</div>
+            </button>
+            <button
+                type="button"
+                @click="toggleSummaryCheckerFilter('SELESAI')"
+                class="px-4 py-3 text-left transition-colors cursor-pointer"
+                :class="statusFilter === 'SELESAI' ? 'bg-blue-50/60' : 'hover:bg-gray-50/70'"
+                title="Klik untuk filter Checker Selesai"
+            >
+                <div class="text-[11px] text-gray-500 uppercase tracking-wide">Checker Selesai</div>
                 <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ summary.selesai }}</div>
-            </div>
-            <div class="px-4 py-3">
+            </button>
+            <div class="px-4 py-3 col-span-2 lg:col-span-1">
                 <div class="text-[11px] text-gray-500 uppercase tracking-wide">Total Pembagian Tim</div>
                 <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ formatRp(summary.total_nbh_allocation) }}</div>
             </div>
         </div>
 
         <!-- View Tabs -->
-        <div class="border-b border-gray-200 flex items-center gap-6 text-xs">
+        <div class="border-b border-gray-200 flex items-center justify-between gap-4 text-xs">
+            <div class="flex items-center gap-6">
+                <button
+                    type="button"
+                    @click="activeTab = 'register'"
+                    class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                    :class="activeTab === 'register'
+                        ? 'border-blue-600 font-semibold text-gray-900'
+                        : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+                >
+                    Daftar BAP ({{ items.length }})
+                </button>
+                <button
+                    type="button"
+                    @click="activeTab = 'nbh_recap'"
+                    class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                    :class="activeTab === 'nbh_recap'
+                        ? 'border-blue-600 font-semibold text-gray-900'
+                        : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+                >
+                    Rekap NBH ({{ nbhSheetRows.length }})
+                </button>
+                <button
+                    v-if="showLettersTab"
+                    type="button"
+                    @click="activeTab = 'letters'"
+                    class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                    :class="activeTab === 'letters'
+                        ? 'border-blue-600 font-semibold text-gray-900'
+                        : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+                >
+                    Surat Buat BAP ({{ letters.length }})
+                </button>
+            </div>
+
             <button
+                v-if="hasActiveFilter"
                 type="button"
-                @click="activeTab = 'register'"
-                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
-                :class="activeTab === 'register'
-                    ? 'border-blue-600 font-semibold text-gray-900'
-                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+                @click="resetFilter"
+                class="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline cursor-pointer shrink-0"
             >
-                Daftar BAP ({{ items.length }})
-            </button>
-            <button
-                type="button"
-                @click="activeTab = 'nbh_recap'"
-                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
-                :class="activeTab === 'nbh_recap'
-                    ? 'border-blue-600 font-semibold text-gray-900'
-                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
-            >
-                Rekap NBH ({{ nbhSheetRows.length }})
-            </button>
-            <button
-                v-if="showLettersTab"
-                type="button"
-                @click="activeTab = 'letters'"
-                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
-                :class="activeTab === 'letters'
-                    ? 'border-blue-600 font-semibold text-gray-900'
-                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
-            >
-                Surat Buat BAP ({{ letters.length }})
+                Reset filter
             </button>
         </div>
 
-        <!-- Filter Bar -->
-        <div class="bg-white rounded-lg border border-gray-200 p-3.5">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <div>
+        <!-- Filter Bar (Clean 2-Row Aligned Grid) -->
+        <div class="bg-white rounded-lg border border-gray-200 p-3 space-y-2">
+            <!-- Row 1: Search + Unified Date Range + Division + Sort -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+                <div class="lg:col-span-4">
                     <input
                         v-model="search"
                         type="text"
@@ -817,29 +984,84 @@ const handleConfirm = () => {
                     />
                 </div>
 
+                <!-- Unified Date Range + Quick Preset Box -->
+                <div class="sm:col-span-2 lg:col-span-4">
+                    <div class="flex items-center h-9 rounded-lg border border-gray-300 bg-white overflow-hidden focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
+                        <input
+                            v-model="dateFrom"
+                            type="date"
+                            aria-label="Dari Tanggal"
+                            title="Dari Tanggal BAP"
+                            class="w-full min-w-0 h-full px-2 text-xs border-0 bg-transparent focus:ring-0 tabular-nums text-gray-700"
+                            @change="handleCustomDateChange"
+                        />
+                        <span class="text-[11px] text-gray-400 shrink-0 px-0.5">–</span>
+                        <input
+                            v-model="dateTo"
+                            type="date"
+                            aria-label="Sampai Tanggal"
+                            title="Sampai Tanggal BAP"
+                            class="w-full min-w-0 h-full px-2 text-xs border-0 bg-transparent focus:ring-0 tabular-nums text-gray-700"
+                            @change="handleCustomDateChange"
+                        />
+                        <select
+                            :value="dateRange === 'custom' ? '' : dateRange"
+                            aria-label="Preset Rentang Hari"
+                            title="Pilih cepat rentang hari"
+                            class="h-full pl-2 pr-6 text-xs border-0 border-l border-gray-200 bg-gray-50/80 text-gray-700 font-medium focus:ring-0 shrink-0 cursor-pointer"
+                            @change="handleDatePresetSelect"
+                        >
+                            <option value="">Semua</option>
+                            <option value="7d">7 Hari</option>
+                            <option value="30d">30 Hari</option>
+                            <option value="45d">45 Hari</option>
+                            <option value="90d">90 Hari</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-2">
+                    <select
+                        v-model="auditCategoryId"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="">Semua Divisi</option>
+                        <option v-for="cat in options.auditCategories" :key="'cat-' + cat.id" :value="cat.id">
+                            {{ cat.name }}
+                        </option>
+                    </select>
+                </div>
+
+                <div class="lg:col-span-2">
+                    <select
+                        v-model="sortValue"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="bap_date|desc">Urut: Terbaru</option>
+                        <option value="bap_date|asc">Urut: Terlama</option>
+                        <option value="bap_number|asc">No. Urut (1-9)</option>
+                        <option value="bap_number|desc">No. Urut (9-1)</option>
+                        <option value="business_entity|asc">Badan Usaha (A-Z)</option>
+                        <option value="business_entity|desc">Badan Usaha (Z-A)</option>
+                        <option value="nominal|desc">Nominal Tertinggi</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Row 2: 6 Equal-Width Attribute Filters (100% Aligned) -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                 <div>
                     <SearchableSelect
                         v-model="bapNumberFilter"
                         :options="bapNumberSelectOptions"
                         size="form"
                         clearable
-                        placeholder="Semua No. Urut"
+                        placeholder="No. Urut"
                         search-placeholder="Cari no. urut..."
                         @change="applyFilter"
                     />
-                </div>
-
-                <div>
-                    <select
-                        v-model="auditCategoryId"
-                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
-                        @change="applyFilter"
-                    >
-                        <option value="">Semua Divisi / Kategori</option>
-                        <option v-for="cat in options.auditCategories" :key="'cat-' + cat.id" :value="cat.id">
-                            {{ cat.name }}
-                        </option>
-                    </select>
                 </div>
 
                 <div>
@@ -848,7 +1070,7 @@ const handleConfirm = () => {
                         class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         @change="applyFilter"
                     >
-                        <option value="">Semua Badan Usaha</option>
+                        <option value="">Badan Usaha</option>
                         <option v-for="ent in options.burdenEntities" :key="'be-' + ent" :value="ent">
                             {{ ent }}
                         </option>
@@ -861,7 +1083,7 @@ const handleConfirm = () => {
                         class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         @change="applyFilter"
                     >
-                        <option value="">Semua Beban Gaji</option>
+                        <option value="">Beban Gaji</option>
                         <option v-for="ent in options.burdenEntities" :key="'sal-' + ent" :value="ent">
                             {{ ent }}
                         </option>
@@ -872,12 +1094,27 @@ const handleConfirm = () => {
                     <select
                         v-model="periodLabel"
                         class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
-                        @change="applyFilter"
+                        @change="handlePeriodChange"
                     >
-                        <option value="">Semua Periode</option>
+                        <option value="">Periode</option>
                         <option v-for="p in options.periodOptions" :key="'per-' + p" :value="p">
                             {{ p }}
                         </option>
+                    </select>
+                </div>
+
+                <div>
+                    <select
+                        v-model="coordinatorStatusFilter"
+                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        @change="applyFilter"
+                    >
+                        <option value="">St. Koordinator</option>
+                        <option value="UNAPPROVED">Koord: Belum Approved</option>
+                        <option value="PENDING">Koord: Menunggu</option>
+                        <option value="NOT_REQUESTED">Koord: Belum Diajukan</option>
+                        <option value="REJECTED">Koord: Dikembalikan</option>
+                        <option value="APPROVED">Koord: Approved</option>
                     </select>
                 </div>
 
@@ -887,35 +1124,10 @@ const handleConfirm = () => {
                         class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
                         @change="applyFilter"
                     >
-                        <option value="">Semua Status</option>
-                        <option value="PENDING">Pending</option>
-                        <option value="SELESAI">Selesai</option>
+                        <option value="">St. Checker</option>
+                        <option value="PENDING">Checker: Pending</option>
+                        <option value="SELESAI">Checker: Selesai</option>
                     </select>
-                </div>
-
-                <div class="flex items-center gap-2 min-w-0">
-                    <select
-                        v-model="sortValue"
-                        class="flex-1 min-w-0 h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
-                        @change="applyFilter"
-                    >
-                        <option value="bap_date|desc">Urut: Terbaru</option>
-                        <option value="bap_date|asc">Urut: Terlama</option>
-                        <option value="bap_number|asc">No. Urut (1-9)</option>
-                        <option value="bap_number|desc">No. Urut (9-1)</option>
-                        <option value="business_entity|asc">Badan Usaha (A-Z)</option>
-                        <option value="business_entity|desc">Badan Usaha (Z-A)</option>
-                        <option value="nominal|desc">Nominal Tertinggi</option>
-                    </select>
-
-                    <button
-                        v-if="hasActiveFilter"
-                        type="button"
-                        @click="resetFilter"
-                        class="h-9 px-3 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shrink-0 cursor-pointer"
-                    >
-                        Reset
-                    </button>
                 </div>
             </div>
         </div>
@@ -940,14 +1152,30 @@ const handleConfirm = () => {
                                     {{ item.bap_date_display }} | No. {{ item.bap_number }}
                                 </div>
                             </div>
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium shrink-0"
-                                :class="item.status === 'SELESAI'
-                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                    : 'bg-gray-100 text-gray-700 border border-gray-300'"
-                            >
-                                {{ item.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
-                            </span>
+                            <div class="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                                <span
+                                    v-if="item.coordinator_status && item.coordinator_status !== 'MANUAL'"
+                                    class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium"
+                                    :class="coordinatorBadgeClass(item.coordinator_status)"
+                                >
+                                    Koord: {{ coordinatorShortLabel(item) }}
+                                </span>
+                                <span
+                                    class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium"
+                                    :class="item.status === 'SELESAI'
+                                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                        : 'bg-gray-100 text-gray-700 border border-gray-300'"
+                                >
+                                    Checker: {{ item.status === 'SELESAI' ? 'Selesai' : 'Pending' }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div
+                            v-if="item.coordinator_status && item.coordinator_status !== 'MANUAL' && item.coordinator_status !== 'APPROVED' && item.coordinator_names?.length"
+                            class="text-[11px] text-amber-700"
+                        >
+                            Koordinator: <span class="font-medium">{{ item.coordinator_names.join(', ') }}</span>
                         </div>
 
                         <div class="grid grid-cols-2 gap-2 bg-gray-50 rounded p-2 text-[11px]">
@@ -1069,7 +1297,7 @@ const handleConfirm = () => {
                     <table class="w-full min-w-[1100px] table-fixed text-left text-xs border-collapse">
                         <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-semibold tracking-[0.02em] border-b border-gray-200">
                             <tr>
-                                <th class="w-[4%] px-1.5 py-2.5 text-center whitespace-nowrap">
+                                <th class="w-[3.5%] px-1 py-2.5 text-center whitespace-nowrap">
                                     <button
                                         type="button"
                                         @click="toggleNumberSort"
@@ -1103,9 +1331,9 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[12%] px-2 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
-                                <th class="w-[9%] px-2 py-2.5 whitespace-nowrap">Unit</th>
-                                <th class="w-[9%] px-2 py-2.5 whitespace-nowrap">
+                                <th class="w-[11.5%] px-1.5 py-2.5 whitespace-nowrap">Format Penulisan BAP</th>
+                                <th class="w-[8%] px-1.5 py-2.5 whitespace-nowrap">Unit</th>
+                                <th class="w-[8%] px-1.5 py-2.5 whitespace-nowrap">
                                     <button
                                         type="button"
                                         @click="toggleEntitySort"
@@ -1139,13 +1367,14 @@ const handleConfirm = () => {
                                         </svg>
                                     </button>
                                 </th>
-                                <th class="w-[8.5%] px-2 py-2.5 whitespace-nowrap">PIC Audit</th>
-                                <th class="w-[8.5%] px-2 py-2.5 whitespace-nowrap">Pembagian Tim</th>
-                                <th class="w-[7%] px-2 py-2.5 whitespace-nowrap">Keterangan</th>
-                                <th class="w-[11%] px-1.5 py-2.5 whitespace-nowrap">Penyetrukan</th>
-                                <th class="w-[7.5%] px-1.5 py-2.5 text-center whitespace-nowrap">Jenis</th>
-                                <th class="w-[7%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
-                                <th class="w-[5.5%] px-1 py-2.5 text-center whitespace-nowrap">Status</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 whitespace-nowrap">PIC Audit</th>
+                                <th class="w-[7.5%] px-1.5 py-2.5 whitespace-nowrap">Pembagian Tim</th>
+                                <th class="w-[6%] px-1.5 py-2.5 whitespace-nowrap">Keterangan</th>
+                                <th class="w-[10%] px-1.5 py-2.5 whitespace-nowrap">Penyetrukan</th>
+                                <th class="w-[6.5%] px-1 py-2.5 text-center whitespace-nowrap">Jenis</th>
+                                <th class="w-[6.5%] px-1.5 py-2.5 text-right whitespace-nowrap">NBH</th>
+                                <th class="w-[8.5%] px-1 py-2.5 text-center whitespace-nowrap">St. Koord.</th>
+                                <th class="w-[5.5%] px-1 py-2.5 text-center whitespace-nowrap">St. Checker</th>
                                 <th class="w-[5%] px-1 py-2.5 text-center whitespace-nowrap">File</th>
                                 <th class="w-[6%] px-1.5 py-2.5 text-center whitespace-nowrap">Aksi</th>
                             </tr>
@@ -1255,8 +1484,27 @@ const handleConfirm = () => {
                                     </div>
                                 </td>
                                 <td class="px-1 py-3 text-center align-top">
+                                    <template v-if="item.coordinator_status && item.coordinator_status !== 'MANUAL'">
+                                        <span
+                                            class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium whitespace-nowrap"
+                                            :class="coordinatorBadgeClass(item.coordinator_status)"
+                                            :title="item.coordinator_names?.length ? `Koordinator: ${item.coordinator_names.join(', ')}` : item.coordinator_status_label"
+                                        >
+                                            {{ coordinatorShortLabel(item) }}
+                                        </span>
+                                        <div
+                                            v-if="item.coordinator_names?.length"
+                                            class="text-[10px] mt-1 leading-tight break-words"
+                                            :class="item.coordinator_status === 'APPROVED' ? 'text-gray-400' : 'text-gray-600 font-medium'"
+                                        >
+                                            {{ item.coordinator_names.join(', ') }}
+                                        </div>
+                                    </template>
+                                    <span v-else class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-1 py-3 text-center align-top">
                                     <span
-                                        class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium"
+                                        class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium whitespace-nowrap"
                                         :class="item.status === 'SELESAI'
                                             ? 'bg-blue-50 text-blue-700 border border-blue-200'
                                             : 'bg-gray-100 text-gray-700 border border-gray-300'"

@@ -291,7 +291,11 @@ class BapNumberController extends Controller
         BapNumberExcelExportService $exportService
     ): BinaryFileResponse {
         $filters = $registry->extractFilters($request);
-        $records = $registry->filteredQuery($filters)->get();
+        $records = $registry->getFilteredRecords($filters);
+
+        if (strtolower((string) $request->query('type', '')) === 'sequence') {
+            return $exportService->exportSequence($records, $filters);
+        }
 
         return $exportService->export($records, $filters);
     }

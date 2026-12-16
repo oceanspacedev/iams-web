@@ -11,6 +11,7 @@ use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Color;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -21,6 +22,7 @@ class BapNumberExcelExportService
 {
     public const NBH_SHEET_TITLE = 'REKAP NBH';
     public const REGISTER_SHEET_TITLE = 'NOMER BAP AUDIT';
+    public const SEQUENCE_SHEET_TITLE = 'NOMOR URUT BAP';
 
     private const HEADER_BG = '111827';
     private const NBH_HEADER_BG = '93C47D';
@@ -52,14 +54,58 @@ class BapNumberExcelExportService
 
         $spreadsheet->setActiveSheetIndex(0);
 
+        $filename = $this->buildFilename('REKAP_NBH_BAP', $filters);
+
+        return $this->downloadSpreadsheet($spreadsheet, $filename);
+    }
+
+    /**
+     * Export a clean, filter-ready Nomor Urut BAP spreadsheet for quick sequence sorting.
+     *
+     * @param  Collection<int, BapNumber>  $records
+     * @param  array<string, mixed>  $filters
+     */
+    public function exportSequence(Collection $records, array $filters = []): BinaryFileResponse
+    {
+        $spreadsheet = new Spreadsheet();
+        $spreadsheet->getDefaultStyle()->getFont()->setName('Arial')->setSize(9.5);
+
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle(self::SEQUENCE_SHEET_TITLE);
+        $this->buildSequenceSheet($sheet, $records, $filters);
+
+        $filename = $this->buildFilename('NOMOR_URUT_BAP', $filters);
+
+        return $this->downloadSpreadsheet($spreadsheet, $filename);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function buildFilename(string $prefix, array $filters): string
+    {
         $entitySlug = !empty($filters['business_entity'])
             ? '_' . Str::upper(Str::slug((string) $filters['business_entity'], '_'))
             : '';
         $periodSlug = !empty($filters['period_label'])
             ? '_' . Str::upper(Str::slug((string) $filters['period_label'], '_'))
             : '';
-        $filename = 'REKAP_NBH_BAP' . $entitySlug . $periodSlug . '_' . Carbon::now()->format('Y-m-d') . '.xlsx';
+        $dateSlug = match ($filters['date_range'] ?? '') {
+            '7d'     => '_7_HARI',
+            '30d'    => '_30_HARI',
+            '45d'    => '_45_HARI',
+            '90d'    => '_90_HARI',
+            'custom' => (!empty($filters['date_from']) || !empty($filters['date_to']))
+                ? '_' . ($filters['date_from'] ?: 'AWAL') . '_SD_' . ($filters['date_to'] ?: 'AKHIR')
+                : '',
+            default  => '',
+        };
 
+        return $prefix . $entitySlug . $periodSlug . $dateSlug . '_' . Carbon::now()->format('Y-m-d') . '.xlsx';
+    }
+
+    private function downloadSpreadsheet(Spreadsheet $spreadsheet, string $filename): BinaryFileResponse
+    {
         $path = tempnam(sys_get_temp_dir(), 'iams_bap_num_');
         $xlsxPath = $path . '.xlsx';
         @unlink($path);
@@ -363,6 +409,19 @@ class BapNumberExcelExportService
         if (!empty($filters['period_label'])) {
             $filterParts[] = 'Periode: ' . $filters['period_label'];
         }
+        if (!empty($filters['date_range']) || !empty($filters['date_from']) || !empty($filters['date_to'])) {
+            [$boundFrom, $boundTo] = app(BapCheckerRegistryService::class)->resolveDateBounds($filters);
+            $presetLabel = match ($filters['date_range'] ?? '') {
+                '7d'    => '7 Hari Terakhir',
+                '30d'   => '30 Hari Terakhir',
+                '45d'   => '45 Hari Terakhir',
+                '90d'   => '90 Hari Terakhir',
+                default => 'Rentang Tanggal',
+            };
+            $fromDisplay = $boundFrom ? Carbon::parse($boundFrom)->format('d/m/Y') : '-';
+            $toDisplay = $boundTo ? Carbon::parse($boundTo)->format('d/m/Y') : '-';
+            $filterParts[] = "{$presetLabel}: {$fromDisplay} s/d {$toDisplay}";
+        }
         if (!empty($filters['status'])) {
             $filterParts[] = 'Status: ' . ($filters['status'] === BapNumber::STATUS_SELESAI ? 'Selesai' : 'Pending');
         }
@@ -507,6 +566,246 @@ class BapNumberExcelExportService
             $sheet->getRowDimension($row)->setRowHeight(22);
 
             $sheet->setAutoFilter("A{$headerRow}:N{$lastDataRow}");
+        }
+
+        $sheet->freezePane('A' . ($headerRow + 1));
+    }
+
+    /**
+     * Build clean Nomor Urut BAP sheet with numeric NO URUT BAP first + AutoFilter enabled.
+     *
+     * @param  Collection<int, BapNumber>  $records
+     * @param  array<string, mixed>  $filters
+     */
+    private function buildSequenceSheet(Worksheet $sheet, Collection $records, array $filters): void
+    {
+        $sheet->setShowGridLines(true);
+
+        $registry = app(BapCheckerRegistryService::class);
+        $auditsByNumber = $registry->loadAuditsByNumber($records);
+        $coordinatorsByCategory = $registry->loadCoordinatorsByCategory();
+
+        $widths = [
+            'A' => 6,
+            'B' => 13,
+            'C' => 13,
+            'D' => 30,
+            'E' => 20,
+            'F' => 24,
+            'G' => 24,
+            'H' => 18,
+            'I' => 22,
+            'J' => 22,
+            'K' => 14,
+            'L' => 15,
+            'M' => 16,
+            'N' => 20,
+            'O' => 14,
+            'P' => 26,
+        ];
+        foreach ($widths as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+
+        $pageSetup = $sheet->getPageSetup();
+        $pageSetup->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
+        $pageSetup->setPaperSize(PageSetup::PAPERSIZE_A4);
+        $pageSetup->setFitToWidth(1);
+        $pageSetup->setFitToHeight(0);
+
+        $row = 1;
+        $sheet->mergeCells("A{$row}:P{$row}");
+        $sheet->setCellValue("A{$row}", 'DAFTAR NOMOR URUT BAP AUDIT');
+        $sheet->getStyle("A{$row}:P{$row}")->applyFromArray([
+            'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 13, 'color' => ['argb' => 'FF' . self::TEXT_DARK]],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT, 'vertical' => Alignment::VERTICAL_CENTER],
+        ]);
+        $sheet->getRowDimension($row)->setRowHeight(24);
+        $row++;
+
+        $filterParts = [];
+        $filterParts[] = !empty($filters['business_entity'])
+            ? 'Badan Usaha: ' . $filters['business_entity']
+            : 'Badan Usaha: Semua';
+        if (!empty($filters['period_label'])) {
+            $filterParts[] = 'Periode: ' . $filters['period_label'];
+        }
+        if (!empty($filters['date_range']) || !empty($filters['date_from']) || !empty($filters['date_to'])) {
+            [$boundFrom, $boundTo] = $registry->resolveDateBounds($filters);
+            $presetLabel = match ($filters['date_range'] ?? '') {
+                '7d'    => '7 Hari Terakhir',
+                '30d'   => '30 Hari Terakhir',
+                '45d'   => '45 Hari Terakhir',
+                '90d'   => '90 Hari Terakhir',
+                default => 'Rentang Tanggal',
+            };
+            $fromDisplay = $boundFrom ? Carbon::parse($boundFrom)->format('d/m/Y') : '-';
+            $toDisplay = $boundTo ? Carbon::parse($boundTo)->format('d/m/Y') : '-';
+            $filterParts[] = "{$presetLabel}: {$fromDisplay} s/d {$toDisplay}";
+        }
+        if (!empty($filters['coordinator_status'])) {
+            $coordFilterLabel = match ($filters['coordinator_status']) {
+                'UNAPPROVED'    => 'Belum Approved',
+                'PENDING'       => 'Menunggu Koordinator',
+                'NOT_REQUESTED' => 'Belum Diajukan',
+                'REJECTED'      => 'Dikembalikan',
+                'APPROVED'      => 'Approved',
+                default         => $filters['coordinator_status'],
+            };
+            $filterParts[] = 'Status Koordinator: ' . $coordFilterLabel;
+        }
+        if (!empty($filters['status'])) {
+            $filterParts[] = 'Status Checker: ' . ($filters['status'] === BapNumber::STATUS_SELESAI ? 'Selesai' : 'Pending');
+        }
+        $filterParts[] = 'Dicetak: ' . Carbon::now('Asia/Jakarta')->format('d/m/Y H:i') . ' WIB';
+
+        $sheet->mergeCells("A{$row}:P{$row}");
+        $sheet->setCellValue("A{$row}", implode('  |  ', $filterParts));
+        $sheet->getStyle("A{$row}:P{$row}")->applyFromArray([
+            'font'      => ['name' => 'Arial', 'size' => 9, 'color' => ['argb' => 'FF' . self::TEXT_MUTED]],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT, 'vertical' => Alignment::VERTICAL_CENTER],
+        ]);
+        $sheet->getRowDimension($row)->setRowHeight(18);
+        $row += 2;
+
+        $headerRow = $row;
+        $headers = [
+            'A' => 'NO',
+            'B' => 'NO URUT BAP',
+            'C' => 'TANGGAL BAP',
+            'D' => 'FORMAT PENULISAN BAP',
+            'E' => 'DIVISI / KATEGORI',
+            'F' => 'UNIT / TOKO / GUDANG',
+            'G' => 'BADAN USAHA',
+            'H' => 'PIC AUDIT',
+            'I' => 'PEMBAGIAN TIM',
+            'J' => 'PENYETRUKAN',
+            'K' => 'JENIS',
+            'L' => 'NBH (Rp)',
+            'M' => 'STATUS KOORDINATOR',
+            'N' => 'KOORDINATOR',
+            'O' => 'STATUS CHECKER',
+            'P' => 'LAMPIRAN BAP',
+        ];
+
+        foreach ($headers as $col => $label) {
+            $sheet->setCellValue("{$col}{$headerRow}", $label);
+        }
+
+        $sheet->getStyle("A{$headerRow}:P{$headerRow}")->applyFromArray([
+            'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 9, 'color' => ['argb' => 'FFFFFFFF']],
+            'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF' . self::HEADER_BG]],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
+            'borders'   => [
+                'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_DARK]],
+            ],
+        ]);
+        $sheet->getRowDimension($headerRow)->setRowHeight(26);
+        $row++;
+
+        $dataStartRow = $row;
+
+        foreach ($records->values() as $idx => $item) {
+            $categoryName = $item->auditDocument?->audit?->category?->name
+                ?? $item->bap?->audit?->category?->name
+                ?? '-';
+            $teamNames = $item->nbhItems
+                ->pluck('employee_name')
+                ->filter()
+                ->implode(', ');
+            $soTypes = is_array($item->so_result_types) ? $item->so_result_types : [];
+            $jenisText = count($soTypes) > 0 ? implode(', ', $soTypes) : '-';
+            $nominal = (float) ($item->nominal ?? 0);
+            $coordMeta = $registry->resolveCoordinatorMeta($item, $auditsByNumber, $coordinatorsByCategory);
+            $coordNamesText = !empty($coordMeta['names']) ? implode(', ', $coordMeta['names']) : '-';
+
+            $attachmentLabel = $item->effectiveAttachmentLabel() ?: '-';
+            $attachmentUrl = $item->bap_id
+                ? route('bap.show', $item->bap_id)
+                : $item->effectiveAttachmentUrl();
+
+            $sheet->setCellValue("A{$row}", $idx + 1);
+            $sheet->setCellValue("B{$row}", (int) $item->bap_number);
+            $sheet->setCellValue("C{$row}", $item->bap_date ? $item->bap_date->format('d/m/Y') : '-');
+            $sheet->setCellValue("D{$row}", $item->formatted_bap_number);
+            $sheet->setCellValue("E{$row}", $categoryName);
+            $sheet->setCellValue("F{$row}", $item->resolvedLocationLabel());
+            $sheet->setCellValue("G{$row}", $item->resolvedBankEntity());
+            $sheet->setCellValue("H{$row}", $item->pic ?: '-');
+            $sheet->setCellValue("I{$row}", $teamNames !== '' ? $teamNames : '-');
+            $sheet->setCellValueExplicit("J{$row}", trim((string) ($item->receipt_proof ?? '')), DataType::TYPE_STRING);
+            $sheet->setCellValue("K{$row}", $jenisText);
+            $sheet->setCellValue("L{$row}", $nominal);
+            $sheet->setCellValue("M{$row}", $coordMeta['label']);
+            $sheet->setCellValue("N{$row}", $coordNamesText);
+            $sheet->setCellValue("O{$row}", $item->statusLabel());
+            $sheet->setCellValue("P{$row}", $attachmentLabel);
+
+            if ($attachmentUrl && $attachmentLabel !== '-') {
+                $fullUrl = str_starts_with($attachmentUrl, 'http') ? $attachmentUrl : url($attachmentUrl);
+                $sheet->getCell("P{$row}")->getHyperlink()->setUrl($fullUrl);
+            }
+
+            $isZebra = ($idx % 2) === 1;
+            $rowStyle = [
+                'font'      => ['name' => 'Arial', 'size' => 9, 'color' => ['argb' => 'FF' . self::TEXT_DARK]],
+                'alignment' => ['vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
+                'borders'   => [
+                    'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_GRID]],
+                ],
+            ];
+            if ($isZebra) {
+                $rowStyle['fill'] = ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF' . self::ZEBRA_BG]];
+            }
+            $sheet->getStyle("A{$row}:P{$row}")->applyFromArray($rowStyle);
+
+            foreach (['A', 'B', 'C', 'K', 'M', 'O'] as $c) {
+                $sheet->getStyle("{$c}{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            }
+            $sheet->getStyle("B{$row}")->getFont()->setBold(true);
+            $sheet->getStyle("L{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle("L{$row}")->getNumberFormat()->setFormatCode('#,##0');
+
+            if ($attachmentUrl && $attachmentLabel !== '-') {
+                $sheet->getStyle("P{$row}")->getFont()->setColor(new Color('FF1D4ED8'))->setUnderline(true);
+            }
+
+            $sheet->getRowDimension($row)->setRowHeight(21);
+            $row++;
+        }
+
+        if ($records->isEmpty()) {
+            $sheet->mergeCells("A{$row}:P{$row}");
+            $sheet->setCellValue("A{$row}", 'Belum ada data Nomor Urut BAP.');
+            $sheet->getStyle("A{$row}:P{$row}")->applyFromArray([
+                'font'      => ['name' => 'Arial', 'italic' => true, 'size' => 9.5, 'color' => ['argb' => 'FF' . self::TEXT_MUTED]],
+                'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
+                'borders'   => [
+                    'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_GRID]],
+                ],
+            ]);
+            $sheet->getRowDimension($row)->setRowHeight(24);
+        } else {
+            $lastDataRow = $row - 1;
+            $sheet->mergeCells("A{$row}:K{$row}");
+            $sheet->setCellValue("A{$row}", 'TOTAL (' . $records->count() . ' BAP)');
+            $sheet->setCellValue("L{$row}", "=SUM(L{$dataStartRow}:L{$lastDataRow})");
+
+            $sheet->getStyle("A{$row}:P{$row}")->applyFromArray([
+                'font'      => ['name' => 'Arial', 'bold' => true, 'size' => 9.5, 'color' => ['argb' => 'FF' . self::TEXT_DARK]],
+                'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF' . self::SUBHEADER_BG]],
+                'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+                'borders'   => [
+                    'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF' . self::BORDER_GRID]],
+                    'top'        => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['argb' => 'FF' . self::BORDER_DARK]],
+                ],
+            ]);
+            $sheet->getStyle("A{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle("L{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle("L{$row}")->getNumberFormat()->setFormatCode('#,##0');
+            $sheet->getRowDimension($row)->setRowHeight(22);
+
+            $sheet->setAutoFilter("A{$headerRow}:P{$lastDataRow}");
         }
 
         $sheet->freezePane('A' . ($headerRow + 1));

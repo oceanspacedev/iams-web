@@ -352,7 +352,7 @@ class BapNumber extends Model
 
         $auditNumberTrimmed = trim((string) ($audit->audit_number ?? ''));
         $auditBapDocsCount = $audit->documents()->where('document_type', 'BAP')->count();
-        if ($auditBapDocsCount <= 1 && stripos($auditNumberTrimmed, '/INTERNAL AUDIT/') !== false) {
+        if ($auditBapDocsCount <= 1 && preg_match('#/INTERNAL\s*AUDIT/#i', $auditNumberTrimmed)) {
             $formattedNumber = $auditNumberTrimmed;
         } else {
             $entityModel = BusinessEntity::where('name', $resolvedEntity)->first();
@@ -390,6 +390,12 @@ class BapNumber extends Model
         }
 
         $record = static::withTrashed()->where('audit_document_id', $doc->id)->first();
+        if (!$record && $formattedNumber !== '') {
+            $record = static::whereNull('bap_id')
+                ->whereNull('audit_document_id')
+                ->where('formatted_bap_number', $formattedNumber)
+                ->first();
+        }
         if (!$record) {
             // Link cleanly to an existing unlinked manual row if entity + number match
             $record = static::whereNull('bap_id')
@@ -453,6 +459,119 @@ class BapNumber extends Model
         ]);
     }
 
+    /**
+     * Sinkronisasi otomatis jadwal Audit yang nomor auditnya sudah berformat nomor BAP
+     * (misal "408/INTERNAL AUDIT/AF/XII/2026") meskipun belum ada file dokumen BAP yang diunggah.
+     */
+    public static function syncFromAudit(Audit $audit): ?self
+    {
+        $auditNum = trim((string) ($audit->audit_number ?? ''));
+        if (!preg_match('/^(\d{1,5})\s*\/\s*INTERNAL\s*AUDIT\//i', $auditNum, $m)) {
+            return null;
+        }
+
+        // Skip if already synced (including soft-deleted records to respect manual deletion)
+        if (static::withTrashed()->where('formatted_bap_number', $auditNum)->exists()) {
+            return null;
+        }
+
+        $audit->loadMissing(['store', 'auditor', 'category', 'findings']);
+
+        $seq = (int) $m[1];
+        $date = $audit->audit_date
+            ? Carbon::parse($audit->audit_date)
+            : ($audit->created_at ? Carbon::parse($audit->created_at) : now());
+        $resolvedEntity = static::detectEntityFromAudit($audit);
+
+        $storeCode = $audit->store?->code ? mb_substr(strtoupper(trim((string) $audit->store->code)), 0, 255) : null;
+        $locationName = trim((string) ($audit->store?->name ?: $audit->location ?: '')) ?: null;
+        $pic = trim((string) ($audit->auditor?->name ?: '-'));
+        $purpose = trim((string) ($audit->title ?: $audit->findings->first()?->finding ?: 'Pemeriksaan Audit'));
+        $purpose = mb_substr($purpose, 0, 255);
+
+        $nominal = (float) $audit->findings->sum('loss_amount');
+        $nbl = (float) $audit->findings->sum('surplus_amount');
+
+        $soTypes = ['NBH'];
+        if ($nominal <= 0 && $nbl > 0) {
+            $soTypes = ['NBL'];
+        } elseif (
+            $nominal <= 0
+            && $audit->findings->isNotEmpty()
+            && $audit->findings->every(fn ($f) => $f->severity === Finding::SEVERITY_KESESUAIAN)
+        ) {
+            $soTypes = ['KESESUAIAN'];
+        } elseif ($nominal > 0 && $nbl > 0) {
+            $soTypes = ['NBH', 'NBL'];
+        }
+
+        return static::create([
+            'bap_date'                => $date->format('Y-m-d'),
+            'business_entities'       => [$resolvedEntity],
+            'primary_business_entity' => $resolvedEntity,
+            'bank_burden_entity'      => $resolvedEntity,
+            'salary_burden_entity'    => $resolvedEntity,
+            'bap_number'              => $seq,
+            'formatted_bap_number'    => $auditNum,
+            'pic'                     => $pic,
+            'store_code'              => $storeCode,
+            'location_name'           => $locationName,
+            'purpose'                 => $purpose,
+            'so_result_types'         => $soTypes,
+            'nominal'                 => $nominal,
+            'nbl_amount'              => $nbl,
+            'nbh_additional_amount'   => 0,
+            'status'                  => self::STATUS_PENDING,
+            'is_checked'              => false,
+            'period_label'            => static::indonesianMonthUpper($date),
+            'created_by'              => $audit->auditor_id,
+        ]);
+    }
+
+    private static function detectEntityFromAudit(Audit $audit): string
+    {
+        $auditNum = strtoupper(trim((string) ($audit->audit_number ?? '')));
+
+        if (preg_match('#/INTERNAL\s*AUDIT/(?:OPERATIONAL/)?([A-Z]+)/#', $auditNum, $m)) {
+            $code = $m[1];
+            $byCode = BusinessEntity::where('letter_code', $code)->value('name');
+            if ($byCode) {
+                return $byCode;
+            }
+            $codeFallback = [
+                'AF'     => 'AUDIT FINANCE',
+                'CS'     => 'CV. COMPLETE SELULAR',
+                'CSN'    => 'PT. COMPLETE SOLUSI NUSANTARA',
+                'MSI'    => 'PT. MEDIA SELULAR INDONESIA',
+                'SMI'    => 'PT. SATU MEDIA INDONESIA',
+                'TOP'    => 'CV. TOP SELULAR',
+                'ONL'    => 'ONLINE',
+                'AUTOEV' => 'AUTOEV',
+            ];
+            if (isset($codeFallback[$code])) {
+                return $codeFallback[$code];
+            }
+        }
+
+        if ($audit->category && stripos((string) $audit->category->name, 'finance') !== false) {
+            return 'AUDIT FINANCE';
+        }
+
+        $storeEntityRaw = trim((string) ($audit->store?->business_entity ?? ''));
+        if ($storeEntityRaw !== '') {
+            $first = trim(explode(',', $storeEntityRaw)[0]);
+            if (strtoupper($first) === 'AUTO EV') {
+                return 'AUTOEV';
+            }
+            $exact = BusinessEntity::where('name', $first)->value('name');
+            if ($exact) {
+                return $exact;
+            }
+        }
+
+        return 'CV. COMPLETE SELULAR';
+    }
+
     private static function detectEntityFromDocument(AuditDocument $doc, Audit $audit): string
     {
         $text = strtoupper(trim(($doc->title ?? '') . ' ' . ($doc->file_name ?? '')));
@@ -474,10 +593,24 @@ class BapNumber extends Model
             }
         }
 
-        if (preg_match('#/INTERNAL\s*AUDIT/([A-Z]+)/#', $auditNum, $m)) {
-            $byCode = BusinessEntity::where('letter_code', $m[1])->value('name');
+        if (preg_match('#/INTERNAL\s*AUDIT/(?:OPERATIONAL/)?([A-Z]+)/#', $auditNum, $m)) {
+            $code = $m[1];
+            $byCode = BusinessEntity::where('letter_code', $code)->value('name');
             if ($byCode) {
                 return $byCode;
+            }
+            $codeFallback = [
+                'AF'     => 'AUDIT FINANCE',
+                'CS'     => 'CV. COMPLETE SELULAR',
+                'CSN'    => 'PT. COMPLETE SOLUSI NUSANTARA',
+                'MSI'    => 'PT. MEDIA SELULAR INDONESIA',
+                'SMI'    => 'PT. SATU MEDIA INDONESIA',
+                'TOP'    => 'CV. TOP SELULAR',
+                'ONL'    => 'ONLINE',
+                'AUTOEV' => 'AUTOEV',
+            ];
+            if (isset($codeFallback[$code])) {
+                return $codeFallback[$code];
             }
         }
 

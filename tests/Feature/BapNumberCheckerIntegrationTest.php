@@ -11,6 +11,7 @@ use App\Models\BusinessEntity;
 use App\Models\Finding;
 use App\Models\Store;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -544,6 +545,290 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $bapNumber->refresh();
         $this->assertSame($updatedFromChecker, $bapNumber->receipt_proof);
         $this->assertSame($updatedFromChecker, $doc->receipt_proof);
+    }
+
+    public function test_date_range_45d_and_custom_filter_apply_to_list_and_excel_export(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 16, 13, 0, 0, 'Asia/Jakarta'));
+
+        $admin = $this->member('admin');
+
+        $inside45 = BapNumber::create([
+            'bap_date'                => '2026-11-05', // 41 days ago -> included in 45d
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 501,
+            'formatted_bap_number'    => '501/INTERNAL AUDIT/CS/XI/2026',
+            'pic'                     => 'Solekha',
+            'location_name'           => 'CS TEST A',
+            'purpose'                 => 'Dalam 45 hari',
+            'nominal'                 => 50000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        $boundary45 = BapNumber::create([
+            'bap_date'                => '2026-11-01', // exactly 45 days ago -> included in 45d
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 502,
+            'formatted_bap_number'    => '502/INTERNAL AUDIT/CS/XI/2026',
+            'pic'                     => 'Solekha',
+            'location_name'           => 'CS TEST B',
+            'purpose'                 => 'Tepat 45 hari',
+            'nominal'                 => 25000,
+            'status'                  => BapNumber::STATUS_SELESAI,
+            'created_by'              => $admin->id,
+        ]);
+
+        $outside45 = BapNumber::create([
+            'bap_date'                => '2026-10-31', // 46 days ago -> excluded from 45d
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 503,
+            'formatted_bap_number'    => '503/INTERNAL AUDIT/CS/X/2026',
+            'pic'                     => 'Solekha',
+            'location_name'           => 'CS TEST C',
+            'purpose'                 => 'Lebih dari 45 hari',
+            'nominal'                 => 90000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        // 45d preset returns only the 2 records within 45 days back
+        $this->actingAs($admin)
+            ->get(route('bap-numbers.index', ['date_range' => '45d']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->where('filters.date_range', '45d')
+                ->has('items', 2)
+                ->where('items.0.id', $inside45->id)
+                ->where('items.1.id', $boundary45->id)
+            );
+
+        // Custom range returns only the older record
+        $this->actingAs($admin)
+            ->get(route('bap-numbers.index', [
+                'date_range' => 'custom',
+                'date_from'  => '2026-10-01',
+                'date_to'    => '2026-10-31',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->has('items', 1)
+                ->where('items.0.id', $outside45->id)
+            );
+
+        // Excel export with 45d preset reflects filtered rows and filename tag
+        $exportResponse = $this->actingAs($admin)
+            ->get(route('bap-numbers.export-excel', ['date_range' => '45d']))
+            ->assertOk();
+
+        $this->assertStringContainsString('_45_HARI_', (string) $exportResponse->headers->get('content-disposition'));
+
+        $file = $exportResponse->baseResponse->getFile();
+        $spreadsheet = IOFactory::load($file->getPathname());
+        $nbhSheet = $spreadsheet->getSheetByName('REKAP NBH');
+        $this->assertSame('501/INTERNAL AUDIT/CS/XI/2026', $nbhSheet->getCell('I2')->getValue());
+        $this->assertSame('502/INTERNAL AUDIT/CS/XI/2026', $nbhSheet->getCell('I3')->getValue());
+        $this->assertNull($nbhSheet->getCell('I4')->getValue());
+
+        // Sequence Excel export (type=sequence) exports clean NOMOR URUT BAP sheet with numeric NO URUT BAP
+        $seqResponse = $this->actingAs($admin)
+            ->get(route('bap-numbers.export-excel', ['date_range' => '45d', 'type' => 'sequence', 'sort_by' => 'bap_number', 'sort_dir' => 'asc']))
+            ->assertOk();
+
+        $this->assertStringContainsString('NOMOR_URUT_BAP_45_HARI_', (string) $seqResponse->headers->get('content-disposition'));
+
+        $seqSpreadsheet = IOFactory::load($seqResponse->baseResponse->getFile()->getPathname());
+        $this->assertSame(['NOMOR URUT BAP'], $seqSpreadsheet->getSheetNames());
+        $seqSheet = $seqSpreadsheet->getSheetByName('NOMOR URUT BAP');
+        $this->assertSame('NO URUT BAP', $seqSheet->getCell('B4')->getValue());
+        $this->assertEquals(501, (int) $seqSheet->getCell('B5')->getValue());
+        $this->assertEquals(502, (int) $seqSheet->getCell('B6')->getValue());
+
+        Carbon::setTestNow();
+    }
+
+    public function test_bap_register_exposes_and_filters_coordinator_approval_status_separately_from_checker_status(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.default' => 'local']);
+
+        $admin = $this->member('admin');
+        $auditor = $this->member('auditor');
+        $coordinator = $this->member('coordinator');
+        $coordinator->update(['name' => 'Ahmad Ramdhani']);
+
+        $category = AuditCategory::create(['name' => 'Audit Retail', 'code' => 'RET', 'is_active' => true]);
+        $coordinator->auditCategories()->sync([$category->id]);
+
+        $store = Store::create([
+            'code'            => 'CS-JTW',
+            'name'            => 'CS JATIWANGI',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+        ]);
+
+        // Audit 1: waiting for coordinator approval (PENDING closure request)
+        $pendingAudit = Audit::create([
+            'audit_number' => '354/INTERNAL AUDIT/CS/XII/2026',
+            'category_id'  => $category->id,
+            'audit_date'   => '2026-12-15',
+            'status'       => 'IN_PROGRESS',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+        ]);
+        $pendingAudit->closureRequests()->create([
+            'requested_by' => $auditor->id,
+            'token'        => 'tok-pending-354',
+            'status'       => 'PENDING',
+        ]);
+
+        $this->actingAs($auditor)
+            ->post(route('auditor.audits.documents.store', $pendingAudit), [
+                'document_type' => 'BAP',
+                'title'         => 'BAP CS JATIWANGI 354',
+                'file'          => UploadedFile::fake()->create('CS354_BAP.pdf', 100, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        // Audit 2: already approved/closed by coordinator
+        $approvedAudit = Audit::create([
+            'audit_number' => '355/INTERNAL AUDIT/CS/XII/2026',
+            'category_id'  => $category->id,
+            'audit_date'   => '2026-12-16',
+            'status'       => 'CLOSED',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+        ]);
+        $approvedAudit->closureRequests()->create([
+            'requested_by' => $auditor->id,
+            'token'        => 'tok-approved-355',
+            'status'       => 'APPROVED',
+            'reviewed_by'  => $coordinator->id,
+            'reviewed_at'  => now(),
+        ]);
+
+        $this->actingAs($auditor)
+            ->post(route('auditor.audits.documents.store', $approvedAudit), [
+                'document_type' => 'BAP',
+                'title'         => 'BAP CS JATIWANGI 355',
+                'file'          => UploadedFile::fake()->create('CS355_BAP.pdf', 100, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        // Both BAPs appear for Bu Ekka (admin), with accurate summary & coordinator names
+        $this->actingAs($admin)
+            ->get(route('bap-numbers.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->where('summary.total', 2)
+                ->where('summary.coordinator_unapproved', 1)
+                ->where('summary.coordinator_pending', 1)
+                ->where('summary.coordinator_approved', 1)
+            );
+
+        // Filtering coordinator_status=UNAPPROVED returns only the stuck BAP with coordinator name
+        $this->actingAs($admin)
+            ->get(route('bap-numbers.index', ['coordinator_status' => 'UNAPPROVED']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->has('items', 1)
+                ->where('items.0.coordinator_status', 'PENDING')
+                ->where('items.0.coordinator_names.0', 'Ahmad Ramdhani')
+                ->where('items.0.status', BapNumber::STATUS_PENDING)
+            );
+
+        // Sequence Excel export respects coordinator_status=UNAPPROVED and includes STATUS KOORDINATOR & KOORDINATOR columns
+        $seqResponse = $this->actingAs($admin)
+            ->get(route('bap-numbers.export-excel', ['type' => 'sequence', 'coordinator_status' => 'UNAPPROVED']))
+            ->assertOk();
+
+        $seqSheet = IOFactory::load($seqResponse->baseResponse->getFile()->getPathname())
+            ->getSheetByName('NOMOR URUT BAP');
+        $this->assertSame('STATUS KOORDINATOR', $seqSheet->getCell('M4')->getValue());
+        $this->assertSame('KOORDINATOR', $seqSheet->getCell('N4')->getValue());
+        $this->assertSame('Menunggu', $seqSheet->getCell('M5')->getValue());
+        $this->assertSame('Ahmad Ramdhani', $seqSheet->getCell('N5')->getValue());
+        $this->assertSame('TOTAL (1 BAP)', $seqSheet->getCell('A6')->getValue());
+    }
+
+    public function test_audit_with_bap_formatted_number_auto_syncs_even_without_uploaded_bap_file_and_dedups_when_uploaded_later(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.default' => 'local']);
+
+        $admin = $this->member('admin');
+        $auditor = $this->member('auditor');
+        $auditor->update(['name' => 'Sri Rayta Lestari']);
+
+        $financeCategory = AuditCategory::create(['name' => 'Audit Finance', 'code' => 'AF', 'is_active' => true]);
+        $store = Store::create([
+            'code'            => 'CS-SND',
+            'name'            => 'CS SINDANG',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+        ]);
+
+        // Audit Finance with BAP-formatted audit_number & NBH Rp 62.500, NO BAP document uploaded yet
+        $audit = Audit::create([
+            'audit_number' => '408/INTERNAL AUDIT/AF/XII/2026',
+            'category_id'  => $financeCategory->id,
+            'audit_date'   => '2026-12-10',
+            'status'       => 'CLOSED',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+        ]);
+
+        Finding::create([
+            'audit_id'       => $audit->id,
+            'category_id'    => $financeCategory->id,
+            'finding'        => 'Terdapat salah nilai pengeklaiman dan kelebihan klaim Insentif periode Oktober 2026 sebesar Rp62.500,-',
+            'recommendation' => 'Koreksi klaim insentif',
+            'loss_amount'    => 62500,
+            'severity'       => Finding::SEVERITY_MINOR,
+            'status'         => Finding::STATUS_CLOSED,
+        ]);
+
+        // Visiting Nomor BAP Audit with Audit Finance filter automatically generates and displays 408
+        $this->actingAs($admin)
+            ->get(route('bap-numbers.index', ['audit_category_id' => $financeCategory->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->has('items', 1)
+                ->where('items.0.bap_number', 408)
+                ->where('items.0.formatted_bap_number', '408/INTERNAL AUDIT/AF/XII/2026')
+                ->where('items.0.bank_burden_entity', 'AUDIT FINANCE')
+                ->where('items.0.location_display', 'CS SINDANG')
+                ->where('items.0.pic', 'Sri Rayta Lestari')
+                ->where('items.0.nominal', 62500)
+                ->where('items.0.coordinator_status', 'APPROVED')
+                ->where('items.0.lhp_preview_available', true)
+            );
+
+        // If auditor later uploads a BAP PDF for audit 408, it links to the existing record without duplicating
+        $this->actingAs($auditor)
+            ->post(route('auditor.audits.documents.store', $audit), [
+                'document_type' => 'BAP',
+                'title'         => 'BAP AF 408 CS SINDANG',
+                'file'          => UploadedFile::fake()->create('AF408_BAP.pdf', 100, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(1, BapNumber::where('formatted_bap_number', '408/INTERNAL AUDIT/AF/XII/2026')->count());
+        $linked = BapNumber::where('formatted_bap_number', '408/INTERNAL AUDIT/AF/XII/2026')->firstOrFail();
+        $this->assertNotNull($linked->audit_document_id);
+        $this->assertEquals(62500.0, (float) $linked->nominal);
     }
 
     private function member(string $role): User

@@ -30,20 +30,42 @@ class BapCheckerRegistryService
         $this->syncMissingRecords();
 
         $filters = $this->extractFilters($request);
-        $records = $this->filteredQuery($filters)->get();
+        $baseRecords = $this->filteredQuery($filters)->get();
+        $auditsByNumber = $this->loadAuditsByNumber($baseRecords);
+        $coordinatorsByCategory = $this->loadCoordinatorsByCategory();
+
+        $records = $this->applyCoordinatorStatusFilter($baseRecords, $filters['coordinator_status'], $auditsByNumber, $coordinatorsByCategory);
 
         $totalAllocation = (float) $records->sum(
             fn (BapNumber $r) => $r->nbhItems->sum(fn ($item) => (float) $item->amount)
         );
 
+        $coordMetaById = [];
+        foreach ($records as $r) {
+            $coordMetaById[$r->id] = $this->resolveCoordinatorMeta($r, $auditsByNumber, $coordinatorsByCategory);
+        }
+
+        $coordinatorUnapproved = collect($coordMetaById)
+            ->filter(fn (array $m) => in_array($m['status'], ['PENDING', 'NOT_REQUESTED', 'REJECTED'], true))
+            ->count();
+        $coordinatorPending = collect($coordMetaById)
+            ->filter(fn (array $m) => $m['status'] === 'PENDING')
+            ->count();
+        $coordinatorApproved = collect($coordMetaById)
+            ->filter(fn (array $m) => $m['status'] === 'APPROVED')
+            ->count();
+
         $summary = [
-            'total'                => $records->count(),
-            'pending'              => $records->where('status', BapNumber::STATUS_PENDING)->count(),
-            'selesai'              => $records->where('status', BapNumber::STATUS_SELESAI)->count(),
-            'checked_count'        => $records->where('is_checked', true)->count(),
-            'synced_count'         => $records->filter(fn ($r) => $r->bap_id || $r->audit_document_id)->count(),
-            'total_nominal'        => (float) $records->sum(fn ($r) => (float) ($r->nominal ?? 0)),
-            'total_nbh_allocation' => $totalAllocation,
+            'total'                  => $records->count(),
+            'pending'                => $records->where('status', BapNumber::STATUS_PENDING)->count(),
+            'selesai'                => $records->where('status', BapNumber::STATUS_SELESAI)->count(),
+            'coordinator_unapproved' => $coordinatorUnapproved,
+            'coordinator_pending'    => $coordinatorPending,
+            'coordinator_approved'   => $coordinatorApproved,
+            'checked_count'          => $records->where('is_checked', true)->count(),
+            'synced_count'           => $records->filter(fn ($r) => $r->bap_id || $r->audit_document_id)->count(),
+            'total_nominal'          => (float) $records->sum(fn ($r) => (float) ($r->nominal ?? 0)),
+            'total_nbh_allocation'   => $totalAllocation,
         ];
 
         $entities = BusinessEntity::active()
@@ -135,7 +157,8 @@ class BapCheckerRegistryService
             $categoryId = (int) $filters['audit_category_id'];
             $bapNumberOptionsQuery->where(function (Builder $q) use ($categoryId) {
                 $q->whereHas('auditDocument.audit', fn (Builder $aq) => $aq->where('category_id', $categoryId))
-                    ->orWhereHas('bap.audit', fn (Builder $bq) => $bq->where('category_id', $categoryId));
+                    ->orWhereHas('bap.audit', fn (Builder $bq) => $bq->where('category_id', $categoryId))
+                    ->orWhereIn('formatted_bap_number', Audit::where('category_id', $categoryId)->select('audit_number'));
             });
         }
         if ($filters['business_entity'] !== '') {
@@ -145,6 +168,13 @@ class BapCheckerRegistryService
                     ->orWhere('bank_burden_entity', $entity)
                     ->orWhereJsonContains('business_entities', $entity);
             });
+        }
+        [$optDateFrom, $optDateTo] = $this->resolveDateBounds($filters);
+        if ($optDateFrom !== null) {
+            $bapNumberOptionsQuery->whereDate('bap_date', '>=', $optDateFrom);
+        }
+        if ($optDateTo !== null) {
+            $bapNumberOptionsQuery->whereDate('bap_date', '<=', $optDateTo);
         }
 
         $bapNumberOptions = $bapNumberOptionsQuery
@@ -163,27 +193,15 @@ class BapCheckerRegistryService
             ->values()
             ->all();
 
-        $unlinkedNumbers = $records
-            ->filter(fn (BapNumber $r) => !$r->auditDocument?->audit && !$r->bap?->audit && filled($r->formatted_bap_number))
-            ->pluck('formatted_bap_number')
-            ->unique()
-            ->values();
-
-        $auditsByNumber = $unlinkedNumbers->isNotEmpty()
-            ? Audit::query()
-                ->with(['category:id,name', 'documents' => fn ($q) => $q->where('document_type', 'LHP')
-                    ->select(['id', 'audit_id', 'document_type', 'title', 'file_path', 'file_name'])
-                    ->latest('id')])
-                ->whereIn('audit_number', $unlinkedNumbers->all())
-                ->get()
-                ->keyBy('audit_number')
-            : collect();
-
         return [
             'filters' => $filters,
             'records' => $records,
             'payload' => [
-                'items'            => $records->map(fn (BapNumber $item) => $this->serializeItem($item, $auditsByNumber))->values(),
+                'items'            => $records->map(fn (BapNumber $item) => $this->serializeItem(
+                    $item,
+                    $auditsByNumber,
+                    $coordMetaById[$item->id] ?? null
+                ))->values(),
                 'salaryRecap'      => $this->buildSalaryRecap($records),
                 'summary'          => $summary,
                 'filters'          => $filters,
@@ -225,8 +243,32 @@ class BapCheckerRegistryService
             ->orderBy('id')
             ->each(fn (AuditDocument $doc) => BapNumber::syncFromAuditDocument($doc));
 
+        // Also auto-sync Audits whose audit_number already uses BAP format (e.g. "408/INTERNAL AUDIT/AF/XII/2026")
+        // even if no BAP file was uploaded yet.
+        $existingNumbers = BapNumber::withTrashed()
+            ->whereNotNull('formatted_bap_number')
+            ->pluck('formatted_bap_number')
+            ->flip();
+
+        Audit::query()
+            ->where(function (Builder $q) {
+                $q->where('audit_number', 'like', '%/INTERNAL AUDIT/%')
+                    ->orWhere('audit_number', 'like', '%/INTERNALAUDIT/%');
+            })
+            ->whereDoesntHave('documents', fn (Builder $dq) => $dq->where('document_type', 'BAP'))
+            ->whereNotIn('id', Bap::withTrashed()->whereNotNull('audit_id')->select('audit_id'))
+            ->with(['store', 'auditor', 'category', 'findings'])
+            ->orderBy('id')
+            ->each(function (Audit $audit) use ($existingNumbers) {
+                $num = trim((string) ($audit->audit_number ?? ''));
+                if ($num === '' || isset($existingNumbers[$num])) {
+                    return;
+                }
+                BapNumber::syncFromAudit($audit);
+            });
+
         // Pull latest NBH/NBL totals from My Audit findings for unchecked single-BAP records still at 0
-        BapNumber::query()
+        $zeroNominalRecords = BapNumber::query()
             ->where('is_checked', false)
             ->where('status', '!=', BapNumber::STATUS_SELESAI)
             ->where(function (Builder $q) {
@@ -235,53 +277,70 @@ class BapCheckerRegistryService
                     ->orWhere('nbl_amount', '<=', 0)
                     ->orWhereNull('nbl_amount');
             })
-            ->where(function (Builder $q) {
-                $q->whereNotNull('audit_document_id')
-                    ->orWhereNotNull('bap_id');
-            })
             ->with([
                 'auditDocument.audit.findings:id,audit_id,loss_amount,surplus_amount,severity',
                 'auditDocument.audit.documents:id,audit_id,document_type',
                 'bap.audit.findings:id,audit_id,loss_amount,surplus_amount,severity',
                 'bap.audit.documents:id,audit_id,document_type',
             ])
-            ->each(function (BapNumber $record) {
-                $audit = $record->auditDocument?->audit ?: $record->bap?->audit;
-                if (!$audit || $audit->findings->isEmpty()) {
-                    return;
-                }
+            ->get();
 
-                $bapDocsCount = $audit->documents->where('document_type', 'BAP')->count();
-                if ($bapDocsCount > 1) {
-                    return;
-                }
+        $unlinkedZeroNums = $zeroNominalRecords
+            ->filter(fn (BapNumber $r) => !$r->auditDocument?->audit && !$r->bap?->audit && filled($r->formatted_bap_number))
+            ->pluck('formatted_bap_number')
+            ->unique()
+            ->values();
 
-                $auditNbh = (float) $audit->findings->sum('loss_amount');
-                $auditNbl = (float) $audit->findings->sum('surplus_amount');
-                $dirty = false;
+        $auditsForZeroPull = $unlinkedZeroNums->isNotEmpty()
+            ? Audit::query()
+                ->with([
+                    'findings:id,audit_id,loss_amount,surplus_amount,severity',
+                    'documents:id,audit_id,document_type',
+                ])
+                ->whereIn('audit_number', $unlinkedZeroNums->all())
+                ->get()
+                ->keyBy('audit_number')
+            : collect();
 
-                if ((float) ($record->nominal ?? 0) <= 0 && $auditNbh > 0) {
-                    $record->nominal = $auditNbh;
-                    $dirty = true;
+        foreach ($zeroNominalRecords as $record) {
+            $audit = $record->auditDocument?->audit
+                ?: $record->bap?->audit
+                ?: ($record->formatted_bap_number ? $auditsForZeroPull->get($record->formatted_bap_number) : null);
+            if (!$audit || $audit->findings->isEmpty()) {
+                continue;
+            }
+
+            $bapDocsCount = $audit->documents->where('document_type', 'BAP')->count();
+            if ($bapDocsCount > 1) {
+                continue;
+            }
+
+            $auditNbh = (float) $audit->findings->sum('loss_amount');
+            $auditNbl = (float) $audit->findings->sum('surplus_amount');
+            $dirty = false;
+
+            if ((float) ($record->nominal ?? 0) <= 0 && $auditNbh > 0) {
+                $record->nominal = $auditNbh;
+                $dirty = true;
+            }
+            if ((float) ($record->nbl_amount ?? 0) <= 0 && $auditNbl > 0) {
+                $record->nbl_amount = $auditNbl;
+                $dirty = true;
+            }
+            if ($dirty) {
+                $types = is_array($record->so_result_types) ? $record->so_result_types : [];
+                if ($auditNbh > 0 && !in_array('NBH', $types, true)) {
+                    $types = array_values(array_filter($types, fn ($t) => $t !== 'KESESUAIAN'));
+                    $types[] = 'NBH';
                 }
-                if ((float) ($record->nbl_amount ?? 0) <= 0 && $auditNbl > 0) {
-                    $record->nbl_amount = $auditNbl;
-                    $dirty = true;
+                if ($auditNbl > 0 && !in_array('NBL', $types, true)) {
+                    $types = array_values(array_filter($types, fn ($t) => $t !== 'KESESUAIAN'));
+                    $types[] = 'NBL';
                 }
-                if ($dirty) {
-                    $types = is_array($record->so_result_types) ? $record->so_result_types : [];
-                    if ($auditNbh > 0 && !in_array('NBH', $types, true)) {
-                        $types = array_values(array_filter($types, fn ($t) => $t !== 'KESESUAIAN'));
-                        $types[] = 'NBH';
-                    }
-                    if ($auditNbl > 0 && !in_array('NBL', $types, true)) {
-                        $types = array_values(array_filter($types, fn ($t) => $t !== 'KESESUAIAN'));
-                        $types[] = 'NBL';
-                    }
-                    $record->so_result_types = $types;
-                    $record->save();
-                }
-            });
+                $record->so_result_types = $types;
+                $record->save();
+            }
+        }
 
         // Sync receipt_proof from uploaded BAP document in My Audits into BAP register when empty
         BapNumber::query()
@@ -307,17 +366,279 @@ class BapCheckerRegistryService
     public function extractFilters(Request $request): array
     {
         return [
-            'search'            => trim((string) $request->input('search', '')),
-            'bap_number'        => trim((string) $request->input('bap_number', '')),
-            'audit_category_id' => trim((string) $request->input('audit_category_id', '')),
-            'business_entity'   => trim((string) $request->input('business_entity', '')),
-            'salary_entity'   => trim((string) $request->input('salary_entity', '')),
-            'period_label'    => trim((string) $request->input('period_label', '')),
-            'status'          => trim((string) $request->input('status', '')),
-            'so_result_type'  => trim((string) $request->input('so_result_type', '')),
-            'sort_by'         => (string) $request->input('sort_by', 'bap_date'),
-            'sort_dir'        => strtolower((string) $request->input('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc',
+            'search'             => trim((string) $request->input('search', '')),
+            'bap_number'         => trim((string) $request->input('bap_number', '')),
+            'audit_category_id'  => trim((string) $request->input('audit_category_id', '')),
+            'business_entity'    => trim((string) $request->input('business_entity', '')),
+            'salary_entity'      => trim((string) $request->input('salary_entity', '')),
+            'period_label'       => trim((string) $request->input('period_label', '')),
+            'date_range'         => $this->normalizeDateRange((string) $request->input('date_range', '')),
+            'date_from'          => $this->normalizeDateInput((string) $request->input('date_from', '')),
+            'date_to'            => $this->normalizeDateInput((string) $request->input('date_to', '')),
+            'status'             => trim((string) $request->input('status', '')),
+            'coordinator_status' => $this->normalizeCoordinatorStatus((string) $request->input('coordinator_status', '')),
+            'so_result_type'     => trim((string) $request->input('so_result_type', '')),
+            'sort_by'            => (string) $request->input('sort_by', 'bap_date'),
+            'sort_dir'           => strtolower((string) $request->input('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc',
         ];
+    }
+
+    private function normalizeCoordinatorStatus(string $value): string
+    {
+        $clean = strtoupper(trim($value));
+
+        return in_array($clean, ['UNAPPROVED', 'PENDING', 'NOT_REQUESTED', 'REJECTED', 'APPROVED'], true) ? $clean : '';
+    }
+
+    /**
+     * Fetch filtered records including coordinator_status post-filtering (used by exports).
+     *
+     * @param  array<string, string>  $filters
+     * @return Collection<int, BapNumber>
+     */
+    public function getFilteredRecords(array $filters): Collection
+    {
+        $records = $this->filteredQuery($filters)->get();
+        $auditsByNumber = $this->loadAuditsByNumber($records);
+        $coordinatorsByCategory = $this->loadCoordinatorsByCategory();
+
+        return $this->applyCoordinatorStatusFilter(
+            $records,
+            $filters['coordinator_status'] ?? '',
+            $auditsByNumber,
+            $coordinatorsByCategory
+        );
+    }
+
+    /**
+     * @param  Collection<int, BapNumber>  $records
+     * @return Collection<string, Audit>
+     */
+    public function loadAuditsByNumber(Collection $records): Collection
+    {
+        $unlinkedNumbers = $records
+            ->filter(fn (BapNumber $r) => !$r->auditDocument?->audit && !$r->bap?->audit && filled($r->formatted_bap_number))
+            ->pluck('formatted_bap_number')
+            ->unique()
+            ->values();
+
+        if ($unlinkedNumbers->isEmpty()) {
+            return collect();
+        }
+
+        return Audit::query()
+            ->with([
+                'category:id,name',
+                'latestClosureRequest.reviewer:id,name',
+                'closureCoordinators:id,name',
+                'documents' => fn ($q) => $q->where('document_type', 'LHP')
+                    ->select(['id', 'audit_id', 'document_type', 'title', 'file_path', 'file_name'])
+                    ->latest('id'),
+            ])
+            ->whereIn('audit_number', $unlinkedNumbers->all())
+            ->get()
+            ->keyBy('audit_number');
+    }
+
+    /**
+     * Preload active coordinator names mapped by audit_category_id to avoid N+1 queries.
+     *
+     * @return array<int, array<int, string>>
+     */
+    public function loadCoordinatorsByCategory(): array
+    {
+        $coordinators = User::query()
+            ->whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
+            ->where('is_active', true)
+            ->with('auditCategories:id')
+            ->orderBy('name')
+            ->get(['id', 'name', 'audit_category_id']);
+
+        $byCategory = [];
+        foreach ($coordinators as $coord) {
+            $catIds = $coord->auditCategories->pluck('id')->all();
+            if ($coord->audit_category_id) {
+                $catIds[] = (int) $coord->audit_category_id;
+            }
+            foreach (array_unique($catIds) as $cid) {
+                $cid = (int) $cid;
+                $byCategory[$cid] ??= [];
+                if (!in_array($coord->name, $byCategory[$cid], true)) {
+                    $byCategory[$cid][] = $coord->name;
+                }
+            }
+        }
+
+        return $byCategory;
+    }
+
+    /**
+     * Resolve coordinator approval status & responsible coordinator names for a BAP record.
+     *
+     * @param  Collection<string, Audit>|null  $auditsByNumber
+     * @param  array<int, array<int, string>>|null  $coordinatorsByCategory
+     * @return array{status: string, label: string, names: array<int, string>, reviewed_by: ?string, reviewed_at: ?string}
+     */
+    public function resolveCoordinatorMeta(
+        BapNumber $item,
+        ?Collection $auditsByNumber = null,
+        ?array $coordinatorsByCategory = null
+    ): array {
+        $linkedAudit = $item->auditDocument?->audit
+            ?? $item->bap?->audit
+            ?? ($auditsByNumber && filled($item->formatted_bap_number) ? $auditsByNumber->get($item->formatted_bap_number) : null);
+
+        if (!$linkedAudit) {
+            return [
+                'status'      => 'MANUAL',
+                'label'       => '-',
+                'names'       => [],
+                'reviewed_by' => null,
+                'reviewed_at' => null,
+            ];
+        }
+
+        $closure = $linkedAudit->latestClosureRequest;
+        $scheduledNames = $linkedAudit->relationLoaded('closureCoordinators')
+            ? $linkedAudit->closureCoordinators->pluck('name')->filter()->values()->all()
+            : [];
+
+        $responsibleNames = !empty($scheduledNames)
+            ? $scheduledNames
+            : ($linkedAudit->category_id && $coordinatorsByCategory !== null
+                ? ($coordinatorsByCategory[(int) $linkedAudit->category_id] ?? [])
+                : []);
+
+        $reviewedBy = $closure?->reviewer?->name;
+        $reviewedAt = $closure?->reviewed_at?->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i');
+
+        if ($linkedAudit->status === 'CLOSED' || $closure?->status === 'APPROVED') {
+            return [
+                'status'      => 'APPROVED',
+                'label'       => 'Approved',
+                'names'       => $reviewedBy ? [$reviewedBy] : $responsibleNames,
+                'reviewed_by' => $reviewedBy,
+                'reviewed_at' => $reviewedAt,
+            ];
+        }
+
+        if ($closure?->status === 'PENDING') {
+            return [
+                'status'      => 'PENDING',
+                'label'       => 'Menunggu',
+                'names'       => $responsibleNames,
+                'reviewed_by' => null,
+                'reviewed_at' => null,
+            ];
+        }
+
+        if ($closure?->status === 'REJECTED') {
+            return [
+                'status'      => 'REJECTED',
+                'label'       => 'Dikembalikan',
+                'names'       => $reviewedBy ? [$reviewedBy] : $responsibleNames,
+                'reviewed_by' => $reviewedBy,
+                'reviewed_at' => $reviewedAt,
+            ];
+        }
+
+        return [
+            'status'      => 'NOT_REQUESTED',
+            'label'       => 'Belum Diajukan',
+            'names'       => $responsibleNames,
+            'reviewed_by' => null,
+            'reviewed_at' => null,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, BapNumber>  $records
+     * @param  Collection<string, Audit>  $auditsByNumber
+     * @param  array<int, array<int, string>>  $coordinatorsByCategory
+     * @return Collection<int, BapNumber>
+     */
+    private function applyCoordinatorStatusFilter(
+        Collection $records,
+        string $coordinatorStatus,
+        Collection $auditsByNumber,
+        array $coordinatorsByCategory
+    ): Collection {
+        if ($coordinatorStatus === '') {
+            return $records;
+        }
+
+        return $records->filter(function (BapNumber $r) use ($coordinatorStatus, $auditsByNumber, $coordinatorsByCategory) {
+            $meta = $this->resolveCoordinatorMeta($r, $auditsByNumber, $coordinatorsByCategory);
+
+            if ($coordinatorStatus === 'UNAPPROVED') {
+                return in_array($meta['status'], ['PENDING', 'NOT_REQUESTED', 'REJECTED'], true);
+            }
+
+            return $meta['status'] === $coordinatorStatus;
+        })->values();
+    }
+
+    /**
+     * Resolve effective [startDate, endDate] bounds in Asia/Jakarta from preset or custom dates.
+     *
+     * @param  array<string, string>  $filters
+     * @return array{0: ?string, 1: ?string}
+     */
+    public function resolveDateBounds(array $filters): array
+    {
+        $range = $filters['date_range'] ?? '';
+        $today = Carbon::now('Asia/Jakarta')->startOfDay();
+
+        $presetDays = [
+            '7d'  => 7,
+            '30d' => 30,
+            '45d' => 45,
+            '90d' => 90,
+        ];
+
+        if (isset($presetDays[$range])) {
+            return [
+                $today->copy()->subDays($presetDays[$range])->toDateString(),
+                $today->toDateString(),
+            ];
+        }
+
+        $from = $this->normalizeDateInput((string) ($filters['date_from'] ?? ''));
+        $to = $this->normalizeDateInput((string) ($filters['date_to'] ?? ''));
+
+        if ($from === '' && $to === '') {
+            return [null, null];
+        }
+
+        if ($from !== '' && $to !== '' && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
+        return [
+            $from !== '' ? $from : null,
+            $to !== '' ? $to : null,
+        ];
+    }
+
+    private function normalizeDateRange(string $value): string
+    {
+        $clean = strtolower(trim($value));
+
+        return in_array($clean, ['7d', '30d', '45d', '90d', 'custom'], true) ? $clean : '';
+    }
+
+    private function normalizeDateInput(string $value): string
+    {
+        $clean = trim($value);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $clean)) {
+            return '';
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', $clean)->format('Y-m-d');
+        } catch (\Throwable) {
+            return '';
+        }
     }
 
     /**
@@ -328,14 +649,18 @@ class BapCheckerRegistryService
         $query = BapNumber::query()->with([
             'creator:id,name',
             'bap:id,audit_id,number,store_id,bap_date',
-            'bap.audit:id,category_id',
+            'bap.audit:id,category_id,status,audit_number',
             'bap.audit.category:id,name',
+            'bap.audit.latestClosureRequest.reviewer:id,name',
+            'bap.audit.closureCoordinators:id,name',
             'bap.audit.documents' => fn ($q) => $q->where('document_type', 'LHP')
                 ->select(['id', 'audit_id', 'document_type', 'title', 'file_path', 'file_name'])
                 ->latest('id'),
             'auditDocument:id,audit_id,document_type,title,file_path,file_name',
-            'auditDocument.audit:id,category_id',
+            'auditDocument.audit:id,category_id,status,audit_number',
             'auditDocument.audit.category:id,name',
+            'auditDocument.audit.latestClosureRequest.reviewer:id,name',
+            'auditDocument.audit.closureCoordinators:id,name',
             'auditDocument.audit.documents' => fn ($q) => $q->where('document_type', 'LHP')
                 ->select(['id', 'audit_id', 'document_type', 'title', 'file_path', 'file_name'])
                 ->latest('id'),
@@ -389,7 +714,8 @@ class BapCheckerRegistryService
             $categoryId = (int) $filters['audit_category_id'];
             $query->where(function (Builder $q) use ($categoryId) {
                 $q->whereHas('auditDocument.audit', fn (Builder $aq) => $aq->where('category_id', $categoryId))
-                    ->orWhereHas('bap.audit', fn (Builder $bq) => $bq->where('category_id', $categoryId));
+                    ->orWhereHas('bap.audit', fn (Builder $bq) => $bq->where('category_id', $categoryId))
+                    ->orWhereIn('formatted_bap_number', Audit::where('category_id', $categoryId)->select('audit_number'));
             });
         }
 
@@ -422,6 +748,14 @@ class BapCheckerRegistryService
 
         if (($filters['period_label'] ?? '') !== '') {
             $query->where('period_label', strtoupper($filters['period_label']));
+        }
+
+        [$dateFrom, $dateTo] = $this->resolveDateBounds($filters);
+        if ($dateFrom !== null) {
+            $query->whereDate('bap_date', '>=', $dateFrom);
+        }
+        if ($dateTo !== null) {
+            $query->whereDate('bap_date', '<=', $dateTo);
         }
 
         if ($filters['status'] !== '' && in_array($filters['status'], [BapNumber::STATUS_PENDING, BapNumber::STATUS_SELESAI], true)) {
@@ -511,15 +845,17 @@ class BapCheckerRegistryService
 
     /**
      * @param  Collection<string, Audit>|null  $auditsByNumber
+     * @param  array{status: string, label: string, names: array<int, string>, reviewed_by: ?string, reviewed_at: ?string}|null  $coordinatorMeta
      * @return array<string, mixed>
      */
-    public function serializeItem(BapNumber $item, ?Collection $auditsByNumber = null): array
+    public function serializeItem(BapNumber $item, ?Collection $auditsByNumber = null, ?array $coordinatorMeta = null): array
     {
         $itemsTotal = (float) $item->nbhItems->sum(fn ($r) => (float) $r->amount);
         $linkedAudit = $item->auditDocument?->audit
             ?? $item->bap?->audit
             ?? ($auditsByNumber && filled($item->formatted_bap_number) ? $auditsByNumber->get($item->formatted_bap_number) : null);
         $category = $linkedAudit?->category;
+        $coordMeta = $coordinatorMeta ?? $this->resolveCoordinatorMeta($item, $auditsByNumber);
         $attachmentUrl = $item->effectiveAttachmentUrl();
         $attachmentLabel = $item->effectiveAttachmentLabel();
 
@@ -638,9 +974,14 @@ class BapCheckerRegistryService
             'nbl_amount'              => (float) ($item->nbl_amount ?? 0),
             'nbh_additional_amount'   => (float) ($item->nbh_additional_amount ?? 0),
             'nbh_items_total'         => round($itemsTotal, 2),
-            'status'                  => $item->status,
-            'status_label'            => $item->statusLabel(),
-            'is_checked'              => (bool) $item->is_checked,
+            'status'                   => $item->status,
+            'status_label'             => $item->statusLabel(),
+            'coordinator_status'       => $coordMeta['status'],
+            'coordinator_status_label' => $coordMeta['label'],
+            'coordinator_names'        => $coordMeta['names'],
+            'coordinator_reviewed_by'  => $coordMeta['reviewed_by'],
+            'coordinator_reviewed_at'  => $coordMeta['reviewed_at'],
+            'is_checked'               => (bool) $item->is_checked,
             'checked_at_label'        => $item->checked_at?->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i'),
             'checked_by_name'         => $item->checkedByUser?->name,
             'instruction'             => $item->instruction,
