@@ -90,14 +90,21 @@ class FindingRecapExcelService
         $normalized = $this->normalizeExtraFilters($extraFilters);
         $findings = $this->findingsFor($storeId, $start, $end, $user, $normalized);
 
-        $statusTag = $this->statusFilterLabel($normalized['status']);
+        $statusTags = array_values(array_filter(array_map(
+            fn (string $s) => $this->statusFilterLabel($s),
+            $normalized['statuses']
+        )));
+        $statusFileTag = !empty($statusTags) ? implode('_', $statusTags) : null;
+        $statusDisplayLabel = !empty($statusTags)
+            ? implode(' + ', array_map(fn (string $t) => strtoupper(str_replace('_', ' ', $t)), $statusTags))
+            : null;
 
         $nameParts = ['Rekap_Temuan_Audit'];
         if ($store) {
             $nameParts[] = $store->code ?: $store->name;
         }
-        if ($statusTag) {
-            $nameParts[] = $statusTag;
+        if ($statusFileTag) {
+            $nameParts[] = $statusFileTag;
         }
         if ($normalized['severity']) {
             $nameParts[] = $normalized['severity'];
@@ -108,7 +115,7 @@ class FindingRecapExcelService
         $contextParts = array_filter([
             $store ? strtoupper($store->name) : null,
             $normalized['category'] ? strtoupper($normalized['category']) : null,
-            $statusTag ? 'STATUS: ' . strtoupper(str_replace('_', ' ', $statusTag)) : null,
+            $statusDisplayLabel ? 'STATUS: ' . $statusDisplayLabel : null,
             $normalized['severity'] ? 'SEVERITY: ' . strtoupper($normalized['severity']) : null,
         ]);
         $extraTitle = count($contextParts) ? implode(' | ', $contextParts) : null;
@@ -594,7 +601,7 @@ class FindingRecapExcelService
 
     /**
      * @param  array{status?: ?string, severity?: ?string, category?: ?string, search?: ?string}  $extraFilters
-     * @return array{status: ?string, severity: ?string, category: ?string, search: ?string}
+     * @return array{statuses: array<int, string>, severity: ?string, category: ?string, search: ?string}
      */
     private function normalizeExtraFilters(array $extraFilters): array
     {
@@ -609,8 +616,11 @@ class FindingRecapExcelService
             'OVERDUE',
             'UNCLOSED',
         ];
-        $statusRaw = strtoupper(trim((string) ($extraFilters['status'] ?? '')));
-        $status = in_array($statusRaw, $allowedStatuses, true) ? $statusRaw : null;
+        $statusRaw = trim((string) ($extraFilters['status'] ?? ''));
+        $statuses = array_values(array_unique(array_filter(
+            array_map(fn ($s) => strtoupper(trim($s)), explode(',', $statusRaw)),
+            fn ($s) => in_array($s, $allowedStatuses, true)
+        )));
 
         $allowedSeverities = ['MINOR', 'MEDIUM', 'MAJOR', 'CRITICAL', 'OBSERVATION', 'CONTINUOUS', 'KESESUAIAN'];
         $severityRaw = strtoupper(trim((string) ($extraFilters['severity'] ?? '')));
@@ -620,7 +630,7 @@ class FindingRecapExcelService
         $search = trim((string) ($extraFilters['search'] ?? ''));
 
         return [
-            'status'   => $status,
+            'statuses' => $statuses,
             'severity' => $severity,
             'category' => $category !== '' ? $category : null,
             'search'   => $search !== '' ? $search : null,
@@ -660,29 +670,35 @@ class FindingRecapExcelService
                 }
             });
 
-        $status = $extraFilters['status'] ?? null;
-        if ($status) {
-            if ($status === 'PROGRESS') {
-                $query->whereIn('findings.status', [
-                    Finding::STATUS_IN_PROGRESS,
-                    Finding::STATUS_WAITING_VERIFICATION,
-                    Finding::STATUS_VERIFIED,
-                ]);
-            } elseif ($status === 'OVERDUE') {
-                $query->overdue();
-            } elseif ($status === 'UNCLOSED') {
-                $query->where('findings.status', '!=', Finding::STATUS_CLOSED);
-            } elseif ($status === 'REVIEW') {
-                $query->where(function ($rq) {
-                    $rq->where('findings.status', Finding::STATUS_WAITING_VERIFICATION)
-                        ->orWhere(function ($sq) {
-                            $sq->where('findings.is_severity_locked', false)
-                                ->where('findings.status', '!=', Finding::STATUS_CLOSED);
-                        });
-                });
-            } else {
-                $query->where('findings.status', $status);
-            }
+        $statuses = $extraFilters['statuses'] ?? [];
+        if (!empty($statuses)) {
+            $query->where(function ($outer) use ($statuses) {
+                foreach ($statuses as $status) {
+                    $outer->orWhere(function ($sub) use ($status) {
+                        if ($status === 'PROGRESS') {
+                            $sub->whereIn('findings.status', [
+                                Finding::STATUS_IN_PROGRESS,
+                                Finding::STATUS_WAITING_VERIFICATION,
+                                Finding::STATUS_VERIFIED,
+                            ]);
+                        } elseif ($status === 'OVERDUE') {
+                            $sub->overdue();
+                        } elseif ($status === 'UNCLOSED') {
+                            $sub->where('findings.status', '!=', Finding::STATUS_CLOSED);
+                        } elseif ($status === 'REVIEW') {
+                            $sub->where(function ($rq) {
+                                $rq->where('findings.status', Finding::STATUS_WAITING_VERIFICATION)
+                                    ->orWhere(function ($sq) {
+                                        $sq->where('findings.is_severity_locked', false)
+                                            ->where('findings.status', '!=', Finding::STATUS_CLOSED);
+                                    });
+                            });
+                        } else {
+                            $sub->where('findings.status', $status);
+                        }
+                    });
+                }
+            });
         }
 
         $severity = $extraFilters['severity'] ?? null;

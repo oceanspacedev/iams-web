@@ -78,8 +78,12 @@ class DashboardAnalyticsService
             'OVERDUE',
             'UNCLOSED',
         ];
-        $statusRaw = strtoupper(trim((string) $request->query('status', '')));
-        $status = in_array($statusRaw, $allowedStatuses, true) ? $statusRaw : null;
+        $statusRaw = trim((string) $request->query('status', ''));
+        $statusList = array_values(array_unique(array_filter(
+            array_map(fn ($s) => strtoupper(trim($s)), explode(',', $statusRaw)),
+            fn ($s) => in_array($s, $allowedStatuses, true)
+        )));
+        $status = !empty($statusList) ? implode(',', $statusList) : null;
 
         return [
             'period'               => $period,
@@ -133,27 +137,36 @@ class DashboardAnalyticsService
             });
         }
 
-        if ($applyStatus && $filters['status']) {
-            if ($filters['status'] === 'PROGRESS') {
-                $query->whereIn('findings.status', [
-                    Finding::STATUS_IN_PROGRESS,
-                    Finding::STATUS_WAITING_VERIFICATION,
-                    Finding::STATUS_VERIFIED,
-                ]);
-            } elseif ($filters['status'] === 'OVERDUE') {
-                $query->overdue();
-            } elseif ($filters['status'] === 'UNCLOSED') {
-                $query->where('findings.status', '!=', Finding::STATUS_CLOSED);
-            } elseif ($filters['status'] === 'REVIEW') {
-                $query->where(function ($rq) {
-                    $rq->where('findings.status', Finding::STATUS_WAITING_VERIFICATION)
-                        ->orWhere(function ($sq) {
-                            $sq->where('findings.is_severity_locked', false)
-                                ->where('findings.status', '!=', Finding::STATUS_CLOSED);
+        if ($applyStatus && !empty($filters['status'])) {
+            $statuses = array_values(array_filter(array_map('trim', explode(',', (string) $filters['status']))));
+            if (count($statuses) > 0) {
+                $query->where(function ($outer) use ($statuses) {
+                    foreach ($statuses as $st) {
+                        $outer->orWhere(function ($sub) use ($st) {
+                            if ($st === 'PROGRESS') {
+                                $sub->whereIn('findings.status', [
+                                    Finding::STATUS_IN_PROGRESS,
+                                    Finding::STATUS_WAITING_VERIFICATION,
+                                    Finding::STATUS_VERIFIED,
+                                ]);
+                            } elseif ($st === 'OVERDUE') {
+                                $sub->overdue();
+                            } elseif ($st === 'UNCLOSED') {
+                                $sub->where('findings.status', '!=', Finding::STATUS_CLOSED);
+                            } elseif ($st === 'REVIEW') {
+                                $sub->where(function ($rq) {
+                                    $rq->where('findings.status', Finding::STATUS_WAITING_VERIFICATION)
+                                        ->orWhere(function ($sq) {
+                                            $sq->where('findings.is_severity_locked', false)
+                                                ->where('findings.status', '!=', Finding::STATUS_CLOSED);
+                                        });
+                                });
+                            } else {
+                                $sub->where('findings.status', $st);
+                            }
                         });
+                    }
                 });
-            } else {
-                $query->where('findings.status', $filters['status']);
             }
         }
 

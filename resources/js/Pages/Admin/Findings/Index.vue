@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import StatusMultiSelect from '@/Components/StatusMultiSelect.vue';
 import { formatRupiah } from '@/Utils/currency';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import Pagination from '@/Components/Pagination.vue';
@@ -36,6 +37,14 @@ const storeFilter = ref('');
 const periodFilter = ref('');
 const currentPage = ref(1);
 
+const STATUS_OPTIONS = [
+    { value: 'OPEN', label: 'Open', shortLabel: 'Open' },
+    { value: 'PROGRESS', label: 'On Progress', shortLabel: 'On Progress' },
+    { value: 'IN_PROGRESS', label: 'In Progress', shortLabel: 'In Progress' },
+    { value: 'REVIEW', label: 'Review', shortLabel: 'Review' },
+    { value: 'CLOSED', label: 'Closed', shortLabel: 'Closed' },
+];
+
 const exportUrl = computed(() => {
     const params = {};
     if (storeFilter.value) params.store_id = storeFilter.value;
@@ -48,18 +57,22 @@ const exportUrl = computed(() => {
 });
 
 const exportButtonLabel = computed(() => {
-    const labels = {
-        OPEN: 'Open',
-        PROGRESS: 'On Progress',
-        IN_PROGRESS: 'In Progress',
-        REVIEW: 'Review',
-        CLOSED: 'Closed',
-    };
-    const tag = labels[statusFilter.value];
-    return tag ? `Download Rekap (${tag})` : 'Download Rekap Temuan';
+    const selected = (statusFilter.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (!selected.length) return 'Download Rekap Temuan';
+    const map = new Map(STATUS_OPTIONS.map((o) => [o.value, o.shortLabel]));
+    const names = selected.map((v) => map.get(v) || v);
+    const label = names.length <= 2 ? names.join(', ') : `${names[0]}, ${names[1]} +${names.length - 2}`;
+    return `Download Rekap (${label})`;
 });
 
+const matchesSingleStatus = (f, st) => {
+    if (st === 'PROGRESS') return ['IN_PROGRESS', 'WAITING_VERIFICATION', 'VERIFIED'].includes(f.status);
+    if (st === 'REVIEW') return f.status === 'WAITING_VERIFICATION' || (!f.is_severity_locked && f.status !== 'CLOSED');
+    return f.status === st;
+};
+
 const filteredFindings = computed(() => {
+    const selectedStatuses = (statusFilter.value || '').split(',').map((s) => s.trim()).filter(Boolean);
     return props.findings.filter((f) => {
         const query = searchQuery.value.toLowerCase().trim();
         const matchesSearch =
@@ -68,13 +81,9 @@ const filteredFindings = computed(() => {
             (f.store && f.store.toLowerCase().includes(query)) ||
             (f.audit_number && f.audit_number.toLowerCase().includes(query));
 
-        const matchesStatus = !statusFilter.value
+        const matchesStatus = !selectedStatuses.length
             ? true
-            : statusFilter.value === 'PROGRESS'
-            ? ['IN_PROGRESS', 'WAITING_VERIFICATION', 'VERIFIED'].includes(f.status)
-            : statusFilter.value === 'REVIEW'
-            ? f.status === 'WAITING_VERIFICATION' || (!f.is_severity_locked && f.status !== 'CLOSED')
-            : f.status === statusFilter.value;
+            : selectedStatuses.some((st) => matchesSingleStatus(f, st));
         const matchesSeverity = !severityFilter.value || f.severity === severityFilter.value;
         const matchesCategory = !categoryFilter.value || f.category === categoryFilter.value;
         const matchesStore = !storeFilter.value || String(f.store_id) === storeFilter.value;
@@ -209,17 +218,13 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                         <option value="CONTINUOUS">Continuous</option>
                         <option value="KESESUAIAN">Kesesuaian</option>
                     </select>
-                    <select
+                    <StatusMultiSelect
                         v-model="statusFilter"
-                        class="w-full xl:w-36 h-8 py-1.5 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
-                    >
-                        <option value="">Semua Status</option>
-                        <option value="OPEN">Open</option>
-                        <option value="PROGRESS">On Progress</option>
-                        <option value="IN_PROGRESS">In Progress</option>
-                        <option value="REVIEW">Review</option>
-                        <option value="CLOSED">Closed</option>
-                    </select>
+                        :options="STATUS_OPTIONS"
+                        placeholder="Semua Status"
+                        size="sm"
+                        class="w-full xl:w-44"
+                    />
                 </div>
             </div>
         </div>

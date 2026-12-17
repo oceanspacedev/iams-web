@@ -79,7 +79,29 @@ class DashboardExcelExportService
         $entityLabel = !empty($filters['business_entity'])
             ? ($filters['business_entity'] === DashboardAnalyticsService::UNSET_ENTITY ? 'Belum Diisi' : $filters['business_entity'])
             : null;
-        $statusLabel = !empty($filters['status']) ? strtoupper($filters['status']) : null;
+        $statusLabel = null;
+        $statusFileTag = null;
+        if (!empty($filters['status'])) {
+            $statusMap = [
+                Finding::STATUS_OPEN                 => 'OPEN',
+                'PROGRESS'                           => 'ON PROGRESS',
+                Finding::STATUS_IN_PROGRESS          => 'IN PROGRESS',
+                Finding::STATUS_WAITING_VERIFICATION => 'WAITING VERIFY',
+                Finding::STATUS_VERIFIED             => 'VERIFIED',
+                Finding::STATUS_CLOSED               => 'CLOSED',
+                'REVIEW'                             => 'REVIEW',
+                'OVERDUE'                            => 'OVERDUE',
+                'UNCLOSED'                           => 'BELUM CLOSED',
+            ];
+            $parts = array_values(array_filter(array_map(
+                fn ($s) => $statusMap[strtoupper(trim($s))] ?? strtoupper(trim($s)),
+                explode(',', (string) $filters['status'])
+            )));
+            if (!empty($parts)) {
+                $statusLabel = implode(' + ', $parts);
+                $statusFileTag = implode('_', array_map(fn ($p) => str_replace(' ', '_', $p), $parts));
+            }
+        }
 
         $periodDisplay = 'All Periode';
         $periodFileTag = 'All_Periode';
@@ -133,8 +155,8 @@ class DashboardExcelExportService
         if ($entityLabel) {
             $nameParts[] = $entityLabel;
         }
-        if ($statusLabel) {
-            $nameParts[] = $statusLabel;
+        if ($statusFileTag) {
+            $nameParts[] = $statusFileTag;
         }
         $nameParts[] = $periodFileTag;
         $filename = $this->safeFilename(implode('_', $nameParts)) . '.xlsx';

@@ -85,7 +85,7 @@ class FindingController extends Controller
         $validated = $request->validate([
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'period'   => ['nullable', 'date_format:Y-m'],
-            'status'   => ['nullable', 'string', 'max:40'],
+            'status'   => ['nullable', 'string', 'max:200'],
             'severity' => ['nullable', 'string', 'max:40'],
             'category' => ['nullable', 'string', 'max:150'],
             'search'   => ['nullable', 'string', 'max:200'],

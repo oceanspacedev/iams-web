@@ -52,7 +52,19 @@ class FindingAndDashboardExportTest extends TestCase
         $this->assertStringNotContainsString('TEMUAN_STATUS_OPEN_UNIK', $progText);
         $this->assertStringNotContainsString('TEMUAN_STATUS_CLOSED_UNIK', $progText);
 
-        // 3. Dashboard export with no status filter exports all 3
+        // 3. Dashboard export with multi-status OPEN,PROGRESS exports OPEN + PROGRESS only (excludes CLOSED)
+        $multiRes = $this->actingAs($admin)
+            ->get(route('admin.dashboard.export', ['status' => 'OPEN,PROGRESS']))
+            ->assertOk();
+
+        $multiText = $this->readXlsxText($multiRes->getFile()->getPathname(), 'DATA TEMUAN');
+        $this->assertStringContainsString('TEMUAN_STATUS_OPEN_UNIK', $multiText);
+        $this->assertStringContainsString('TEMUAN_STATUS_PROGRESS_UNIK', $multiText);
+        $this->assertStringContainsString('TEMUAN_STATUS_WAIT_UNIK', $multiText);
+        $this->assertStringNotContainsString('TEMUAN_STATUS_CLOSED_UNIK', $multiText);
+        $this->assertStringContainsString('STATUS: OPEN + ON PROGRESS', $multiText);
+
+        // 4. Dashboard export with no status filter exports all
         $allRes = $this->actingAs($admin)
             ->get(route('admin.dashboard.export'))
             ->assertOk();
@@ -86,6 +98,17 @@ class FindingAndDashboardExportTest extends TestCase
         $this->assertStringContainsString('TEMUAN_STATUS_WAIT_UNIK', $progText);
         $this->assertStringNotContainsString('TEMUAN_STATUS_OPEN_UNIK', $progText);
         $this->assertStringNotContainsString('TEMUAN_STATUS_CLOSED_UNIK', $progText);
+
+        // Multi-status OPEN,PROGRESS only (excludes CLOSED)
+        $multiRes = $this->actingAs($admin)
+            ->get(route('admin.findings.export', ['status' => 'OPEN,PROGRESS']))
+            ->assertOk();
+        $multiText = $this->readXlsxText($multiRes->getFile()->getPathname());
+        $this->assertStringContainsString('TEMUAN_STATUS_OPEN_UNIK', $multiText);
+        $this->assertStringContainsString('TEMUAN_STATUS_PROGRESS_UNIK', $multiText);
+        $this->assertStringContainsString('TEMUAN_STATUS_WAIT_UNIK', $multiText);
+        $this->assertStringNotContainsString('TEMUAN_STATUS_CLOSED_UNIK', $multiText);
+        $this->assertStringContainsString('STATUS: OPEN + ON PROGRESS', $multiText);
 
         // ALL (no status filter)
         $allRes = $this->actingAs($admin)

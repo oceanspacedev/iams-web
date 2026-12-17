@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import StatusMultiSelect from '@/Components/StatusMultiSelect.vue';
 import SeverityBadge from '@/Components/SeverityBadge.vue';
 import Pagination from '@/Components/Pagination.vue';
 import { formatRupiah } from '@/Utils/currency';
@@ -36,6 +37,18 @@ const props = defineProps({
         default: () => [],
     },
 });
+
+const DASHBOARD_STATUS_OPTIONS = [
+    { value: 'OPEN', label: 'Open', shortLabel: 'Open' },
+    { value: 'PROGRESS', label: 'On Progress (Semua Progress)', shortLabel: 'On Progress' },
+    { value: 'IN_PROGRESS', label: 'In Progress', shortLabel: 'In Progress' },
+    { value: 'WAITING_VERIFICATION', label: 'Waiting Verification', shortLabel: 'Waiting Verify' },
+    { value: 'VERIFIED', label: 'Verified', shortLabel: 'Verified' },
+    { value: 'REVIEW', label: 'Review', shortLabel: 'Review' },
+    { value: 'CLOSED', label: 'Closed', shortLabel: 'Closed' },
+    { value: 'OVERDUE', label: 'Overdue (Lewat Deadline)', shortLabel: 'Overdue' },
+    { value: 'UNCLOSED', label: 'Belum Closed', shortLabel: 'Belum Closed' },
+];
 
 const MONTH_OPTIONS = [
     { value: '1', label: 'Januari' },
@@ -360,20 +373,17 @@ const deadlineMeta = (f) => {
                                 <option v-for="ent in filter_options.entities" :key="ent.value" :value="ent.value">{{ ent.label }}</option>
                             </select>
                         </label>
-                        <label class="dashboard-field" for="dash-filter-status">Status temuan
-                            <select id="dash-filter-status" v-model="localFilters.status" @change="applyFilters">
-                                <option value="">Semua Status</option>
-                                <option value="OPEN">Open</option>
-                                <option value="PROGRESS">On Progress (Semua Progress)</option>
-                                <option value="IN_PROGRESS">In Progress</option>
-                                <option value="WAITING_VERIFICATION">Waiting Verification</option>
-                                <option value="VERIFIED">Verified</option>
-                                <option value="REVIEW">Review</option>
-                                <option value="CLOSED">Closed</option>
-                                <option value="OVERDUE">Overdue (Lewat Deadline)</option>
-                                <option value="UNCLOSED">Belum Closed</option>
-                            </select>
-                        </label>
+                        <div class="dashboard-field">
+                            <span>Status temuan</span>
+                            <StatusMultiSelect
+                                id="dash-filter-status"
+                                v-model="localFilters.status"
+                                :options="DASHBOARD_STATUS_OPTIONS"
+                                placeholder="Semua Status"
+                                size="md"
+                                @change="applyFilters"
+                            />
+                        </div>
                     </div>
                     <div class="dashboard-period min-w-0">
                         <div class="mb-1.5 flex items-center justify-between gap-2 text-xs leading-4">
