@@ -73,28 +73,50 @@ class FindingRecapExcelService
     // ---------------------------------------------------------------------
 
     /**
-     * Rekap temuan untuk satu toko / satu bulan (atau semua).
+     * Rekap temuan untuk satu toko / satu bulan / status tertentu (atau semua).
      *
      * @param  string|null  $period  format Y-m, null = semua periode
+     * @param  array{status?: ?string, severity?: ?string, category?: ?string, search?: ?string}  $extraFilters
      */
-    public function findings(?int $storeId = null, ?string $period = null, ?User $user = null): BinaryFileResponse
-    {
+    public function findings(
+        ?int $storeId = null,
+        ?string $period = null,
+        ?User $user = null,
+        array $extraFilters = []
+    ): BinaryFileResponse {
         [$start, $end] = $this->periodRange($period);
         $store = $storeId ? Store::find($storeId) : null;
 
-        $findings = $this->findingsFor($storeId, $start, $end, $user);
+        $normalized = $this->normalizeExtraFilters($extraFilters);
+        $findings = $this->findingsFor($storeId, $start, $end, $user, $normalized);
+
+        $statusTag = $this->statusFilterLabel($normalized['status']);
 
         $nameParts = ['Rekap_Temuan_Audit'];
         if ($store) {
             $nameParts[] = $store->code ?: $store->name;
         }
+        if ($statusTag) {
+            $nameParts[] = $statusTag;
+        }
+        if ($normalized['severity']) {
+            $nameParts[] = $normalized['severity'];
+        }
         $nameParts[] = $start ? $this->monthLabel($start, true) : 'Semua_Periode';
         $filename = $this->safeFilename(implode('_', $nameParts)) . '.xlsx';
 
-        return $this->write($filename, function (Writer $writer) use ($findings, $start, $end, $store) {
+        $contextParts = array_filter([
+            $store ? strtoupper($store->name) : null,
+            $normalized['category'] ? strtoupper($normalized['category']) : null,
+            $statusTag ? 'STATUS: ' . strtoupper(str_replace('_', ' ', $statusTag)) : null,
+            $normalized['severity'] ? 'SEVERITY: ' . strtoupper($normalized['severity']) : null,
+        ]);
+        $extraTitle = count($contextParts) ? implode(' | ', $contextParts) : null;
+
+        return $this->write($filename, function (Writer $writer) use ($findings, $start, $end, $extraTitle) {
             $sheet = $writer->getCurrentSheet();
             $sheet->setName($start ? $this->monthLabel($start) : 'REKAP TEMUAN');
-            $this->writeFindingSheet($writer, $findings, $start, $end, $store);
+            $this->writeFindingSheet($writer, $findings, $start, $end, null, $extraTitle);
         });
     }
 
@@ -570,9 +592,63 @@ class FindingRecapExcelService
     // Data helpers
     // ---------------------------------------------------------------------
 
-    private function findingsFor(?int $storeId, ?Carbon $start, ?Carbon $end, ?User $user = null): Collection
+    /**
+     * @param  array{status?: ?string, severity?: ?string, category?: ?string, search?: ?string}  $extraFilters
+     * @return array{status: ?string, severity: ?string, category: ?string, search: ?string}
+     */
+    private function normalizeExtraFilters(array $extraFilters): array
     {
-        return Finding::query()
+        $allowedStatuses = [
+            Finding::STATUS_OPEN,
+            Finding::STATUS_IN_PROGRESS,
+            Finding::STATUS_WAITING_VERIFICATION,
+            Finding::STATUS_VERIFIED,
+            Finding::STATUS_CLOSED,
+            'PROGRESS',
+            'REVIEW',
+            'OVERDUE',
+            'UNCLOSED',
+        ];
+        $statusRaw = strtoupper(trim((string) ($extraFilters['status'] ?? '')));
+        $status = in_array($statusRaw, $allowedStatuses, true) ? $statusRaw : null;
+
+        $allowedSeverities = ['MINOR', 'MEDIUM', 'MAJOR', 'CRITICAL', 'OBSERVATION', 'CONTINUOUS', 'KESESUAIAN'];
+        $severityRaw = strtoupper(trim((string) ($extraFilters['severity'] ?? '')));
+        $severity = in_array($severityRaw, $allowedSeverities, true) ? $severityRaw : null;
+
+        $category = trim((string) ($extraFilters['category'] ?? ''));
+        $search = trim((string) ($extraFilters['search'] ?? ''));
+
+        return [
+            'status'   => $status,
+            'severity' => $severity,
+            'category' => $category !== '' ? $category : null,
+            'search'   => $search !== '' ? $search : null,
+        ];
+    }
+
+    private function statusFilterLabel(?string $status): ?string
+    {
+        return match ($status) {
+            Finding::STATUS_OPEN                 => 'OPEN',
+            'PROGRESS'                           => 'ON_PROGRESS',
+            Finding::STATUS_IN_PROGRESS          => 'IN_PROGRESS',
+            Finding::STATUS_WAITING_VERIFICATION => 'WAITING_VERIFICATION',
+            Finding::STATUS_VERIFIED             => 'VERIFIED',
+            Finding::STATUS_CLOSED               => 'CLOSED',
+            'REVIEW'                             => 'REVIEW',
+            'OVERDUE'                            => 'OVERDUE',
+            'UNCLOSED'                           => 'BELUM_CLOSED',
+            default                              => null,
+        };
+    }
+
+    /**
+     * @param  array{status?: ?string, severity?: ?string, category?: ?string, search?: ?string}  $extraFilters
+     */
+    private function findingsFor(?int $storeId, ?Carbon $start, ?Carbon $end, ?User $user = null, array $extraFilters = []): Collection
+    {
+        $query = Finding::query()
             ->with(['audit.store', 'audit.auditor', 'audit.auditors', 'audit.category', 'category', 'sop', 'actionPlan'])
             ->when($user, fn ($q) => $q->visibleToUser($user))
             ->whereHas('audit', function ($q) use ($storeId, $start, $end) {
@@ -582,7 +658,72 @@ class FindingRecapExcelService
                 if ($start && $end) {
                     $q->whereBetween('audit_date', [$start->toDateString(), $end->toDateString()]);
                 }
-            })
+            });
+
+        $status = $extraFilters['status'] ?? null;
+        if ($status) {
+            if ($status === 'PROGRESS') {
+                $query->whereIn('findings.status', [
+                    Finding::STATUS_IN_PROGRESS,
+                    Finding::STATUS_WAITING_VERIFICATION,
+                    Finding::STATUS_VERIFIED,
+                ]);
+            } elseif ($status === 'OVERDUE') {
+                $query->overdue();
+            } elseif ($status === 'UNCLOSED') {
+                $query->where('findings.status', '!=', Finding::STATUS_CLOSED);
+            } elseif ($status === 'REVIEW') {
+                $query->where(function ($rq) {
+                    $rq->where('findings.status', Finding::STATUS_WAITING_VERIFICATION)
+                        ->orWhere(function ($sq) {
+                            $sq->where('findings.is_severity_locked', false)
+                                ->where('findings.status', '!=', Finding::STATUS_CLOSED);
+                        });
+                });
+            } else {
+                $query->where('findings.status', $status);
+            }
+        }
+
+        $severity = $extraFilters['severity'] ?? null;
+        if ($severity) {
+            if ($severity === 'MAJOR') {
+                $query->whereIn('findings.severity', ['MAJOR', 'CRITICAL']);
+            } elseif ($severity === 'MINOR') {
+                $query->whereIn('findings.severity', ['MINOR', 'OBSERVATION']);
+            } else {
+                $query->where('findings.severity', $severity);
+            }
+        }
+
+        $category = $extraFilters['category'] ?? null;
+        if ($category) {
+            if (is_numeric($category)) {
+                $catId = (int) $category;
+                $query->where(function ($cq) use ($catId) {
+                    $cq->where('findings.category_id', $catId)
+                        ->orWhereHas('audit', fn ($aq) => $aq->where('category_id', $catId));
+                });
+            } else {
+                $query->where(function ($cq) use ($category) {
+                    $cq->whereHas('audit.category', fn ($aq) => $aq->where('name', $category))
+                        ->orWhereHas('category', fn ($fq) => $fq->where('name', $category));
+                });
+            }
+        }
+
+        $search = $extraFilters['search'] ?? null;
+        if ($search) {
+            $like = '%' . $search . '%';
+            $query->where(function ($sq) use ($like) {
+                $sq->where('findings.finding', 'like', $like)
+                    ->orWhereHas('audit', fn ($aq) => $aq->where('audit_number', 'like', $like))
+                    ->orWhereHas('audit.store', fn ($stq) => $stq->where('name', 'like', $like))
+                    ->orWhereHas('audit.auditor', fn ($auq) => $auq->where('name', 'like', $like));
+            });
+        }
+
+        return $query
             ->get()
             ->filter(fn (Finding $f) => $f->audit && $f->audit->audit_date)
             ->sortBy(fn (Finding $f) => sprintf(

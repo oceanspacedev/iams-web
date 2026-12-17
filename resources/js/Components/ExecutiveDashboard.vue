@@ -138,7 +138,7 @@ const toggleEntityFilter = (entityValue) => {
 };
 
 const findingQuickStatus = computed({
-    get: () => (['OPEN', 'REVIEW', 'CLOSED'].includes(localFilters.value.status) ? localFilters.value.status : ''),
+    get: () => (['OPEN', 'PROGRESS', 'REVIEW', 'CLOSED'].includes(localFilters.value.status) ? localFilters.value.status : ''),
     set: (val) => {
         localFilters.value.status = val;
         applyFilters();
@@ -216,7 +216,7 @@ const donutSegments = computed(() => {
 
     const raw = [
         { key: 'OPEN', label: 'Open', count: open, color: '#dc2626' },
-        { key: 'IN_PROGRESS', label: 'Progress', count: progress, color: '#d97706' },
+        { key: 'PROGRESS', label: 'Progress', count: progress, color: '#d97706' },
         { key: 'CLOSED', label: 'Closed', count: closed, color: '#059669' },
     ];
 
@@ -364,10 +364,11 @@ const deadlineMeta = (f) => {
                             <select id="dash-filter-status" v-model="localFilters.status" @change="applyFilters">
                                 <option value="">Semua Status</option>
                                 <option value="OPEN">Open</option>
-                                <option value="REVIEW">Review</option>
+                                <option value="PROGRESS">On Progress (Semua Progress)</option>
                                 <option value="IN_PROGRESS">In Progress</option>
                                 <option value="WAITING_VERIFICATION">Waiting Verification</option>
                                 <option value="VERIFIED">Verified</option>
+                                <option value="REVIEW">Review</option>
                                 <option value="CLOSED">Closed</option>
                                 <option value="OVERDUE">Overdue (Lewat Deadline)</option>
                                 <option value="UNCLOSED">Belum Closed</option>
@@ -751,6 +752,7 @@ const deadlineMeta = (f) => {
                         v-for="tab in [
                             { value: '', label: 'Semua' },
                             { value: 'OPEN', label: 'Open' },
+                            { value: 'PROGRESS', label: 'Progress' },
                             { value: 'REVIEW', label: 'Review' },
                             { value: 'CLOSED', label: 'Closed' },
                         ]"

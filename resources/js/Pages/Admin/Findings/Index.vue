@@ -40,7 +40,23 @@ const exportUrl = computed(() => {
     const params = {};
     if (storeFilter.value) params.store_id = storeFilter.value;
     if (periodFilter.value) params.period = periodFilter.value;
+    if (statusFilter.value) params.status = statusFilter.value;
+    if (severityFilter.value) params.severity = severityFilter.value;
+    if (categoryFilter.value) params.category = categoryFilter.value;
+    if (searchQuery.value.trim()) params.search = searchQuery.value.trim();
     return route('admin.findings.export', params);
+});
+
+const exportButtonLabel = computed(() => {
+    const labels = {
+        OPEN: 'Open',
+        PROGRESS: 'On Progress',
+        IN_PROGRESS: 'In Progress',
+        REVIEW: 'Review',
+        CLOSED: 'Closed',
+    };
+    const tag = labels[statusFilter.value];
+    return tag ? `Download Rekap (${tag})` : 'Download Rekap Temuan';
 });
 
 const filteredFindings = computed(() => {
@@ -54,6 +70,8 @@ const filteredFindings = computed(() => {
 
         const matchesStatus = !statusFilter.value
             ? true
+            : statusFilter.value === 'PROGRESS'
+            ? ['IN_PROGRESS', 'WAITING_VERIFICATION', 'VERIFIED'].includes(f.status)
             : statusFilter.value === 'REVIEW'
             ? f.status === 'WAITING_VERIFICATION' || (!f.is_severity_locked && f.status !== 'CLOSED')
             : f.status === statusFilter.value;
@@ -134,9 +152,9 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                 <a
                     :href="exportUrl"
                     class="inline-flex h-8 items-center justify-center rounded bg-blue-600 px-3.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-blue-700 whitespace-nowrap"
-                    title="Unduh file Excel rekap temuan sesuai pilihan toko dan bulan"
+                    title="Unduh file Excel rekap temuan sesuai filter aktif"
                 >
-                    Download Rekap Temuan
+                    {{ exportButtonLabel }}
                 </a>
             </div>
         </div>
@@ -197,8 +215,9 @@ const periodOptions = computed(() => [{ value: '', label: 'Semua Bulan' }, ...pr
                     >
                         <option value="">Semua Status</option>
                         <option value="OPEN">Open</option>
-                        <option value="REVIEW">Review</option>
+                        <option value="PROGRESS">On Progress</option>
                         <option value="IN_PROGRESS">In Progress</option>
+                        <option value="REVIEW">Review</option>
                         <option value="CLOSED">Closed</option>
                     </select>
                 </div>

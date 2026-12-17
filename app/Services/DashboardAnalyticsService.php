@@ -73,6 +73,7 @@ class DashboardAnalyticsService
             Finding::STATUS_WAITING_VERIFICATION,
             Finding::STATUS_VERIFIED,
             Finding::STATUS_CLOSED,
+            'PROGRESS',
             'REVIEW',
             'OVERDUE',
             'UNCLOSED',
@@ -133,7 +134,13 @@ class DashboardAnalyticsService
         }
 
         if ($applyStatus && $filters['status']) {
-            if ($filters['status'] === 'OVERDUE') {
+            if ($filters['status'] === 'PROGRESS') {
+                $query->whereIn('findings.status', [
+                    Finding::STATUS_IN_PROGRESS,
+                    Finding::STATUS_WAITING_VERIFICATION,
+                    Finding::STATUS_VERIFIED,
+                ]);
+            } elseif ($filters['status'] === 'OVERDUE') {
                 $query->overdue();
             } elseif ($filters['status'] === 'UNCLOSED') {
                 $query->where('findings.status', '!=', Finding::STATUS_CLOSED);

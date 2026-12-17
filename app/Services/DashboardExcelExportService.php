@@ -618,8 +618,8 @@ class DashboardExcelExportService
             $sheet->getStyle("D{$rStore}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
             $sheet->getStyle("D{$rStore}")->getNumberFormat()->setFormatCode('#,##0');
             $sheet->getStyle("E{$rStore}:F{$rStore}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
-            $sheet->getStyle("E{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($topStores->sum('loss')));
-            $sheet->getStyle("F{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($topStores->sum('surplus')));
+            $sheet->getStyle("E{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($storeRows->sum('loss')));
+            $sheet->getStyle("F{$rStore}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($storeRows->sum('surplus')));
             $rowHeights[$rStore] = max($rowHeights[$rStore] ?? 21, 21);
             $rStore++;
         }
@@ -758,7 +758,7 @@ class DashboardExcelExportService
             $sheet->getStyle("I{$rCat}:K{$rCat}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
             $sheet->getStyle("I{$rCat}:K{$rCat}")->getNumberFormat()->setFormatCode('#,##0');
             $sheet->getStyle("L{$rCat}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setIndent(1);
-            $sheet->getStyle("L{$rCat}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($catRows->sum('loss')));
+            $sheet->getStyle("L{$rCat}")->getNumberFormat()->setFormatCode($this->rupiahExcelFormat($categoryRows->sum('loss')));
             $rowHeights[$rCat] = max($rowHeights[$rCat] ?? 21, 21);
             $rCat++;
         }

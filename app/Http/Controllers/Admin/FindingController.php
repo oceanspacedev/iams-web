@@ -55,18 +55,29 @@ class FindingController extends Controller
     }
 
     /**
-     * Excel rekap temuan (format rekap operasional), filter toko dan bulan opsional.
+     * Excel rekap temuan (format rekap operasional), sesuai filter aktif (toko, bulan, status, severity, kategori, pencarian).
      */
     public function export(Request $request, FindingRecapExcelService $excel): BinaryFileResponse
     {
         $validated = $request->validate([
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'period'   => ['nullable', 'date_format:Y-m'],
+            'status'   => ['nullable', 'string', 'max:40'],
+            'severity' => ['nullable', 'string', 'max:40'],
+            'category' => ['nullable', 'string', 'max:150'],
+            'search'   => ['nullable', 'string', 'max:200'],
         ]);
 
         return $excel->findings(
             isset($validated['store_id']) ? (int) $validated['store_id'] : null,
             $validated['period'] ?? null,
+            null,
+            [
+                'status'   => $validated['status'] ?? null,
+                'severity' => $validated['severity'] ?? null,
+                'category' => $validated['category'] ?? null,
+                'search'   => $validated['search'] ?? null,
+            ],
         );
     }
 
