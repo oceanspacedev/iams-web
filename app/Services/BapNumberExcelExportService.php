@@ -82,11 +82,24 @@ class BapNumberExcelExportService
     /**
      * @param  array<string, mixed>  $filters
      */
+    private function formatEntityFilterDisplay(?string $raw): string
+    {
+        $parts = array_values(array_filter(array_map('trim', explode('||', (string) $raw))));
+
+        return !empty($parts) ? implode(', ', $parts) : 'Semua';
+    }
+
     private function buildFilename(string $prefix, array $filters): string
     {
-        $entitySlug = !empty($filters['business_entity'])
-            ? '_' . Str::upper(Str::slug((string) $filters['business_entity'], '_'))
-            : '';
+        $entityParts = array_values(array_filter(array_map('trim', explode('||', (string) ($filters['business_entity'] ?? '')))));
+        $entitySlug = '';
+        if (count($entityParts) === 1) {
+            $entitySlug = '_' . Str::upper(Str::slug($entityParts[0], '_'));
+        } elseif (count($entityParts) === 2) {
+            $entitySlug = '_' . Str::upper(Str::slug($entityParts[0] . '_' . $entityParts[1], '_'));
+        } elseif (count($entityParts) > 2) {
+            $entitySlug = '_' . count($entityParts) . '_BADAN_USAHA';
+        }
         $periodSlug = !empty($filters['period_label'])
             ? '_' . Str::upper(Str::slug((string) $filters['period_label'], '_'))
             : '';
@@ -400,9 +413,7 @@ class BapNumberExcelExportService
 
         // Subtitle / Metadata Row
         $filterParts = [];
-        $filterParts[] = !empty($filters['business_entity'])
-            ? 'Badan Usaha: ' . $filters['business_entity']
-            : 'Badan Usaha: Semua';
+        $filterParts[] = 'Badan Usaha: ' . $this->formatEntityFilterDisplay($filters['business_entity'] ?? '');
         if (!empty($filters['salary_entity'])) {
             $filterParts[] = 'Beban Gaji: ' . $filters['salary_entity'];
         }
@@ -624,9 +635,7 @@ class BapNumberExcelExportService
         $row++;
 
         $filterParts = [];
-        $filterParts[] = !empty($filters['business_entity'])
-            ? 'Badan Usaha: ' . $filters['business_entity']
-            : 'Badan Usaha: Semua';
+        $filterParts[] = 'Badan Usaha: ' . $this->formatEntityFilterDisplay($filters['business_entity'] ?? '');
         if (!empty($filters['period_label'])) {
             $filterParts[] = 'Periode: ' . $filters['period_label'];
         }

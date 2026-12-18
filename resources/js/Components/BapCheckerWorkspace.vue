@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
 import MultiSelectDropdown from '@/Components/MultiSelectDropdown.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
+import StatusMultiSelect from '@/Components/StatusMultiSelect.vue';
 
 const props = defineProps({
     title: { type: String, default: 'Berita Acara Pemeriksaan (BAP)' },
@@ -111,6 +112,10 @@ const periodSelectOptions = computed(() =>
 
 const bapNumberSelectOptions = computed(() =>
     (props.options.bapNumberOptions || []).map((num) => ({ value: String(num), label: `No. ${num}` }))
+);
+
+const businessEntityFilterOptions = computed(() =>
+    (props.options.burdenEntities || []).map((ent) => ({ value: ent, label: ent, shortLabel: ent }))
 );
 
 // --- Filters & Sorting ---
@@ -1065,16 +1070,17 @@ const handleConfirm = () => {
                 </div>
 
                 <div>
-                    <select
+                    <StatusMultiSelect
                         v-model="businessEntity"
-                        class="w-full h-9 text-xs rounded-lg border-gray-300 bg-white focus:border-blue-500 focus:ring-blue-500"
+                        :options="businessEntityFilterOptions"
+                        separator="||"
+                        placeholder="Badan Usaha"
+                        header-text="Pilih 1 atau lebih Badan Usaha"
+                        size="md"
+                        rounded="rounded-lg"
+                        searchable
                         @change="applyFilter"
-                    >
-                        <option value="">Badan Usaha</option>
-                        <option v-for="ent in options.burdenEntities" :key="'be-' + ent" :value="ent">
-                            {{ ent }}
-                        </option>
-                    </select>
+                    />
                 </div>
 
                 <div>

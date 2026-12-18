@@ -161,12 +161,16 @@ class BapCheckerRegistryService
                     ->orWhereIn('formatted_bap_number', Audit::where('category_id', $categoryId)->select('audit_number'));
             });
         }
-        if ($filters['business_entity'] !== '') {
-            $entity = $filters['business_entity'];
-            $bapNumberOptionsQuery->where(function (Builder $q) use ($entity) {
-                $q->where('primary_business_entity', $entity)
-                    ->orWhere('bank_burden_entity', $entity)
-                    ->orWhereJsonContains('business_entities', $entity);
+        $selectedEntities = $this->parseEntityFilter($filters['business_entity'] ?? '');
+        if (!empty($selectedEntities)) {
+            $bapNumberOptionsQuery->where(function (Builder $outer) use ($selectedEntities) {
+                foreach ($selectedEntities as $entity) {
+                    $outer->orWhere(function (Builder $q) use ($entity) {
+                        $q->where('primary_business_entity', $entity)
+                            ->orWhere('bank_burden_entity', $entity)
+                            ->orWhereJsonContains('business_entities', $entity);
+                    });
+                }
             });
         }
         [$optDateFrom, $optDateTo] = $this->resolveDateBounds($filters);
@@ -365,11 +369,16 @@ class BapCheckerRegistryService
      */
     public function extractFilters(Request $request): array
     {
+        $rawEntity = $request->input('business_entity', '');
+        $entityList = is_array($rawEntity)
+            ? array_values(array_unique(array_filter(array_map(fn ($v) => trim((string) $v), $rawEntity))))
+            : $this->parseEntityFilter((string) $rawEntity);
+
         return [
             'search'             => trim((string) $request->input('search', '')),
             'bap_number'         => trim((string) $request->input('bap_number', '')),
             'audit_category_id'  => trim((string) $request->input('audit_category_id', '')),
-            'business_entity'    => trim((string) $request->input('business_entity', '')),
+            'business_entity'    => implode('||', $entityList),
             'salary_entity'      => trim((string) $request->input('salary_entity', '')),
             'period_label'       => trim((string) $request->input('period_label', '')),
             'date_range'         => $this->normalizeDateRange((string) $request->input('date_range', '')),
@@ -381,6 +390,24 @@ class BapCheckerRegistryService
             'sort_by'            => (string) $request->input('sort_by', 'bap_date'),
             'sort_dir'           => strtolower((string) $request->input('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc',
         ];
+    }
+
+    /**
+     * Split multi-entity filter string (`||`-delimited) into clean unique entity names.
+     *
+     * @return array<int, string>
+     */
+    public function parseEntityFilter(string $raw): array
+    {
+        $clean = trim($raw);
+        if ($clean === '') {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(fn ($v) => trim($v), explode('||', $clean)),
+            fn ($v) => $v !== ''
+        )));
     }
 
     private function normalizeCoordinatorStatus(string $value): string
@@ -719,12 +746,16 @@ class BapCheckerRegistryService
             });
         }
 
-        if ($filters['business_entity'] !== '') {
-            $entity = $filters['business_entity'];
-            $query->where(function (Builder $q) use ($entity) {
-                $q->where('primary_business_entity', $entity)
-                    ->orWhere('bank_burden_entity', $entity)
-                    ->orWhereJsonContains('business_entities', $entity);
+        $selectedEntities = $this->parseEntityFilter($filters['business_entity'] ?? '');
+        if (!empty($selectedEntities)) {
+            $query->where(function (Builder $outer) use ($selectedEntities) {
+                foreach ($selectedEntities as $entity) {
+                    $outer->orWhere(function (Builder $q) use ($entity) {
+                        $q->where('primary_business_entity', $entity)
+                            ->orWhere('bank_burden_entity', $entity)
+                            ->orWhereJsonContains('business_entities', $entity);
+                    });
+                }
             });
         }
 

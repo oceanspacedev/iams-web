@@ -831,6 +831,89 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $this->assertEquals(62500.0, (float) $linked->nominal);
     }
 
+    public function test_multi_select_business_entity_filter_applies_to_list_and_excel_export(): void
+    {
+        $admin = $this->member('admin');
+
+        $bapCs = BapNumber::create([
+            'bap_date'                => '2026-12-10',
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 601,
+            'formatted_bap_number'    => '601/INTERNAL AUDIT/CS/XII/2026',
+            'pic'                     => 'Yusril',
+            'location_name'           => 'CS SINDANG',
+            'purpose'                 => 'SO Rutin',
+            'nominal'                 => 15000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        $bapAutoEv = BapNumber::create([
+            'bap_date'                => '2026-12-11',
+            'business_entities'       => ['AUTOEV'],
+            'primary_business_entity' => 'AUTOEV',
+            'bank_burden_entity'      => 'AUTOEV',
+            'salary_burden_entity'    => 'AUTOEV',
+            'bap_number'              => 602,
+            'formatted_bap_number'    => '602/INTERNAL AUDIT/EV/XII/2026',
+            'pic'                     => 'Faisal',
+            'location_name'           => 'AUTO EV SINDANG',
+            'purpose'                 => 'SO Rutin',
+            'nominal'                 => 25000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        BapNumber::create([
+            'bap_date'                => '2026-12-12',
+            'business_entities'       => ['PT. MEDIA SELULAR INDONESIA'],
+            'primary_business_entity' => 'PT. MEDIA SELULAR INDONESIA',
+            'bank_burden_entity'      => 'PT. MEDIA SELULAR INDONESIA',
+            'salary_burden_entity'    => 'PT. MEDIA SELULAR INDONESIA',
+            'bap_number'              => 603,
+            'formatted_bap_number'    => '603/INTERNAL AUDIT/MSI/XII/2026',
+            'pic'                     => 'Solekha',
+            'location_name'           => 'DEPO LAMPUNG',
+            'purpose'                 => 'SO Rutin',
+            'nominal'                 => 35000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        $multiFilter = 'CV. COMPLETE SELULAR||AUTOEV';
+
+        // List returns only CV. COMPLETE SELULAR & AUTOEV (excludes PT. MEDIA SELULAR INDONESIA)
+        $this->actingAs($admin)
+            ->get(route('bap-numbers.index', ['business_entity' => $multiFilter]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->where('filters.business_entity', $multiFilter)
+                ->has('items', 2)
+                ->where('items.0.id', $bapAutoEv->id)
+                ->where('items.1.id', $bapCs->id)
+            );
+
+        // Excel sequence export respects multi-entity filter too
+        $res = $this->actingAs($admin)
+            ->get(route('bap-numbers.export-excel', ['business_entity' => $multiFilter, 'type' => 'sequence']))
+            ->assertOk();
+
+        $spreadsheet = IOFactory::load($res->getFile()->getPathname());
+        $text = collect($spreadsheet->getActiveSheet()->toArray(null, true, true, false))
+            ->flatten()
+            ->filter(fn ($v) => $v !== null && $v !== '')
+            ->implode("\n");
+
+        $this->assertStringContainsString('601/INTERNAL AUDIT/CS/XII/2026', $text);
+        $this->assertStringContainsString('602/INTERNAL AUDIT/EV/XII/2026', $text);
+        $this->assertStringNotContainsString('603/INTERNAL AUDIT/MSI/XII/2026', $text);
+        $this->assertStringContainsString('Badan Usaha: CV. COMPLETE SELULAR, AUTOEV', $text);
+    }
+
     private function member(string $role): User
     {
         $user = User::factory()->create(['is_active' => true]);
