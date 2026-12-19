@@ -14,7 +14,7 @@ const props = defineProps({
     },
     filters: {
         type: Object,
-        default: () => ({ period: '', month: '', year: '', category_id: '', business_entity: '', status: '' }),
+        default: () => ({ period: '', month: '', year: '', date_from: '', date_to: '', category_id: '', business_entity: '', status: '' }),
     },
     filter_options: {
         type: Object,
@@ -68,6 +68,8 @@ const MONTH_OPTIONS = [
 const localFilters = ref({
     month: props.filters?.month || '',
     year: props.filters?.year || '',
+    date_from: props.filters?.date_from || '',
+    date_to: props.filters?.date_to || '',
     category_id: props.filters?.category_id || '',
     business_entity: props.filters?.business_entity || '',
     status: props.filters?.status || '',
@@ -82,6 +84,8 @@ watch(
         localFilters.value = {
             month: next?.month || '',
             year: next?.year || '',
+            date_from: next?.date_from || '',
+            date_to: next?.date_to || '',
             category_id: next?.category_id || '',
             business_entity: next?.business_entity || '',
             status: next?.status || '',
@@ -96,15 +100,25 @@ const yearOptions = computed(() => {
     return [new Date().getFullYear()];
 });
 
-const isAllPeriod = computed(() => !localFilters.value.month && !localFilters.value.year);
+const isAllPeriod = computed(
+    () =>
+        !localFilters.value.month &&
+        !localFilters.value.year &&
+        !localFilters.value.date_from &&
+        !localFilters.value.date_to
+);
 
 const buildQueryParams = (overrides = {}) => {
     const merged = { ...localFilters.value, ...overrides };
     const params = {};
-    if (merged.month) params.month = merged.month;
-    if (merged.year) params.year = merged.year;
-    if (merged.month && merged.year) {
-        params.period = `${merged.year}-${String(merged.month).padStart(2, '0')}`;
+    if (merged.date_from) params.date_from = merged.date_from;
+    if (merged.date_to) params.date_to = merged.date_to;
+    if (!merged.date_from && !merged.date_to) {
+        if (merged.month) params.month = merged.month;
+        if (merged.year) params.year = merged.year;
+        if (merged.month && merged.year) {
+            params.period = `${merged.year}-${String(merged.month).padStart(2, '0')}`;
+        }
     }
     if (merged.category_id) params.category_id = merged.category_id;
     if (merged.business_entity) params.business_entity = merged.business_entity;
@@ -120,10 +134,28 @@ const applyFilters = () => {
     });
 };
 
+const onMonthYearChange = () => {
+    if (localFilters.value.month || localFilters.value.year) {
+        localFilters.value.date_from = '';
+        localFilters.value.date_to = '';
+    }
+    applyFilters();
+};
+
+const onDateRangeChange = () => {
+    if (localFilters.value.date_from || localFilters.value.date_to) {
+        localFilters.value.month = '';
+        localFilters.value.year = '';
+    }
+    applyFilters();
+};
+
 const selectAllPeriod = () => {
     if (isAllPeriod.value) return;
     localFilters.value.month = '';
     localFilters.value.year = '';
+    localFilters.value.date_from = '';
+    localFilters.value.date_to = '';
     applyFilters();
 };
 
@@ -140,7 +172,15 @@ const refreshDashboard = () => {
 };
 
 const resetFilters = () => {
-    localFilters.value = { month: '', year: '', category_id: '', business_entity: '', status: '' };
+    localFilters.value = {
+        month: '',
+        year: '',
+        date_from: '',
+        date_to: '',
+        category_id: '',
+        business_entity: '',
+        status: '',
+    };
     applyFilters();
 };
 
@@ -359,7 +399,7 @@ const deadlineMeta = (f) => {
                     <svg aria-hidden="true" class="h-3.5 w-3.5 text-gray-500 transition-transform group-open:rotate-180" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m5 8 5 5 5-5" /></svg>
                 </summary>
 
-                <div class="dashboard-filter-grid grid gap-3 border-t border-gray-100 px-4 py-3">
+                <div class="dashboard-filter-stack border-t border-gray-100 px-4 py-3 space-y-3">
                     <div class="dashboard-scope grid min-w-0 gap-3">
                         <label class="dashboard-field" for="dash-filter-category">Kategori audit
                             <select id="dash-filter-category" v-model="localFilters.category_id" @change="applyFilters">
@@ -385,22 +425,58 @@ const deadlineMeta = (f) => {
                             />
                         </div>
                     </div>
-                    <div class="dashboard-period min-w-0">
-                        <div class="mb-1.5 flex items-center justify-between gap-2 text-xs leading-4">
-                            <span class="font-medium text-gray-600">Periode audit</span>
-                            <button type="button" @click="selectAllPeriod" :aria-pressed="isAllPeriod"
-                                class="rounded font-medium text-blue-700 hover:underline focus-visible:outline-blue-600"
-                                title="Tampilkan semua bulan dan tahun">Semua periode</button>
+
+                    <div class="dashboard-time-grid grid min-w-0 gap-3 pt-2.5 border-t border-gray-100">
+                        <div class="min-w-0">
+                            <div class="mb-1.5 flex items-center justify-between gap-2 text-xs leading-4">
+                                <span class="font-medium text-gray-600">Periode audit</span>
+                                <button type="button" @click="selectAllPeriod" :aria-pressed="isAllPeriod"
+                                    class="rounded font-medium text-blue-700 hover:underline focus-visible:outline-blue-600"
+                                    title="Tampilkan semua bulan, tahun, dan tanggal">Semua periode</button>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <select id="dash-filter-month" aria-label="Bulan audit" v-model="localFilters.month" @change="onMonthYearChange">
+                                    <option value="">Semua Bulan</option>
+                                    <option v-for="m in MONTH_OPTIONS" :key="m.value" :value="m.value">{{ m.label }}</option>
+                                </select>
+                                <select id="dash-filter-year" aria-label="Tahun audit" v-model="localFilters.year" @change="onMonthYearChange">
+                                    <option value="">Semua Tahun</option>
+                                    <option v-for="yr in yearOptions" :key="yr" :value="String(yr)">{{ yr }}</option>
+                                </select>
+                            </div>
                         </div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <select id="dash-filter-month" aria-label="Bulan audit" v-model="localFilters.month" @change="applyFilters">
-                                <option value="">Semua Bulan</option>
-                                <option v-for="m in MONTH_OPTIONS" :key="m.value" :value="m.value">{{ m.label }}</option>
-                            </select>
-                            <select id="dash-filter-year" aria-label="Tahun audit" v-model="localFilters.year" @change="applyFilters">
-                                <option value="">Semua Tahun</option>
-                                <option v-for="yr in yearOptions" :key="yr" :value="String(yr)">{{ yr }}</option>
-                            </select>
+
+                        <div class="dashboard-daterange min-w-0">
+                            <div class="mb-1.5 flex items-center justify-between gap-2 text-xs leading-4">
+                                <span class="font-medium text-gray-600">Rentang tanggal</span>
+                                <button
+                                    v-if="localFilters.date_from || localFilters.date_to"
+                                    type="button"
+                                    @click="selectAllPeriod"
+                                    class="rounded font-medium text-blue-700 hover:underline focus-visible:outline-blue-600"
+                                >
+                                    Hapus tanggal
+                                </button>
+                            </div>
+                            <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                <input
+                                    id="dash-filter-date-from"
+                                    type="date"
+                                    aria-label="Dari tanggal"
+                                    v-model="localFilters.date_from"
+                                    @change="onDateRangeChange"
+                                    class="dashboard-date-input"
+                                />
+                                <span class="text-xs text-gray-400 select-none">–</span>
+                                <input
+                                    id="dash-filter-date-to"
+                                    type="date"
+                                    aria-label="Sampai tanggal"
+                                    v-model="localFilters.date_to"
+                                    @change="onDateRangeChange"
+                                    class="dashboard-date-input"
+                                />
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1014,20 +1090,28 @@ const deadlineMeta = (f) => {
     @apply flex min-w-0 flex-col gap-1.5 text-xs font-medium leading-4 text-gray-600;
 }
 
-.dashboard-filter-grid select {
+.dashboard-filter-stack select {
     @apply h-9 w-full min-w-0 cursor-pointer truncate rounded-md border-gray-300 bg-white py-1 pl-2.5 pr-7 text-xs font-normal text-gray-700 focus:border-blue-500 focus:ring-blue-500;
+}
+
+.dashboard-date-input {
+    @apply h-9 w-full min-w-0 rounded-md border-gray-300 bg-white px-2.5 py-1 text-xs font-normal text-gray-700 focus:border-blue-500 focus:ring-blue-500;
 }
 
 .dashboard-scope {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-@container (min-width: 54rem) {
-    .dashboard-filter-grid {
-        grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+.dashboard-time-grid {
+    grid-template-columns: 1fr;
+}
+
+@container (min-width: 48rem) {
+    .dashboard-time-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
 
-    .dashboard-period {
+    .dashboard-daterange {
         @apply border-l border-gray-200 pl-4;
     }
 }

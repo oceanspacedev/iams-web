@@ -187,6 +187,86 @@ class FindingAndDashboardExportTest extends TestCase
         return [$admin, $open, $progress, $closed];
     }
 
+    public function test_admin_dashboard_and_excel_export_filter_by_custom_date_range(): void
+    {
+        $admin = User::factory()->create(['is_active' => true]);
+        $admin->assignRole(Role::findOrCreate('admin', 'web'));
+
+        $category = AuditCategory::create(['name' => 'Audit Operational Retail', 'is_active' => true]);
+        $store = Store::create([
+            'code'            => 'CS-RNG',
+            'name'            => 'CS RANGE',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+            'is_active'       => true,
+        ]);
+
+        $auditInRange = Audit::create([
+            'audit_number' => 'AUD-RNG-001',
+            'store_id'     => $store->id,
+            'category_id'  => $category->id,
+            'auditor_id'   => $admin->id,
+            'audit_date'   => '2026-12-10',
+            'status'       => 'IN_PROGRESS',
+        ]);
+        $auditOutOfRange = Audit::create([
+            'audit_number' => 'AUD-RNG-002',
+            'store_id'     => $store->id,
+            'category_id'  => $category->id,
+            'auditor_id'   => $admin->id,
+            'audit_date'   => '2026-11-15',
+            'status'       => 'IN_PROGRESS',
+        ]);
+
+        Finding::create([
+            'audit_id'       => $auditInRange->id,
+            'category_id'    => $category->id,
+            'finding'        => 'TEMUAN_DALAM_RENTANG_DES',
+            'recommendation' => 'Tindak lanjut desember',
+            'loss_amount'    => 15000,
+            'severity'       => Finding::SEVERITY_MINOR,
+            'status'         => Finding::STATUS_OPEN,
+        ]);
+
+        Finding::create([
+            'audit_id'       => $auditOutOfRange->id,
+            'category_id'    => $category->id,
+            'finding'        => 'TEMUAN_LUAR_RENTANG_NOV',
+            'recommendation' => 'Tindak lanjut november',
+            'loss_amount'    => 99000,
+            'severity'       => Finding::SEVERITY_MAJOR,
+            'status'         => Finding::STATUS_OPEN,
+        ]);
+
+        // Dashboard Inertia payload filters strictly by date_from..date_to
+        $this->actingAs($admin)
+            ->get(route('admin.dashboard', [
+                'date_from' => '2026-12-01',
+                'date_to'   => '2026-12-19',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.date_from', '2026-12-01')
+                ->where('filters.date_to', '2026-12-19')
+                ->where('stats.total_audits', 1)
+                ->where('stats.total_findings', 1)
+                ->where('stats.total_loss_amount', 15000)
+                ->has('follow_up_findings', 1)
+            );
+
+        // Excel export respects custom date_from..date_to too
+        $res = $this->actingAs($admin)
+            ->get(route('admin.dashboard.export', [
+                'date_from' => '2026-12-01',
+                'date_to'   => '2026-12-19',
+            ]))
+            ->assertOk();
+
+        $text = $this->readXlsxText($res->getFile()->getPathname(), 'DATA TEMUAN');
+        $this->assertStringContainsString('TEMUAN_DALAM_RENTANG_DES', $text);
+        $this->assertStringNotContainsString('TEMUAN_LUAR_RENTANG_NOV', $text);
+        $this->assertStringContainsString('01-12-2026 S/D 19-12-2026', $text);
+    }
+
     private function readXlsxText(string $path, ?string $sheetName = null): string
     {
         $spreadsheet = IOFactory::load($path);

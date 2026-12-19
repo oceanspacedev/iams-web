@@ -52,13 +52,24 @@ class DashboardExcelExportService
      */
     public function export(array $filters, DashboardAnalyticsService $analytics): BinaryFileResponse
     {
-        [$start, $end] = $this->periodRange($filters['period'] ?? null);
+        $dateFrom = !empty($filters['date_from']) ? Carbon::parse($filters['date_from'])->startOfDay() : null;
+        $dateTo = !empty($filters['date_to']) ? Carbon::parse($filters['date_to'])->endOfDay() : null;
+        $hasCustomDateRange = $dateFrom !== null || $dateTo !== null;
+
+        if ($hasCustomDateRange) {
+            $start = $dateFrom;
+            $end = $dateTo;
+        } else {
+            [$start, $end] = $this->periodRange($filters['period'] ?? null);
+            $yearFilter = !empty($filters['year']) ? (int) $filters['year'] : null;
+            $monthFilter = !empty($filters['month']) ? (int) $filters['month'] : null;
+            if (!$start && $yearFilter && !$monthFilter) {
+                $start = Carbon::create($yearFilter, 1, 1)->startOfDay();
+                $end = Carbon::create($yearFilter, 12, 31)->endOfDay();
+            }
+        }
         $yearFilter = !empty($filters['year']) ? (int) $filters['year'] : null;
         $monthFilter = !empty($filters['month']) ? (int) $filters['month'] : null;
-        if (!$start && $yearFilter && !$monthFilter) {
-            $start = Carbon::create($yearFilter, 1, 1)->startOfDay();
-            $end = Carbon::create($yearFilter, 12, 31)->endOfDay();
-        }
 
         $findings = $analytics->findingQuery($filters, true)
             ->with(['audit.store', 'audit.auditor', 'audit.auditors', 'audit.category', 'category', 'sop', 'actionPlan'])
@@ -105,7 +116,18 @@ class DashboardExcelExportService
 
         $periodDisplay = 'All Periode';
         $periodFileTag = 'All_Periode';
-        if (!empty($filters['period']) && $start) {
+        if ($hasCustomDateRange) {
+            if ($dateFrom && $dateTo) {
+                $periodDisplay = $dateFrom->format('d/m/Y') . ' - ' . $dateTo->format('d/m/Y');
+                $periodFileTag = $dateFrom->format('Y-m-d') . '_sd_' . $dateTo->format('Y-m-d');
+            } elseif ($dateFrom) {
+                $periodDisplay = 'Mulai ' . $dateFrom->format('d/m/Y');
+                $periodFileTag = 'Mulai_' . $dateFrom->format('Y-m-d');
+            } elseif ($dateTo) {
+                $periodDisplay = 'Sampai ' . $dateTo->format('d/m/Y');
+                $periodFileTag = 'Sampai_' . $dateTo->format('Y-m-d');
+            }
+        } elseif (!empty($filters['period']) && $start) {
             $periodDisplay = $this->monthLabel($start);
             $periodFileTag = $this->monthLabel($start, true);
         } elseif ($yearFilter && !$monthFilter) {
@@ -822,9 +844,15 @@ class DashboardExcelExportService
         if ($extraTitle) {
             $title .= ' - ' . $extraTitle;
         }
-        $title .= "\n" . ($start
-            ? 'PERIODE ' . $this->monthLabel($start) . ' (' . $start->format('d-m-Y') . ' S/D ' . $end->format('d-m-Y') . ')'
-            : 'SEMUA PERIODE');
+        if ($start && $end) {
+            $title .= "\n" . 'PERIODE ' . $start->format('d-m-Y') . ' S/D ' . $end->format('d-m-Y');
+        } elseif ($start) {
+            $title .= "\n" . 'PERIODE MULAI ' . $start->format('d-m-Y');
+        } elseif ($end) {
+            $title .= "\n" . 'PERIODE SAMPAI ' . $end->format('d-m-Y');
+        } else {
+            $title .= "\nSEMUA PERIODE";
+        }
 
         $sheet->mergeCells('B1:H1');
         $sheet->setCellValue('B1', $title);

@@ -18,10 +18,16 @@ class DashboardAnalyticsService
     /**
      * Parse and sanitize dashboard filter inputs from the HTTP request.
      *
-     * @return array{period: ?string, month: ?int, year: ?int, category_id: ?int, business_entity: ?string, status: ?string}
+     * @return array{period: ?string, month: ?int, year: ?int, date_from: ?string, date_to: ?string, category_id: ?int, business_entity: ?string, status: ?string}
      */
     public function parseFilters(Request $request): array
     {
+        $dateFrom = $this->normalizeDateInput((string) $request->query('date_from', ''));
+        $dateTo = $this->normalizeDateInput((string) $request->query('date_to', ''));
+        if ($dateFrom !== null && $dateTo !== null && $dateFrom > $dateTo) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+
         $period = trim((string) $request->query('period', ''));
         if (!preg_match('/^\d{4}-\d{2}$/', $period)) {
             $period = null;
@@ -37,7 +43,11 @@ class DashboardAnalyticsService
             ? (int) $yearRaw
             : null;
 
-        if ($period !== null && $month === null && $year === null) {
+        if ($dateFrom !== null || $dateTo !== null) {
+            $period = null;
+            $month = null;
+            $year = null;
+        } elseif ($period !== null && $month === null && $year === null) {
             [$pYear, $pMonth] = array_map('intval', explode('-', $period));
             if ($pMonth >= 1 && $pMonth <= 12) {
                 $year = $pYear;
@@ -89,6 +99,8 @@ class DashboardAnalyticsService
             'period'               => $period,
             'month'                => $month,
             'year'                 => $year,
+            'date_from'            => $dateFrom,
+            'date_to'              => $dateTo,
             'category_id'          => $categoryId,
             'allowed_category_ids' => $allowedCategoryIds,
             'business_entity'      => $businessEntity,
@@ -97,15 +109,21 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Build the base Finding query matching period/month/year, category, business entity, and status filters.
+     * Build the base Finding query matching date range or period/month/year, category, business entity, and status filters.
      *
-     * @param  array{period: ?string, month?: ?int, year?: ?int, category_id: ?int, business_entity: ?string, status: ?string}  $filters
+     * @param  array{period: ?string, month?: ?int, year?: ?int, date_from?: ?string, date_to?: ?string, category_id: ?int, business_entity: ?string, status: ?string}  $filters
      */
     public function findingQuery(array $filters, bool $applyStatus = true): Builder
     {
         $query = Finding::query();
 
-        if (!empty($filters['period']) || !empty($filters['year']) || !empty($filters['month'])) {
+        if (
+            !empty($filters['date_from'])
+            || !empty($filters['date_to'])
+            || !empty($filters['period'])
+            || !empty($filters['year'])
+            || !empty($filters['month'])
+        ) {
             $query->whereHas('audit', fn ($q) => $this->applyDateFilter($q, $filters));
         }
 
@@ -394,6 +412,8 @@ class DashboardAnalyticsService
                 'period'          => $filters['period'] ?? '',
                 'month'           => $filters['month'] ? (string) $filters['month'] : '',
                 'year'            => $filters['year'] ? (string) $filters['year'] : '',
+                'date_from'       => $filters['date_from'] ?? '',
+                'date_to'         => $filters['date_to'] ?? '',
                 'category_id'     => $filters['category_id'] ? (string) $filters['category_id'] : '',
                 'business_entity' => $filters['business_entity'] ?? '',
                 'status'          => $filters['status'] ?? '',
@@ -431,6 +451,16 @@ class DashboardAnalyticsService
 
     private function applyDateFilter(Builder $query, array $filters): void
     {
+        if (!empty($filters['date_from']) || !empty($filters['date_to'])) {
+            if (!empty($filters['date_from'])) {
+                $query->whereDate('audit_date', '>=', $filters['date_from']);
+            }
+            if (!empty($filters['date_to'])) {
+                $query->whereDate('audit_date', '<=', $filters['date_to']);
+            }
+            return;
+        }
+
         if (!empty($filters['period'])) {
             $start = Carbon::createFromFormat('Y-m-d', $filters['period'] . '-01')->startOfDay();
             $end = $start->copy()->endOfMonth();
@@ -444,6 +474,20 @@ class DashboardAnalyticsService
 
         if (!empty($filters['month'])) {
             $query->whereMonth('audit_date', (int) $filters['month']);
+        }
+    }
+
+    private function normalizeDateInput(string $raw): ?string
+    {
+        $clean = trim($raw);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $clean)) {
+            return null;
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', $clean)->format('Y-m-d');
+        } catch (\Throwable) {
+            return null;
         }
     }
 
