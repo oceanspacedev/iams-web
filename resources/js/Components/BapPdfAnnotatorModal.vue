@@ -2,10 +2,8 @@
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { router } from '@inertiajs/vue3';
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
 import { PDFDocument, degrees } from 'pdf-lib';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const props = defineProps({
     show: { type: Boolean, default: false },
@@ -29,6 +27,7 @@ const renderingPage = ref(false);
 
 let originalPdfBytes = null;
 let pdfJsDoc = null;
+let activePdfWorker = null;
 let currentRenderTask = null;
 let loadSeq = 0;
 let renderSeq = 0;
@@ -150,6 +149,27 @@ const cancelActiveRender = async () => {
     }
 };
 
+const destroyPdfSession = async () => {
+    await cancelActiveRender();
+    if (pdfJsDoc) {
+        try {
+            await pdfJsDoc.destroy();
+        } catch {
+            // ignore
+        }
+        pdfJsDoc = null;
+    }
+    if (activePdfWorker) {
+        try {
+            activePdfWorker.terminate();
+        } catch {
+            // ignore
+        }
+        activePdfWorker = null;
+    }
+    pdfjsLib.GlobalWorkerOptions.workerPort = null;
+};
+
 const loadPdfDocument = async () => {
     if (!props.record) return;
     const sourceUrl = props.record.preview_stream_url || props.record.preview_url;
@@ -168,16 +188,7 @@ const loadPdfDocument = async () => {
     pageViewportSize.value = { width: 0, height: 0 };
     originalPdfBytes = null;
 
-    await cancelActiveRender();
-
-    if (pdfJsDoc) {
-        try {
-            await pdfJsDoc.destroy();
-        } catch {
-            // ignore
-        }
-        pdfJsDoc = null;
-    }
+    await destroyPdfSession();
 
     try {
         const response = await fetch(sourceUrl, {
@@ -192,10 +203,24 @@ const loadPdfDocument = async () => {
 
         originalPdfBytes = new Uint8Array(buffer);
 
-        const loadingTask = pdfjsLib.getDocument({ data: originalPdfBytes.slice() });
+        const workerInstance = new PdfWorker();
+        activePdfWorker = workerInstance;
+        pdfjsLib.GlobalWorkerOptions.workerPort = workerInstance;
+
+        const loadingTask = pdfjsLib.getDocument({
+            data: originalPdfBytes.slice(),
+            disableWorkerRendering: true,
+        });
+        pdfjsLib.GlobalWorkerOptions.workerPort = null;
+
         const loadedDoc = await loadingTask.promise;
         if (myLoadSeq !== loadSeq) {
             loadedDoc.destroy().catch(() => {});
+            try {
+                workerInstance.terminate();
+            } catch {
+                // ignore
+            }
             return;
         }
 
@@ -1104,15 +1129,7 @@ watch(
             loadSeq++;
             renderSeq++;
             window.removeEventListener('keydown', onKeyDown);
-            await cancelActiveRender();
-            if (pdfJsDoc) {
-                try {
-                    await pdfJsDoc.destroy();
-                } catch {
-                    // ignore
-                }
-                pdfJsDoc = null;
-            }
+            await destroyPdfSession();
             originalPdfBytes = null;
         }
     },
@@ -1123,10 +1140,7 @@ onBeforeUnmount(() => {
     loadSeq++;
     renderSeq++;
     window.removeEventListener('keydown', onKeyDown);
-    cancelActiveRender();
-    if (pdfJsDoc) {
-        pdfJsDoc.destroy().catch(() => {});
-    }
+    destroyPdfSession();
 });
 </script>
 
