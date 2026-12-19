@@ -1,10 +1,12 @@
 <script setup>
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import ConfirmModal from '@/Components/ConfirmModal.vue';
 import MultiSelectDropdown from '@/Components/MultiSelectDropdown.vue';
 import SearchableSelect from '@/Components/SearchableSelect.vue';
 import StatusMultiSelect from '@/Components/StatusMultiSelect.vue';
+
+const BapPdfAnnotatorModal = defineAsyncComponent(() => import('@/Components/BapPdfAnnotatorModal.vue'));
 
 const props = defineProps({
     title: { type: String, default: 'Berita Acara Pemeriksaan (BAP)' },
@@ -54,6 +56,7 @@ const props = defineProps({
         type: Object,
         default: () => ({
             auditCategories: [],
+            coordinators: [],
             bapNumberOptions: [],
             businessEntities: [],
             burdenEntities: [],
@@ -75,9 +78,16 @@ const props = defineProps({
 });
 
 const page = usePage();
+const userRoles = computed(() => page.props.auth?.user?.roles || []);
+const currentUserName = computed(() => page.props.auth?.user?.name || '');
 const canEdit = computed(() =>
-    Boolean(props.canManageChecker || (page.props.auth?.user?.roles || []).includes('admin'))
+    Boolean(props.canManageChecker || userRoles.value.includes('admin'))
 );
+const canEditBapNumber = computed(() =>
+    Boolean(canEdit.value || userRoles.value.includes('coordinator'))
+);
+const pdfAnnotatorOpen = ref(false);
+const previewCacheKey = ref(0);
 
 const ROMAN_MONTHS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 const activeTab = ref('register'); // 'register' | 'nbh_recap' | 'letters'
@@ -529,8 +539,14 @@ const emptyNbhRow = (defaultSalaryEntity = '') => ({
     notes: '',
 });
 
-const openCheckerModal = (item, preferredDoc = 'bap') => {
+const openCheckerModal = (item, preferredDoc = 'bap', initialPanel = 'checker') => {
     checkerRecord.value = item;
+    checkerPaneTab.value = initialPanel === 'notes' ? 'notes' : 'checker';
+    editingInlineNumber.value = false;
+    inlineNumberForm.clearErrors();
+    inlineNumberForm.bap_number = item.bap_number || '';
+    inlineNumberForm.formatted_bap_number = item.formatted_bap_number || '';
+    prepareRevisionNoteForm(item);
     checkerForm.clearErrors();
     checkerForm.bank_burden_entity = item.bank_burden_entity || item.primary_business_entity || '';
     checkerForm.salary_burden_entity = item.salary_burden_entity || checkerForm.bank_burden_entity || '';
@@ -630,6 +646,155 @@ const submitChecker = () => {
                 closeCheckerModal();
             },
         });
+};
+
+// --- Checker Right-Pane Tab, Inline Edit Nomor BAP, & Catatan Revisi + Gambar ---
+const checkerPaneTab = ref('checker'); // 'checker' | 'notes'
+const editingInlineNumber = ref(false);
+const inlineNumberForm = useForm({
+    bap_number: '',
+    formatted_bap_number: '',
+});
+
+const revisionFileInputRef = ref(null);
+const revisionPreviewUrl = ref(null);
+const revisionActionBusyId = ref(null);
+const lightboxImage = ref(null); // { url, name }
+const revisionForm = useForm({
+    coordinator_id: '',
+    note: '',
+    send_whatsapp: true,
+    attachment: null,
+});
+
+const coordinatorSelectList = computed(() => props.options?.coordinators || []);
+const selectedRevisionCoordinator = computed(() =>
+    coordinatorSelectList.value.find((c) => String(c.id) === String(revisionForm.coordinator_id)) || null
+);
+
+// Keep checkerRecord synced with fresh props.items after inline number edit or revision note submit
+watch(
+    () => props.items,
+    (nextItems) => {
+        if (!checkerRecord.value) return;
+        const fresh = (nextItems || []).find((it) => it.id === checkerRecord.value.id);
+        if (fresh) {
+            checkerRecord.value = fresh;
+        }
+    },
+    { deep: true }
+);
+
+const clearRevisionAttachment = () => {
+    if (revisionPreviewUrl.value) {
+        URL.revokeObjectURL(revisionPreviewUrl.value);
+        revisionPreviewUrl.value = null;
+    }
+    revisionForm.attachment = null;
+    if (revisionFileInputRef.value) {
+        revisionFileInputRef.value.value = '';
+    }
+};
+
+const prepareRevisionNoteForm = (item) => {
+    clearRevisionAttachment();
+    revisionForm.reset();
+    revisionForm.clearErrors();
+    const names = (item?.coordinator_names || []).map((n) => String(n).trim().toLowerCase());
+    const matched = coordinatorSelectList.value.find((c) => names.includes(String(c.name).trim().toLowerCase()));
+    revisionForm.coordinator_id = matched ? String(matched.id) : '';
+    revisionForm.send_whatsapp = Boolean(matched?.has_phone);
+};
+
+const onRevisionCoordinatorChange = () => {
+    revisionForm.send_whatsapp = Boolean(selectedRevisionCoordinator.value?.has_phone);
+};
+
+const setRevisionAttachmentFile = (file) => {
+    clearRevisionAttachment();
+    if (!file) return;
+    revisionForm.attachment = file;
+    if (String(file.type || '').startsWith('image/')) {
+        revisionPreviewUrl.value = URL.createObjectURL(file);
+    }
+};
+
+const handleRevisionFileChange = (event) => {
+    const file = event.target?.files?.[0] || null;
+    setRevisionAttachmentFile(file);
+};
+
+const handleRevisionPaste = (event) => {
+    const clipItems = event.clipboardData?.items || [];
+    for (const ci of clipItems) {
+        if (ci.kind === 'file' && String(ci.type || '').startsWith('image/')) {
+            const rawFile = ci.getAsFile();
+            if (rawFile) {
+                const ext = rawFile.type.split('/')[1] || 'png';
+                const namedFile = new File([rawFile], `screenshot-bap-${Date.now()}.${ext}`, { type: rawFile.type });
+                setRevisionAttachmentFile(namedFile);
+                event.preventDefault();
+                return;
+            }
+        }
+    }
+};
+
+const openInlineNumberEdit = () => {
+    if (!checkerRecord.value || !canEditBapNumber.value) return;
+    inlineNumberForm.clearErrors();
+    inlineNumberForm.bap_number = checkerRecord.value.bap_number || '';
+    inlineNumberForm.formatted_bap_number = checkerRecord.value.formatted_bap_number || '';
+    editingInlineNumber.value = true;
+};
+
+const submitInlineNumberEdit = () => {
+    if (!checkerRecord.value || !canEditBapNumber.value) return;
+    inlineNumberForm.patch(route('bap-numbers.update-number', checkerRecord.value.id), {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            editingInlineNumber.value = false;
+        },
+    });
+};
+
+const submitRevisionNote = () => {
+    if (!checkerRecord.value || !canEdit.value) return;
+    revisionForm.post(route('bap-numbers.revision-notes.store', checkerRecord.value.id), {
+        preserveScroll: true,
+        preserveState: true,
+        forceFormData: true,
+        onSuccess: () => {
+            revisionForm.note = '';
+            clearRevisionAttachment();
+            revisionForm.clearErrors();
+        },
+    });
+};
+
+const toggleRevisionNoteResolved = (noteRow) => {
+    if (!canEdit.value || revisionActionBusyId.value) return;
+    revisionActionBusyId.value = noteRow.id;
+    router.patch(route('bap-numbers.revision-notes.resolve', noteRow.id), {}, {
+        preserveScroll: true,
+        preserveState: true,
+        onFinish: () => {
+            revisionActionBusyId.value = null;
+        },
+    });
+};
+
+const deleteRevisionNote = (noteRow) => {
+    if (!canEdit.value || revisionActionBusyId.value) return;
+    revisionActionBusyId.value = noteRow.id;
+    router.delete(route('bap-numbers.revision-notes.destroy', noteRow.id), {
+        preserveScroll: true,
+        preserveState: true,
+        onFinish: () => {
+            revisionActionBusyId.value = null;
+        },
+    });
 };
 
 // --- Modal Form (Manual Register Create / Edit) ---
@@ -1278,6 +1443,14 @@ const handleConfirm = () => {
                             >
                                 {{ canEdit ? 'Isi NBH' : 'Detail' }}
                             </button>
+                            <button
+                                v-if="canEdit || (item.revision_notes && item.revision_notes.length)"
+                                type="button"
+                                @click="openCheckerModal(item, 'bap', 'notes')"
+                                class="font-medium text-gray-700 hover:text-blue-600 underline underline-offset-2 cursor-pointer"
+                            >
+                                {{ item.open_revision_count > 0 ? `Catatan (${item.open_revision_count})` : 'Catatan' }}
+                            </button>
                             <template v-if="canEdit">
                                 <button
                                     type="button"
@@ -1560,11 +1733,20 @@ const handleConfirm = () => {
                                         >
                                             Isi NBH
                                         </button>
+                                        <button
+                                            type="button"
+                                            @click="openCheckerModal(item, 'bap', 'notes')"
+                                            class="text-[11px] font-medium underline underline-offset-2 whitespace-nowrap cursor-pointer"
+                                            :class="item.open_revision_count > 0 ? 'text-gray-900 hover:text-blue-600' : 'text-gray-600 hover:text-blue-600'"
+                                            :title="item.revision_notes?.length ? `Catatan terakhir: ${item.revision_notes[0].note}` : 'Beri catatan perbaikan & upload gambar'"
+                                        >
+                                            {{ item.open_revision_count > 0 ? `Catatan (${item.open_revision_count})` : 'Catatan' }}
+                                        </button>
                                         <div class="inline-flex items-center justify-center gap-1 text-[11px] whitespace-nowrap">
                                             <button
                                                 type="button"
                                                 @click="openEditModal(item)"
-                                                class="font-medium text-gray-600 hover:text-gray-900 underline underline-offset-2 cursor-pointer"
+                                                class="font-medium text-gray-500 hover:text-gray-900 underline underline-offset-2 cursor-pointer"
                                             >
                                                 Edit
                                             </button>
@@ -1578,14 +1760,23 @@ const handleConfirm = () => {
                                             </button>
                                         </div>
                                     </div>
-                                    <button
-                                        v-else
-                                        type="button"
-                                        @click="openCheckerModal(item)"
-                                        class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-nowrap cursor-pointer"
-                                    >
-                                        Detail
-                                    </button>
+                                    <div v-else class="flex flex-col items-center gap-1 leading-tight">
+                                        <button
+                                            type="button"
+                                            @click="openCheckerModal(item)"
+                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 whitespace-nowrap cursor-pointer"
+                                        >
+                                            Detail
+                                        </button>
+                                        <button
+                                            v-if="item.revision_notes && item.revision_notes.length"
+                                            type="button"
+                                            @click="openCheckerModal(item, 'bap', 'notes')"
+                                            class="text-[11px] font-medium text-gray-700 hover:text-blue-600 underline underline-offset-2 whitespace-nowrap cursor-pointer"
+                                        >
+                                            Catatan ({{ item.revision_notes.length }})
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                         </tbody>
@@ -1942,9 +2133,20 @@ const handleConfirm = () => {
             >
                 <div class="px-5 py-3 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-gray-50/70">
                     <div class="min-w-0">
-                        <h2 class="text-sm font-semibold text-gray-900 truncate">
-                            {{ canEdit ? 'Checker NBH' : 'Detail NBH' }} - {{ checkerRecord.formatted_bap_number }}
-                        </h2>
+                        <div class="flex items-center gap-2 min-w-0">
+                            <h2 class="text-sm font-semibold text-gray-900 truncate">
+                                {{ canEdit ? 'Checker NBH' : 'Detail NBH' }} - {{ checkerRecord.formatted_bap_number }}
+                            </h2>
+                            <button
+                                v-if="canEditBapNumber && !editingInlineNumber"
+                                type="button"
+                                @click="openInlineNumberEdit"
+                                class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shrink-0 cursor-pointer"
+                                title="Perbaiki nomor urut & format nomor BAP"
+                            >
+                                Edit No. BAP
+                            </button>
+                        </div>
                         <p class="text-xs text-gray-500 mt-0.5 truncate">
                             {{ checkerRecord.bap_date_display }} | PIC: {{ checkerRecord.pic }} | {{ checkerRecord.location_display }}
                         </p>
@@ -1996,6 +2198,47 @@ const handleConfirm = () => {
                     </div>
                 </div>
 
+                <!-- Inline Quick Edit Nomor BAP (Admin & Koordinator) -->
+                <form
+                    v-if="editingInlineNumber && canEditBapNumber"
+                    @submit.prevent="submitInlineNumberEdit"
+                    class="px-5 py-2.5 border-b border-gray-200 bg-white flex flex-wrap items-center gap-2 text-xs shrink-0"
+                >
+                    <span class="text-[11px] font-medium text-gray-600 shrink-0">Perbaiki No. BAP:</span>
+                    <input
+                        v-model="inlineNumberForm.bap_number"
+                        type="number"
+                        min="1"
+                        placeholder="No."
+                        title="No. Urut"
+                        class="w-20 h-8 px-2 text-xs tabular-nums rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                    />
+                    <input
+                        v-model="inlineNumberForm.formatted_bap_number"
+                        type="text"
+                        required
+                        placeholder="Contoh: 340/INTERNAL AUDIT/CS/XII/2026"
+                        class="flex-1 min-w-[220px] h-8 px-2.5 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                    />
+                    <button
+                        type="submit"
+                        :disabled="inlineNumberForm.processing"
+                        class="h-8 px-3 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                    >
+                        {{ inlineNumberForm.processing ? 'Menyimpan...' : 'Simpan No. BAP' }}
+                    </button>
+                    <button
+                        type="button"
+                        @click="editingInlineNumber = false"
+                        class="h-8 px-2.5 rounded border border-gray-300 bg-white text-gray-700 text-xs font-medium hover:bg-gray-50 cursor-pointer"
+                    >
+                        Batal
+                    </button>
+                    <p v-if="inlineNumberForm.errors.formatted_bap_number" class="w-full text-[11px] text-red-600">
+                        {{ inlineNumberForm.errors.formatted_bap_number }}
+                    </p>
+                </form>
+
                 <!-- Split-Pane Content -->
                 <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
                     <!-- Left Pane: Live BAP / LHP Document Preview -->
@@ -2038,21 +2281,32 @@ const handleConfirm = () => {
                                     {{ activePreviewMeta.name }}
                                 </span>
                             </div>
-                            <a
-                                :href="activePreviewMeta.openUrl"
-                                target="_blank"
-                                rel="noopener"
-                                class="text-xs font-medium text-blue-600 hover:underline shrink-0"
-                            >
-                                Buka Tab Baru
-                            </a>
+                            <div class="flex items-center gap-2.5 shrink-0">
+                                <button
+                                    v-if="canEditBapNumber && activePreviewMeta.doc === 'bap' && activePreviewMeta.type === 'pdf' && activePreviewMeta.available"
+                                    type="button"
+                                    @click="pdfAnnotatorOpen = true"
+                                    class="px-2.5 py-1 text-[11px] font-medium rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer"
+                                    title="Hapus/blur atau coret nomor BAP, ganti teks manual, dan sisipkan TTD pengoreksi pada PDF"
+                                >
+                                    Koreksi &amp; TTD PDF
+                                </button>
+                                <a
+                                    :href="activePreviewMeta.openUrl"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="text-xs font-medium text-blue-600 hover:underline shrink-0"
+                                >
+                                    Buka Tab Baru
+                                </a>
+                            </div>
                         </div>
 
                         <div class="flex-1 min-h-0 relative overflow-auto">
                             <template v-if="activePreviewMeta.available">
                                 <iframe
                                     v-if="activePreviewMeta.type === 'pdf'"
-                                    :key="activePreviewMeta.url"
+                                    :key="`${activePreviewMeta.url}-${previewCacheKey}`"
                                     :src="activePreviewMeta.url"
                                     :title="activePreviewMeta.label"
                                     class="w-full h-full border-0 bg-white"
@@ -2095,10 +2349,238 @@ const handleConfirm = () => {
                         </div>
                     </div>
 
-                    <!-- Right Pane: Checker Form / Read-Only Detail -->
+                    <!-- Right Pane: Checker Form / Read-Only Detail / Catatan & Bukti -->
                     <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-white">
-                        <!-- Read-Only View for Non-Admin -->
-                        <div v-if="!canEdit" class="flex-1 min-h-0 flex flex-col overflow-hidden">
+                        <!-- Right-Pane Sub-Tabs -->
+                        <div class="px-5 border-b border-gray-200 flex items-center gap-5 text-xs shrink-0 bg-white">
+                            <button
+                                type="button"
+                                @click="checkerPaneTab = 'checker'"
+                                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                                :class="checkerPaneTab === 'checker'
+                                    ? 'border-blue-600 font-semibold text-gray-900'
+                                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+                            >
+                                {{ canEdit ? 'Checker NBH' : 'Detail NBH' }}
+                            </button>
+                            <button
+                                type="button"
+                                @click="checkerPaneTab = 'notes'"
+                                class="py-2.5 border-b-2 -mb-px transition-colors cursor-pointer"
+                                :class="checkerPaneTab === 'notes'
+                                    ? 'border-blue-600 font-semibold text-gray-900'
+                                    : 'border-transparent font-medium text-gray-500 hover:text-gray-900'"
+                            >
+                                Catatan &amp; Bukti<template v-if="(checkerRecord.revision_notes || []).length"> ({{ checkerRecord.revision_notes.length }})</template>
+                            </button>
+                        </div>
+
+                        <!-- TAB B: Catatan Revisi & Upload Gambar/Screenshot -->
+                        <div v-if="checkerPaneTab === 'notes'" class="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+                            <div class="flex-1 overflow-y-auto p-5 space-y-4">
+                                <form v-if="canEdit" @submit.prevent="submitRevisionNote" class="space-y-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                                            Tag Koordinator <span class="font-normal text-gray-400">(opsional)</span>
+                                        </label>
+                                        <select
+                                            v-model="revisionForm.coordinator_id"
+                                            @change="onRevisionCoordinatorChange"
+                                            class="w-full h-9 py-0 pl-3 pr-8 text-xs rounded-lg border-gray-300 bg-white text-gray-800 focus:border-blue-500 focus:ring-blue-500"
+                                        >
+                                            <option value="">Tanpa tag khusus (simpan catatan saja)</option>
+                                            <option
+                                                v-for="coord in coordinatorSelectList"
+                                                :key="`rev-coord-${coord.id}`"
+                                                :value="String(coord.id)"
+                                            >
+                                                {{ coord.name }}{{ !coord.has_phone ? ' (No. WA belum diisi)' : '' }}
+                                            </option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                                            Catatan Perbaikan
+                                        </label>
+                                        <textarea
+                                            v-model="revisionForm.note"
+                                            rows="3"
+                                            required
+                                            @paste="handleRevisionPaste"
+                                            placeholder="Contoh: Nomor BAP di PDF 340 harusnya 390. Bisa langsung Ctrl+V untuk tempel screenshot."
+                                            class="w-full text-xs rounded-lg border-gray-300 bg-white text-gray-800 focus:border-blue-500 focus:ring-blue-500"
+                                        ></textarea>
+                                        <p v-if="revisionForm.errors.note" class="text-[11px] text-red-600 mt-1">
+                                            {{ revisionForm.errors.note }}
+                                        </p>
+                                    </div>
+
+                                    <div>
+                                        <div class="flex items-center justify-between mb-1">
+                                            <label class="block text-xs font-medium text-gray-700">
+                                                Upload Gambar / Screenshot <span class="font-normal text-gray-400">(opsional · bisa Ctrl+V)</span>
+                                            </label>
+                                            <button
+                                                v-if="revisionForm.attachment"
+                                                type="button"
+                                                @click="clearRevisionAttachment"
+                                                class="text-[11px] text-red-600 hover:underline cursor-pointer"
+                                            >
+                                                Hapus lampiran
+                                            </button>
+                                        </div>
+
+                                        <input
+                                            ref="revisionFileInputRef"
+                                            type="file"
+                                            accept=".jpg,.jpeg,.png,.webp,.gif,.pdf"
+                                            @change="handleRevisionFileChange"
+                                            class="block w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-gray-300 file:text-xs file:font-medium file:bg-white file:text-gray-700 hover:file:bg-gray-50"
+                                        />
+
+                                        <div v-if="revisionPreviewUrl" class="mt-2">
+                                            <img
+                                                :src="revisionPreviewUrl"
+                                                alt="Pratinjau gambar catatan"
+                                                class="max-h-40 rounded border border-gray-200 bg-white"
+                                            />
+                                        </div>
+                                        <div v-else-if="revisionForm.attachment" class="mt-1.5 text-[11px] text-gray-600">
+                                            File dipilih: <span class="font-medium text-gray-800">{{ revisionForm.attachment.name }}</span>
+                                        </div>
+                                        <p v-if="revisionForm.errors.attachment" class="text-[11px] text-red-600 mt-1">
+                                            {{ revisionForm.errors.attachment }}
+                                        </p>
+                                    </div>
+
+                                    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <label
+                                            v-if="revisionForm.coordinator_id"
+                                            class="inline-flex items-center gap-2 text-xs text-gray-600 cursor-pointer select-none"
+                                        >
+                                            <input
+                                                v-model="revisionForm.send_whatsapp"
+                                                type="checkbox"
+                                                :disabled="!selectedRevisionCoordinator?.has_phone"
+                                                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:opacity-40"
+                                            />
+                                            <span>Kirim notifikasi WhatsApp</span>
+                                        </label>
+                                        <span v-else class="text-[11px] text-gray-400">
+                                            Notifikasi juga tampil di akun PIC Audit.
+                                        </span>
+
+                                        <button
+                                            type="submit"
+                                            :disabled="revisionForm.processing || !revisionForm.note.trim()"
+                                            class="px-4 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                                        >
+                                            {{ revisionForm.processing ? 'Menyimpan...' : 'Simpan Catatan' }}
+                                        </button>
+                                    </div>
+                                </form>
+
+                                <!-- Riwayat Catatan -->
+                                <div class="space-y-2.5">
+                                    <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
+                                        Riwayat Catatan ({{ (checkerRecord.revision_notes || []).length }})
+                                    </div>
+
+                                    <div v-if="!(checkerRecord.revision_notes || []).length" class="py-8 text-center text-gray-400">
+                                        Belum ada catatan perbaikan untuk BAP ini.
+                                    </div>
+
+                                    <div
+                                        v-for="rn in (checkerRecord.revision_notes || [])"
+                                        :key="`pane-rev-${rn.id}`"
+                                        class="rounded-lg border border-gray-200 p-3.5 space-y-2"
+                                        :class="rn.is_resolved ? 'bg-gray-50/70' : 'bg-white'"
+                                    >
+                                        <div class="flex items-start justify-between gap-2">
+                                            <div class="min-w-0">
+                                                <span class="font-semibold text-gray-900">{{ rn.coordinator_name || 'Catatan Umum' }}</span>
+                                                <span class="text-[11px] text-gray-400 ml-2 tabular-nums">{{ rn.created_at_label }}</span>
+                                            </div>
+                                            <span
+                                                class="text-[10px] font-medium px-2 py-0.5 rounded shrink-0"
+                                                :class="rn.is_resolved ? 'bg-gray-100 text-gray-500' : 'bg-blue-50 text-blue-700'"
+                                            >
+                                                {{ rn.is_resolved ? 'Selesai' : 'Perlu Perbaikan' }}
+                                            </span>
+                                        </div>
+
+                                        <p class="text-gray-700 whitespace-pre-line leading-relaxed">{{ rn.note }}</p>
+
+                                        <div v-if="rn.attachment_url" class="pt-1">
+                                            <button
+                                                v-if="rn.is_image"
+                                                type="button"
+                                                @click="lightboxImage = { url: rn.attachment_url, name: rn.attachment_name }"
+                                                class="block group cursor-pointer text-left"
+                                                title="Klik untuk perbesar gambar"
+                                            >
+                                                <img
+                                                    :src="rn.attachment_url"
+                                                    :alt="rn.attachment_name || 'Lampiran catatan'"
+                                                    class="max-h-44 rounded border border-gray-200 group-hover:border-blue-400 transition-colors"
+                                                />
+                                                <span class="text-[11px] text-blue-600 group-hover:underline mt-1 inline-block">
+                                                    Perbesar gambar
+                                                </span>
+                                            </button>
+                                            <a
+                                                v-else
+                                                :href="rn.attachment_url"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:underline"
+                                            >
+                                                Buka lampiran: {{ rn.attachment_name || 'Dokumen' }}
+                                            </a>
+                                        </div>
+
+                                        <div class="flex items-center justify-between gap-2 pt-1 text-[11px] text-gray-400">
+                                            <span>
+                                                Oleh {{ rn.created_by_name }}<template v-if="rn.wa_sent"> · WA terkirim</template>
+                                            </span>
+                                            <div v-if="canEdit" class="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    :disabled="revisionActionBusyId === rn.id"
+                                                    @click="toggleRevisionNoteResolved(rn)"
+                                                    class="text-gray-600 hover:text-blue-600 underline underline-offset-2 cursor-pointer"
+                                                >
+                                                    {{ rn.is_resolved ? 'Buka lagi' : 'Tandai selesai' }}
+                                                </button>
+                                                <span class="text-gray-300">|</span>
+                                                <button
+                                                    type="button"
+                                                    :disabled="revisionActionBusyId === rn.id"
+                                                    @click="deleteRevisionNote(rn)"
+                                                    class="text-red-600 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                                                >
+                                                    Hapus
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="px-5 py-3 border-t border-gray-200 bg-gray-50/70 shrink-0 flex items-center justify-end">
+                                <button
+                                    type="button"
+                                    @click="closeCheckerModal"
+                                    class="px-4 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                >
+                                    Tutup
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- TAB A: Read-Only View for Non-Admin -->
+                        <div v-else-if="!canEdit" class="flex-1 min-h-0 flex flex-col overflow-hidden">
                             <div class="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
                                 <div
                                     v-if="!showPreviewPane || !checkerRecord.preview_url"
@@ -2846,6 +3328,46 @@ const handleConfirm = () => {
                 </form>
             </div>
         </div>
+
+        <!-- Lightbox Preview Gambar Catatan -->
+        <div
+            v-if="lightboxImage"
+            class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75"
+            @click.self="lightboxImage = null"
+        >
+            <div class="relative max-w-5xl max-h-[92vh] flex flex-col items-end gap-2">
+                <div class="flex items-center gap-3 text-xs">
+                    <a
+                        :href="lightboxImage.url"
+                        target="_blank"
+                        rel="noopener"
+                        class="px-3 py-1 rounded bg-white/95 text-gray-800 hover:bg-white font-medium"
+                    >
+                        Buka Tab Baru
+                    </a>
+                    <button
+                        type="button"
+                        @click="lightboxImage = null"
+                        class="px-3 py-1 rounded bg-white/95 text-gray-800 hover:bg-white font-medium cursor-pointer"
+                    >
+                        Tutup
+                    </button>
+                </div>
+                <img
+                    :src="lightboxImage.url"
+                    :alt="lightboxImage.name || 'Lampiran'"
+                    class="max-w-full max-h-[85vh] rounded-lg border border-white/20 bg-white shadow-2xl object-contain"
+                />
+            </div>
+        </div>
+
+        <BapPdfAnnotatorModal
+            :show="pdfAnnotatorOpen"
+            :record="checkerRecord"
+            :signer-name="currentUserName"
+            @close="pdfAnnotatorOpen = false"
+            @saved="previewCacheKey++"
+        />
 
         <ConfirmModal
             :show="confirmModal.show"

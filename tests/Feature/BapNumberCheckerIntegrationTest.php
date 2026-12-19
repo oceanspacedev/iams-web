@@ -7,6 +7,7 @@ use App\Models\AuditCategory;
 use App\Models\AuditDocument;
 use App\Models\Bap;
 use App\Models\BapNumber;
+use App\Models\BapRevisionNote;
 use App\Models\BusinessEntity;
 use App\Models\Finding;
 use App\Models\Store;
@@ -14,6 +15,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -912,6 +914,264 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $this->assertStringContainsString('602/INTERNAL AUDIT/EV/XII/2026', $text);
         $this->assertStringNotContainsString('603/INTERNAL AUDIT/MSI/XII/2026', $text);
         $this->assertStringContainsString('Badan Usaha: CV. COMPLETE SELULAR, AUTOEV', $text);
+    }
+
+    public function test_admin_and_coordinator_can_edit_bap_number_and_sync_to_audit(): void
+    {
+        $admin = $this->member('admin');
+        $coordinator = $this->member('coordinator');
+        $auditor = $this->member('auditor');
+        $category = AuditCategory::create(['name' => 'Audit Operational Retail', 'code' => 'AOR', 'is_active' => true]);
+        $store = Store::create([
+            'code'            => 'CS-FIX',
+            'name'            => 'CS SINDANG',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+        ]);
+
+        $audit = Audit::create([
+            'audit_number' => '390/INTERNAL AUDIT/CS/XI/2026',
+            'category_id'  => $category->id,
+            'audit_date'   => '2026-12-02',
+            'status'       => 'IN_PROGRESS',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+        ]);
+
+        $bapNumber = BapNumber::create([
+            'bap_date'                => '2026-12-02',
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 390,
+            'formatted_bap_number'    => '390/INTERNAL AUDIT/CS/XI/2026',
+            'pic'                     => $auditor->name,
+            'location_name'           => 'CS SINDANG',
+            'purpose'                 => 'SO Rutin',
+            'nominal'                 => 37000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        // Auditor/staff cannot quick-edit BAP number
+        $this->actingAs($auditor)
+            ->patch(route('bap-numbers.update-number', $bapNumber), [
+                'bap_number'           => 340,
+                'formatted_bap_number' => '340/INTERNAL AUDIT/CS/XII/2026',
+            ])
+            ->assertForbidden();
+
+        // Coordinator CAN quick-edit BAP number & it syncs to linked Audit
+        $this->actingAs($coordinator)
+            ->patch(route('bap-numbers.update-number', $bapNumber), [
+                'bap_number'           => 340,
+                'formatted_bap_number' => '340/INTERNAL AUDIT/CS/XII/2026',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $bapNumber->refresh();
+        $audit->refresh();
+        $this->assertSame(340, (int) $bapNumber->bap_number);
+        $this->assertSame('340/INTERNAL AUDIT/CS/XII/2026', $bapNumber->formatted_bap_number);
+        $this->assertSame('340/INTERNAL AUDIT/CS/XII/2026', $audit->audit_number);
+
+        // Admin CAN also quick-edit BAP number
+        $this->actingAs($admin)
+            ->patch(route('bap-numbers.update-number', $bapNumber), [
+                'bap_number'           => 341,
+                'formatted_bap_number' => '341/INTERNAL AUDIT/CS/XII/2026',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('341/INTERNAL AUDIT/CS/XII/2026', $bapNumber->fresh()->formatted_bap_number);
+        $this->assertSame('341/INTERNAL AUDIT/CS/XII/2026', $audit->fresh()->audit_number);
+    }
+
+    public function test_admin_can_add_revision_note_with_screenshot_image_and_notify_coordinator(): void
+    {
+        Storage::fake('public');
+        config([
+            'filesystems.default'   => 'local',
+            'services.waghub.token' => 'test-token',
+            'services.waghub.url'   => 'https://waghub.test',
+        ]);
+        Http::fake([
+            'https://waghub.test/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $admin = $this->member('admin');
+        $auditor = $this->member('auditor');
+        $coordinator = $this->member('coordinator');
+        $coordinator->update([
+            'name'  => 'Ahmad Ramdhani',
+            'phone' => '6281112223334',
+        ]);
+
+        $bapNumber = BapNumber::create([
+            'bap_date'                => '2026-12-02',
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 390,
+            'formatted_bap_number'    => '390/INTERNAL AUDIT/CS/XI/2026',
+            'pic'                     => $auditor->name,
+            'location_name'           => 'CS SINDANG',
+            'purpose'                 => 'SO Rutin',
+            'nominal'                 => 37000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        // Non-admin cannot post revision note
+        $this->actingAs($auditor)
+            ->post(route('bap-numbers.revision-notes.store', $bapNumber), [
+                'note' => 'Staff tidak boleh',
+            ])
+            ->assertForbidden();
+
+        // Admin uploads screenshot + revision note + tags Coordinator
+        $this->actingAs($admin)
+            ->post(route('bap-numbers.revision-notes.store', $bapNumber), [
+                'coordinator_id' => $coordinator->id,
+                'note'           => 'Nomor di PDF tertulis 340, harusnya 390.',
+                'send_whatsapp'  => true,
+                'attachment'     => UploadedFile::fake()->image('lingkaran-bap.png', 640, 480),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $note = BapRevisionNote::where('bap_number_id', $bapNumber->id)->firstOrFail();
+        $this->assertSame($coordinator->id, $note->coordinator_id);
+        $this->assertNotNull($note->attachment_path);
+        $this->assertTrue($note->isImageAttachment());
+        $this->assertTrue($note->wa_sent);
+        Storage::disk('public')->assertExists($note->attachment_path);
+
+        // Both coordinator and auditor receive in-app notification
+        $this->assertSame(1, $coordinator->notifications()->count());
+        $this->assertSame(1, $auditor->notifications()->count());
+
+        // Attachment endpoint serves the uploaded screenshot cleanly
+        $this->actingAs($coordinator)
+            ->get(route('bap-numbers.revision-notes.attachment', $note))
+            ->assertOk();
+
+        // Index payload exposes revision_notes with attachment_url & is_image
+        $this->actingAs($coordinator)
+            ->get(route('bap-numbers.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('items.0.open_revision_count', 1)
+                ->where('items.0.revision_notes.0.is_image', true)
+                ->where('items.0.revision_notes.0.attachment_name', 'lingkaran-bap.png')
+            );
+
+        // Resolve & delete note
+        $this->actingAs($admin)
+            ->patch(route('bap-numbers.revision-notes.resolve', $note))
+            ->assertRedirect();
+        $this->assertNotNull($note->fresh()->resolved_at);
+
+        $savedPath = $note->attachment_path;
+        $this->actingAs($admin)
+            ->delete(route('bap-numbers.revision-notes.destroy', $note))
+            ->assertRedirect();
+        $this->assertDatabaseMissing('bap_revision_notes', ['id' => $note->id]);
+        Storage::disk('public')->assertMissing($savedPath);
+    }
+
+    public function test_admin_and_coordinator_can_save_annotated_paraf_pdf_and_sync_number(): void
+    {
+        Storage::fake('public');
+
+        $admin = $this->member('admin');
+        $coordinator = $this->member('coordinator');
+        $auditor = $this->member('auditor');
+
+        $store = Store::create([
+            'code'            => 'CS-SIN-3',
+            'name'            => 'CS SINDANG',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+            'is_active'       => true,
+        ]);
+
+        $audit = Audit::create([
+            'audit_number' => '340/INTERNAL AUDIT/CS/XII/2026',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+            'audit_date'   => '2026-12-02',
+            'status'       => 'IN_PROGRESS',
+        ]);
+
+        $bapNumber = BapNumber::create([
+            'bap_date'                => '2026-12-02',
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 340,
+            'formatted_bap_number'    => '340/INTERNAL AUDIT/CS/XII/2026',
+            'pic'                     => $auditor->name,
+            'location_name'           => 'CS SINDANG',
+            'purpose'                 => 'SO Rutin',
+            'nominal'                 => 37000,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        // Auditor/staff cannot upload annotated PDF
+        $this->actingAs($auditor)
+            ->post(route('bap-numbers.annotated-pdf', $bapNumber), [
+                'annotated_pdf' => UploadedFile::fake()->create('bap-paraf.pdf', 120, 'application/pdf'),
+            ])
+            ->assertForbidden();
+
+        // Admin saves annotated PDF with simultaneous BAP number update & note
+        $this->actingAs($admin)
+            ->post(route('bap-numbers.annotated-pdf', $bapNumber), [
+                'annotated_pdf'        => UploadedFile::fake()->create('340_paraf.pdf', 150, 'application/pdf'),
+                'bap_number'           => 390,
+                'formatted_bap_number' => '390/INTERNAL AUDIT/CS/XII/2026',
+                'note'                 => 'Nomor 340 dicoret jadi 390 dan sudah diparaf.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $bapNumber->refresh();
+        $audit->refresh();
+
+        $this->assertNotNull($bapNumber->attachment_path);
+        $this->assertStringEndsWith('_paraf.pdf', (string) $bapNumber->attachment_name);
+        Storage::disk('public')->assertExists($bapNumber->attachment_path);
+        $this->assertSame(390, (int) $bapNumber->bap_number);
+        $this->assertSame('390/INTERNAL AUDIT/CS/XII/2026', $bapNumber->formatted_bap_number);
+        $this->assertSame('390/INTERNAL AUDIT/CS/XII/2026', $audit->audit_number);
+
+        // Audit trail revision note recorded as resolved
+        $log = BapRevisionNote::where('bap_number_id', $bapNumber->id)->latest('id')->firstOrFail();
+        $this->assertNotNull($log->resolved_at);
+        $this->assertStringContainsString('dicoret & diparaf', $log->note);
+        $this->assertStringContainsString('390/INTERNAL AUDIT/CS/XII/2026', $log->note);
+
+        // Stream preview works cleanly for Coordinator and exposes preview_stream_url
+        $this->actingAs($coordinator)
+            ->get(route('bap-numbers.preview', ['bapNumber' => $bapNumber->id, 'stream' => 1]))
+            ->assertOk();
+
+        // Coordinator can also save a new annotated PDF cleanly
+        $prevPath = $bapNumber->attachment_path;
+        $this->actingAs($coordinator)
+            ->post(route('bap-numbers.annotated-pdf', $bapNumber), [
+                'annotated_pdf' => UploadedFile::fake()->create('390_paraf_coord.pdf', 160, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        $bapNumber->refresh();
+        $this->assertNotSame($prevPath, $bapNumber->attachment_path);
+        Storage::disk('public')->assertExists($bapNumber->attachment_path);
+        Storage::disk('public')->assertMissing($prevPath);
     }
 
     private function member(string $role): User

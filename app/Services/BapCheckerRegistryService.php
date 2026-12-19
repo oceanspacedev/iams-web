@@ -197,6 +197,19 @@ class BapCheckerRegistryService
             ->values()
             ->all();
 
+        $coordinatorOptions = User::query()
+            ->whereHas('roles', fn ($q) => $q->where('name', 'coordinator'))
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'phone'])
+            ->map(fn (User $u) => [
+                'id'        => (int) $u->id,
+                'name'      => $u->name,
+                'has_phone' => filled($u->phone),
+            ])
+            ->values()
+            ->all();
+
         return [
             'filters' => $filters,
             'records' => $records,
@@ -212,6 +225,7 @@ class BapCheckerRegistryService
                 'unsyncedBapCount' => 0,
                 'options'          => [
                     'auditCategories'   => $auditCategories,
+                    'coordinators'      => $coordinatorOptions,
                     'bapNumberOptions'  => $bapNumberOptions,
                     'businessEntities'  => $entityNames,
                     'burdenEntities'    => $allBurdenEntities,
@@ -675,6 +689,8 @@ class BapCheckerRegistryService
     {
         $query = BapNumber::query()->with([
             'creator:id,name',
+            'revisionNotes.coordinator:id,name',
+            'revisionNotes.creator:id,name',
             'bap:id,audit_id,number,store_id,bap_date',
             'bap.audit:id,category_id,status,audit_number',
             'bap.audit.category:id,name',
@@ -890,12 +906,15 @@ class BapCheckerRegistryService
         $attachmentUrl = $item->effectiveAttachmentUrl();
         $attachmentLabel = $item->effectiveAttachmentLabel();
 
+        $previewVersion = $item->updated_at?->timestamp ?? time();
         $previewUrl = null;
+        $previewStreamUrl = null;
         $previewType = null;
         $previewAvailable = false;
 
         if ($item->bap_id && !$item->attachment_path) {
-            $previewUrl = route('bap.export-pdf', ['bap' => $item->bap_id, 'inline' => 1]);
+            $previewUrl = route('bap.export-pdf', ['bap' => $item->bap_id, 'inline' => 1, 'v' => $previewVersion]);
+            $previewStreamUrl = $previewUrl;
             $previewType = 'pdf';
             $previewAvailable = true;
         } else {
@@ -908,9 +927,11 @@ class BapCheckerRegistryService
 
                 if (str_starts_with($rawPath, 'http://') || str_starts_with($rawPath, 'https://')) {
                     $previewUrl = $rawPath;
+                    $previewStreamUrl = $rawPath;
                     $previewAvailable = true;
                 } elseif (config('filesystems.default', 'local') === 's3') {
-                    $previewUrl = route('bap-numbers.preview', $item->id);
+                    $previewUrl = route('bap-numbers.preview', ['bapNumber' => $item->id, 'v' => $previewVersion]);
+                    $previewStreamUrl = route('bap-numbers.preview', ['bapNumber' => $item->id, 'stream' => 1, 'v' => $previewVersion]);
                     $previewAvailable = true;
                 } else {
                     $existsLocally = false;
@@ -924,7 +945,12 @@ class BapCheckerRegistryService
                         }
                     }
                     $previewAvailable = $existsLocally;
-                    $previewUrl = $existsLocally ? route('bap-numbers.preview', $item->id) : $attachmentUrl;
+                    $previewUrl = $existsLocally
+                        ? route('bap-numbers.preview', ['bapNumber' => $item->id, 'v' => $previewVersion])
+                        : $attachmentUrl;
+                    $previewStreamUrl = $existsLocally
+                        ? route('bap-numbers.preview', ['bapNumber' => $item->id, 'stream' => 1, 'v' => $previewVersion])
+                        : null;
                 }
             }
         }
@@ -1027,12 +1053,32 @@ class BapCheckerRegistryService
             'lhp_preview_available'   => $lhpPreviewAvailable,
             'bap_pdf_url'             => $item->effectivePdfUrl(),
             'preview_url'             => $previewUrl,
+            'preview_stream_url'      => $previewStreamUrl,
             'preview_type'            => $previewType,
             'preview_available'       => $previewAvailable,
             'bap_show_url'            => $item->bap_id ? route('bap.show', $item->bap_id) : null,
             'bap_edit_url'            => $item->bap_id ? route('bap.edit', $item->bap_id) : null,
             'has_manual_attachment'   => filled($item->attachment_path),
             'creator_name'            => $item->creator?->name,
+            'open_revision_count'     => $item->relationLoaded('revisionNotes')
+                ? $item->revisionNotes->whereNull('resolved_at')->count()
+                : 0,
+            'revision_notes'          => $item->relationLoaded('revisionNotes')
+                ? $item->revisionNotes->map(fn ($rn) => [
+                    'id'               => $rn->id,
+                    'coordinator_id'   => $rn->coordinator_id,
+                    'coordinator_name' => $rn->coordinator?->name,
+                    'note'             => $rn->note,
+                    'attachment_name'  => $rn->attachment_name,
+                    'attachment_url'   => filled($rn->attachment_path) ? route('bap-numbers.revision-notes.attachment', $rn->id) : null,
+                    'is_image'         => $rn->isImageAttachment(),
+                    'wa_sent'          => (bool) $rn->wa_sent,
+                    'is_resolved'      => $rn->resolved_at !== null,
+                    'resolved_at'      => $rn->resolved_at?->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i'),
+                    'created_by_name'  => $rn->creator?->name ?? 'Admin',
+                    'created_at_label' => $rn->created_at?->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i'),
+                ])->values()->all()
+                : [],
             'nbh_items'               => $item->nbhItems->map(fn ($row) => [
                 'id'                   => $row->id,
                 'nik'                  => $row->nik ?? '',

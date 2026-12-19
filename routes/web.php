@@ -349,7 +349,15 @@ Route::middleware(['auth', 'role:admin|chief|coordinator|asmen|auditor'])->group
         Route::post('/nomor-bap-audit', [BapNumberController::class, 'store'])->name('bap-numbers.store');
         Route::put('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'update'])->name('bap-numbers.update');
         Route::put('/nomor-bap-audit/{bapNumber}/checker', [BapNumberController::class, 'saveChecker'])->name('bap-numbers.checker');
+        Route::post('/nomor-bap-audit/{bapNumber}/revision-notes', [BapNumberController::class, 'storeRevisionNote'])->name('bap-numbers.revision-notes.store');
+        Route::patch('/nomor-bap-audit/revision-notes/{revisionNote}/resolve', [BapNumberController::class, 'toggleRevisionNoteResolved'])->name('bap-numbers.revision-notes.resolve');
+        Route::delete('/nomor-bap-audit/revision-notes/{revisionNote}', [BapNumberController::class, 'destroyRevisionNote'])->name('bap-numbers.revision-notes.destroy');
         Route::delete('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'destroy'])->name('bap-numbers.destroy');
+    });
+
+    Route::middleware(['role:admin|coordinator'])->group(function () {
+        Route::patch('/nomor-bap-audit/{bapNumber}/number', [BapNumberController::class, 'updateNumber'])->name('bap-numbers.update-number')->whereNumber('bapNumber');
+        Route::post('/nomor-bap-audit/{bapNumber}/annotated-pdf', [BapNumberController::class, 'saveAnnotatedPdf'])->name('bap-numbers.annotated-pdf')->whereNumber('bapNumber');
     });
 
     Route::get('/bap/{bap}', [BapController::class, 'show'])->name('bap.show')->whereNumber('bap');
@@ -357,6 +365,7 @@ Route::middleware(['auth', 'role:admin|chief|coordinator|asmen|auditor'])->group
 
     Route::get('/nomor-bap-audit', [BapNumberController::class, 'index'])->name('bap-numbers.index');
     Route::get('/nomor-bap-audit/{bapNumber}/preview', [BapNumberController::class, 'preview'])->name('bap-numbers.preview')->whereNumber('bapNumber');
+    Route::get('/nomor-bap-audit/revision-notes/{revisionNote}/attachment', [BapNumberController::class, 'revisionNoteAttachment'])->name('bap-numbers.revision-notes.attachment')->whereNumber('revisionNote');
 
     Route::get('/form-ceklis-audit', [AuditChecklistController::class, 'index'])->name('audit-checklists.index');
     Route::get('/form-ceklis-audit/dashboard', [AuditChecklistController::class, 'dashboard'])->name('audit-checklists.dashboard');

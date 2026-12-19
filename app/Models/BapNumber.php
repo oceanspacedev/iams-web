@@ -116,6 +116,12 @@ class BapNumber extends Model
             ->orderBy('id');
     }
 
+    public function revisionNotes(): HasMany
+    {
+        return $this->hasMany(BapRevisionNote::class, 'bap_number_id')
+            ->orderByDesc('id');
+    }
+
     public function attachmentUrl(): ?string
     {
         return PublicAssetHelper::url($this->attachment_path);

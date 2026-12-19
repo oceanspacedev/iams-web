@@ -769,5 +769,64 @@ class WhatsAppService
 
         return self::send($user->phone, $msg, 'notification');
     }
+
+    /**
+     * Send WhatsApp notification when Admin adds a BAP revision note (with optional screenshot) for Coordinator.
+     *
+     * @return array{sent: bool, reason: ?string}
+     */
+    public static function sendBapRevisionTag(
+        User $coordinator,
+        \App\Models\BapNumber $bapNumber,
+        string $note,
+        ?string $senderName = null,
+        bool $hasAttachment = false
+    ): array {
+        $rawPhone = trim((string) ($coordinator->phone ?? ''));
+        if ($rawPhone === '') {
+            return ['sent' => false, 'reason' => "Nomor WhatsApp {$coordinator->name} belum diisi."];
+        }
+
+        if (empty(config('services.waghub.token'))) {
+            return ['sent' => false, 'reason' => 'Token gateway WhatsApp (WagHub) belum dikonfigurasi.'];
+        }
+
+        $bapNo = (string) ($bapNumber->formatted_bap_number ?: '-');
+        $unit = $bapNumber->resolvedLocationLabel();
+        $pic = (string) ($bapNumber->pic ?: '-');
+        $bapUrl = url('/bap?search=' . urlencode($bapNo));
+
+        $lines = [
+            "Halo *{$coordinator->name}*,",
+            '',
+            'Ada *Catatan Perbaikan BAP* untuk Anda di IAMS:',
+            "No. BAP : *{$bapNo}*",
+            "Unit    : {$unit}",
+            "PIC     : {$pic}",
+            '',
+            'Catatan Perbaikan:',
+            trim($note),
+        ];
+
+        if ($hasAttachment) {
+            $lines[] = '(Dilengkapi lampiran gambar/bukti di IAMS)';
+        }
+
+        $lines[] = '';
+        $lines[] = 'Buka & lihat detail di IAMS:';
+        $lines[] = $bapUrl;
+
+        if ($senderName) {
+            $lines[] = '';
+            $lines[] = "Ditandai oleh: {$senderName}";
+        }
+
+        $ok = self::send($rawPhone, implode("\n", $lines), 'notification');
+
+        return [
+            'sent'   => $ok,
+            'reason' => $ok ? null : "Gagal mengirim pesan WhatsApp ke {$coordinator->name}.",
+        ];
+    }
 }
 

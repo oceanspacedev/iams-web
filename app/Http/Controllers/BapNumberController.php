@@ -6,11 +6,15 @@ use App\Models\Audit;
 use App\Models\AuditDocument;
 use App\Models\Bap;
 use App\Models\BapNumber;
+use App\Models\BapRevisionNote;
 use App\Models\BusinessEntity;
+use App\Models\User;
+use App\Notifications\BapRevisionNoteNotification;
 use App\Services\BapCheckerRegistryService;
 use App\Services\BapNumberExcelExportService;
 use App\Services\LhpCompilerService;
 use App\Services\LhpPdfExportService;
+use App\Services\WhatsAppService;
 use App\Support\PublicAssetHelper;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -131,6 +135,8 @@ class BapNumberController extends Controller
 
         $isChecked = $data['status'] === BapNumber::STATUS_SELESAI;
 
+        $oldFormatted = (string) ($bapNumber->formatted_bap_number ?? '');
+
         $bapNumber->update([
             'bap_date'                => $data['bap_date'],
             'business_entities'       => $data['business_entities'],
@@ -153,7 +159,297 @@ class BapNumberController extends Controller
             'attachment_name'         => $attachmentName,
         ]);
 
+        $this->syncLinkedBapNumber($bapNumber, $oldFormatted, $data['formatted_bap_number']);
+
         return redirect()->back()->with('success', 'Nomor BAP Audit berhasil diperbarui.');
+    }
+
+    /**
+     * Quick-edit Nomor Urut & Format Penulisan BAP (diizinkan untuk Admin dan Koordinator).
+     */
+    public function updateNumber(Request $request, BapNumber $bapNumber): RedirectResponse
+    {
+        $validated = $request->validate([
+            'bap_number'           => ['nullable', 'integer', 'min:1', 'max:999999'],
+            'formatted_bap_number' => ['required', 'string', 'max:150'],
+        ], [
+            'formatted_bap_number.required' => 'Format penulisan nomor BAP wajib diisi.',
+        ]);
+
+        $oldFormatted = (string) ($bapNumber->formatted_bap_number ?? '');
+        $newFormatted = trim((string) $validated['formatted_bap_number']);
+
+        $newSeq = !empty($validated['bap_number'])
+            ? (int) $validated['bap_number']
+            : (preg_match('/^(\d+)/', $newFormatted, $m) ? (int) $m[1] : (int) $bapNumber->bap_number);
+
+        $bapNumber->update([
+            'bap_number'           => $newSeq,
+            'formatted_bap_number' => $newFormatted,
+        ]);
+
+        $this->syncLinkedBapNumber($bapNumber, $oldFormatted, $newFormatted);
+
+        return redirect()->back()->with('success', "Nomor BAP berhasil diperbarui menjadi {$newFormatted}.");
+    }
+
+    /**
+     * Simpan PDF BAP hasil coret & paraf langsung dari editor PDF (Admin & Koordinator).
+     */
+    public function saveAnnotatedPdf(Request $request, BapNumber $bapNumber): RedirectResponse
+    {
+        $validated = $request->validate([
+            'annotated_pdf'        => ['required', 'file', 'mimes:pdf', 'max:20480'],
+            'note'                 => ['nullable', 'string', 'max:2000'],
+            'bap_number'           => ['nullable', 'integer', 'min:1', 'max:999999'],
+            'formatted_bap_number' => ['nullable', 'string', 'max:150'],
+        ], [
+            'annotated_pdf.required' => 'File PDF hasil coret & paraf tidak ditemukan.',
+            'annotated_pdf.mimes'    => 'File hasil koreksi harus berupa PDF.',
+            'annotated_pdf.max'      => 'Ukuran file PDF maksimal 20 MB.',
+        ]);
+
+        $file = $request->file('annotated_pdf');
+        $newPath = PublicAssetHelper::storeFile($file, 'bap-attachments');
+
+        $baseLabel = (string) ($bapNumber->effectiveAttachmentLabel() ?: $bapNumber->formatted_bap_number ?: ('BAP-' . $bapNumber->id));
+        $baseLabel = preg_replace('/\.pdf$/i', '', $baseLabel) ?? $baseLabel;
+        $baseLabel = preg_replace('/(_paraf)+$/i', '', $baseLabel) ?? $baseLabel;
+        $baseLabel = trim(preg_replace('/[\/\\\\:*?"<>|]+/', '-', $baseLabel) ?? $baseLabel, ' -');
+        if ($baseLabel === '') {
+            $baseLabel = 'BAP-' . $bapNumber->id;
+        }
+        $newName = $baseLabel . '_paraf.pdf';
+
+        $oldManualPath = $bapNumber->attachment_path;
+        $auditDocPath = $bapNumber->auditDocument?->file_path;
+
+        $oldFormatted = (string) ($bapNumber->formatted_bap_number ?? '');
+        $newFormatted = trim((string) ($validated['formatted_bap_number'] ?? ''));
+
+        $updates = [
+            'attachment_path' => $newPath,
+            'attachment_name' => $newName,
+        ];
+
+        $numberChanged = false;
+        if ($newFormatted !== '' && $newFormatted !== $oldFormatted) {
+            $newSeq = !empty($validated['bap_number'])
+                ? (int) $validated['bap_number']
+                : (preg_match('/^(\d+)/', $newFormatted, $m) ? (int) $m[1] : (int) $bapNumber->bap_number);
+            $updates['bap_number'] = $newSeq;
+            $updates['formatted_bap_number'] = $newFormatted;
+            $numberChanged = true;
+        }
+
+        $bapNumber->update($updates);
+
+        if ($oldManualPath && $oldManualPath !== $newPath && $oldManualPath !== $auditDocPath) {
+            PublicAssetHelper::delete($oldManualPath);
+        }
+
+        if ($numberChanged) {
+            $this->syncLinkedBapNumber($bapNumber, $oldFormatted, $newFormatted);
+        }
+
+        $actorName = $request->user()?->name ?: 'Admin';
+        $customNote = trim((string) ($validated['note'] ?? ''));
+        $logParts = ["PDF BAP dicoret & diparaf oleh {$actorName}."];
+        if ($numberChanged) {
+            $logParts[] = "Nomor BAP diperbarui: {$oldFormatted} -> {$newFormatted}.";
+        }
+        if ($customNote !== '') {
+            $logParts[] = $customNote;
+        }
+
+        BapRevisionNote::create([
+            'bap_number_id'   => $bapNumber->id,
+            'coordinator_id'  => null,
+            'created_by'      => $request->user()?->id,
+            'note'            => implode(' ', $logParts),
+            'attachment_path' => null,
+            'attachment_name' => null,
+            'wa_sent'         => false,
+            'resolved_at'     => now(),
+        ]);
+
+        return redirect()->back()->with('success', 'PDF BAP dengan coretan & paraf berhasil disimpan.');
+    }
+
+    private function syncLinkedBapNumber(BapNumber $bapNumber, string $oldFormatted, string $newFormatted): void
+    {
+        if ($newFormatted === '' || $oldFormatted === $newFormatted) {
+            return;
+        }
+
+        if ($bapNumber->bap_id) {
+            $bap = Bap::find($bapNumber->bap_id);
+            if ($bap && $bap->number !== $newFormatted) {
+                $bap->update(['number' => $newFormatted]);
+            }
+        }
+
+        $bapNumber->loadMissing(['auditDocument.audit', 'bap.audit']);
+        $linkedAudit = $bapNumber->auditDocument?->audit
+            ?? $bapNumber->bap?->audit
+            ?? ($oldFormatted !== '' ? Audit::where('audit_number', $oldFormatted)->first() : null);
+
+        if ($linkedAudit && $linkedAudit->audit_number === $oldFormatted) {
+            $collision = Audit::withTrashed()
+                ->where('audit_number', $newFormatted)
+                ->where('id', '!=', $linkedAudit->id)
+                ->exists();
+            if (!$collision) {
+                $linkedAudit->update(['audit_number' => $newFormatted]);
+            }
+        }
+    }
+
+    /**
+     * Tambah catatan perbaikan + opsional upload gambar/PDF & tag Koordinator (khusus Admin).
+     */
+    public function storeRevisionNote(Request $request, BapNumber $bapNumber): RedirectResponse
+    {
+        $validated = $request->validate([
+            'coordinator_id' => ['nullable', 'integer', 'exists:users,id'],
+            'note'           => ['required', 'string', 'max:2000'],
+            'send_whatsapp'  => ['nullable', 'boolean'],
+            'attachment'     => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif,pdf', 'max:10240'],
+        ], [
+            'note.required'    => 'Tulis catatan perbaikan terlebih dahulu.',
+            'attachment.mimes' => 'Lampiran harus berupa gambar (JPG, PNG, WEBP) atau PDF.',
+            'attachment.max'   => 'Ukuran lampiran maksimal 10 MB.',
+        ]);
+
+        $attachmentPath = null;
+        $attachmentName = null;
+        if ($request->hasFile('attachment')) {
+            $file = $request->file('attachment');
+            $attachmentPath = PublicAssetHelper::storeFile($file, 'bap-revision-attachments');
+            $attachmentName = $file->getClientOriginalName() ?: ('catatan-bap-' . now()->format('YmdHis') . '.' . $file->extension());
+        }
+
+        $coordinator = !empty($validated['coordinator_id'])
+            ? User::find((int) $validated['coordinator_id'])
+            : null;
+        $sender = $request->user();
+        $noteText = trim((string) $validated['note']);
+
+        $revisionNote = BapRevisionNote::create([
+            'bap_number_id'   => $bapNumber->id,
+            'coordinator_id'  => $coordinator?->id,
+            'created_by'      => $sender?->id,
+            'note'            => $noteText,
+            'attachment_path' => $attachmentPath,
+            'attachment_name' => $attachmentName,
+            'wa_sent'         => false,
+        ]);
+
+        $notifiedIds = [];
+        if ($coordinator) {
+            try {
+                $coordinator->notify(new BapRevisionNoteNotification($revisionNote));
+                $notifiedIds[] = $coordinator->id;
+            } catch (\Throwable) {
+            }
+        }
+
+        // Also notify the audit's PIC/auditor in-app so staff sees the revision note & screenshot
+        $bapNumber->loadMissing(['auditDocument.audit.auditor', 'bap.audit.auditor']);
+        $auditorUser = $bapNumber->auditDocument?->audit?->auditor
+            ?? $bapNumber->bap?->audit?->auditor
+            ?? (filled($bapNumber->pic) ? User::where('is_active', true)->whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $bapNumber->pic))])->first() : null);
+        if ($auditorUser && !in_array($auditorUser->id, $notifiedIds, true) && $auditorUser->id !== $sender?->id) {
+            try {
+                $auditorUser->notify(new BapRevisionNoteNotification($revisionNote));
+            } catch (\Throwable) {
+            }
+        }
+
+        $waMessage = '';
+        if ($coordinator && $request->boolean('send_whatsapp', true)) {
+            $res = WhatsAppService::sendBapRevisionTag(
+                $coordinator,
+                $bapNumber,
+                $noteText,
+                $sender?->name,
+                filled($attachmentPath)
+            );
+            if ($res['sent']) {
+                $revisionNote->update(['wa_sent' => true]);
+                $waMessage = ' Notifikasi WA berhasil dikirim.';
+            } else {
+                $waMessage = ' (' . ($res['reason'] ?: 'WA tidak terkirim') . ')';
+            }
+        }
+
+        $targetLabel = $coordinator ? " ke {$coordinator->name}" : '';
+
+        return redirect()->back()->with('success', "Catatan perbaikan berhasil disimpan{$targetLabel}.{$waMessage}");
+    }
+
+    public function toggleRevisionNoteResolved(BapRevisionNote $revisionNote): RedirectResponse
+    {
+        $revisionNote->update([
+            'resolved_at' => $revisionNote->resolved_at ? null : now(),
+        ]);
+
+        return redirect()->back()->with(
+            'success',
+            $revisionNote->resolved_at ? 'Catatan perbaikan ditandai selesai.' : 'Catatan perbaikan dibuka kembali.'
+        );
+    }
+
+    public function destroyRevisionNote(BapRevisionNote $revisionNote): RedirectResponse
+    {
+        PublicAssetHelper::delete($revisionNote->attachment_path);
+        $revisionNote->delete();
+
+        return redirect()->back()->with('success', 'Catatan perbaikan berhasil dihapus.');
+    }
+
+    public function revisionNoteAttachment(BapRevisionNote $revisionNote): SymfonyResponse
+    {
+        $rawPath = (string) ($revisionNote->attachment_path ?? '');
+        abort_if($rawPath === '', 404);
+
+        if (str_starts_with($rawPath, 'http://') || str_starts_with($rawPath, 'https://')) {
+            return redirect()->away($rawPath);
+        }
+
+        $fileName = $revisionNote->attachment_name ?: basename($rawPath);
+
+        if (config('filesystems.default', 'local') === 's3') {
+            try {
+                if (Storage::disk('s3')->exists($rawPath)) {
+                    $mime = Storage::disk('s3')->mimeType($rawPath) ?: 'application/octet-stream';
+                    return response()->stream(function () use ($rawPath) {
+                        $stream = Storage::disk('s3')->readStream($rawPath);
+                        if (is_resource($stream)) {
+                            fpassthru($stream);
+                            fclose($stream);
+                        }
+                    }, 200, [
+                        'Content-Type'        => $mime,
+                        'Content-Disposition' => 'inline; filename="' . addslashes($fileName) . '"',
+                    ]);
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        foreach (['public', 'local'] as $disk) {
+            if (Storage::disk($disk)->exists($rawPath)) {
+                $fullPath = Storage::disk($disk)->path($rawPath);
+                $mime = Storage::disk($disk)->mimeType($rawPath) ?: 'application/octet-stream';
+                return response()->file($fullPath, [
+                    'Content-Type'        => $mime,
+                    'Content-Disposition' => 'inline; filename="' . addslashes($fileName) . '"',
+                ]);
+            }
+        }
+
+        abort(404);
     }
 
     /**
@@ -364,19 +660,37 @@ class BapNumberController extends Controller
         }
 
         $defaultDisk = config('filesystems.default', 'local');
+        $forceStream = $request->boolean('stream');
 
         if ($defaultDisk === 's3') {
             try {
                 if (Storage::disk('s3')->exists($path)) {
+                    if ($forceStream) {
+                        $mime = Storage::disk('s3')->mimeType($path) ?: 'application/pdf';
+                        return response()->stream(function () use ($path) {
+                            $stream = Storage::disk('s3')->readStream($path);
+                            if (is_resource($stream)) {
+                                fpassthru($stream);
+                                fclose($stream);
+                            }
+                        }, 200, [
+                            'Content-Type'        => $mime,
+                            'Content-Disposition' => 'inline; filename="' . addslashes($downloadName) . '"',
+                            'Cache-Control'       => 'no-store, max-age=0',
+                        ]);
+                    }
+
                     $url = Storage::disk('s3')->temporaryUrl($path, now()->addMinutes(30), [
                         'ResponseContentDisposition' => 'inline; filename="' . addslashes($downloadName) . '"',
                     ]);
                     return redirect()->away($url);
                 }
             } catch (\Throwable) {
-                try {
-                    return redirect()->away(Storage::disk('s3')->url($path));
-                } catch (\Throwable) {
+                if (!$forceStream) {
+                    try {
+                        return redirect()->away(Storage::disk('s3')->url($path));
+                    } catch (\Throwable) {
+                    }
                 }
             }
         }
@@ -385,9 +699,13 @@ class BapNumberController extends Controller
             try {
                 if (Storage::disk($disk)->exists($path)) {
                     $fullPath = Storage::disk($disk)->path($path);
-                    return response()->file($fullPath, [
+                    $headers = [
                         'Content-Disposition' => 'inline; filename="' . addslashes($downloadName) . '"',
-                    ]);
+                    ];
+                    if ($forceStream) {
+                        $headers['Cache-Control'] = 'no-store, max-age=0';
+                    }
+                    return response()->file($fullPath, $headers);
                 }
             } catch (\Throwable) {
             }
