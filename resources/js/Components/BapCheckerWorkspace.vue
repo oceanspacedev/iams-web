@@ -797,6 +797,53 @@ const deleteRevisionNote = (noteRow) => {
     });
 };
 
+// --- Quick Upload File BAP (Admin Only) ---
+const quickBapUploadInputRef = ref(null);
+const quickUploadTargetId = ref(null);
+const quickUploadBusyId = ref(null);
+
+const triggerQuickBapUpload = (item) => {
+    if (!canEdit.value || !item || quickUploadBusyId.value) return;
+    quickUploadTargetId.value = item.id;
+    if (quickBapUploadInputRef.value) {
+        quickBapUploadInputRef.value.value = '';
+        quickBapUploadInputRef.value.click();
+    }
+};
+
+const handleQuickBapUploadChange = (event) => {
+    const file = event.target?.files?.[0];
+    const targetId = quickUploadTargetId.value;
+    if (quickBapUploadInputRef.value) {
+        quickBapUploadInputRef.value.value = '';
+    }
+    if (!file || !targetId || !canEdit.value) {
+        quickUploadTargetId.value = null;
+        return;
+    }
+
+    quickUploadBusyId.value = targetId;
+    const payload = new FormData();
+    payload.append('bap_file', file);
+
+    router.post(route('bap-numbers.upload-bap', targetId), payload, {
+        forceFormData: true,
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            previewCacheKey.value++;
+            if (checkerModalOpen.value && checkerRecord.value?.id === targetId) {
+                activePreviewDoc.value = 'bap';
+                showPreviewPane.value = true;
+            }
+        },
+        onFinish: () => {
+            quickUploadBusyId.value = null;
+            quickUploadTargetId.value = null;
+        },
+    });
+};
+
 // --- Modal Form (Manual Register Create / Edit) ---
 const modalOpen = ref(false);
 const editingId = ref(null);
@@ -1454,6 +1501,14 @@ const handleConfirm = () => {
                             <template v-if="canEdit">
                                 <button
                                     type="button"
+                                    :disabled="quickUploadBusyId === item.id"
+                                    @click="triggerQuickBapUpload(item)"
+                                    class="font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 disabled:opacity-50 cursor-pointer"
+                                >
+                                    {{ quickUploadBusyId === item.id ? 'Mengunggah...' : ((item.bap_id || item.attachment_url) ? 'Ganti BAP' : 'Upload BAP') }}
+                                </button>
+                                <button
+                                    type="button"
                                     @click="openEditModal(item)"
                                     class="font-medium text-gray-700 hover:text-gray-950 underline underline-offset-2 cursor-pointer"
                                 >
@@ -1692,37 +1747,52 @@ const handleConfirm = () => {
                                     </span>
                                 </td>
                                 <td class="px-1 py-3 text-center align-top whitespace-nowrap">
-                                    <div v-if="item.bap_id || item.attachment_url || item.lhp_url" class="inline-flex items-center justify-center gap-1">
-                                        <Link
-                                            v-if="item.bap_id"
-                                            :href="item.bap_show_url"
-                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                    <div class="flex flex-col items-center justify-center gap-0.5">
+                                        <div v-if="item.bap_id || item.attachment_url || item.lhp_url" class="inline-flex items-center justify-center gap-1">
+                                            <Link
+                                                v-if="item.bap_id"
+                                                :href="item.bap_show_url"
+                                                class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                            >
+                                                BAP
+                                            </Link>
+                                            <a
+                                                v-else-if="item.attachment_url"
+                                                :href="item.attachment_url"
+                                                target="_blank"
+                                                rel="noopener"
+                                                :title="item.attachment_name || 'Lampiran BAP'"
+                                                class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                            >
+                                                BAP
+                                            </a>
+                                            <span v-if="(item.bap_id || item.attachment_url) && item.lhp_url" class="text-gray-300">|</span>
+                                            <a
+                                                v-if="item.lhp_url"
+                                                :href="item.lhp_url"
+                                                target="_blank"
+                                                rel="noopener"
+                                                :title="item.lhp_name || 'Lampiran LHP'"
+                                                class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
+                                            >
+                                                LHP
+                                            </a>
+                                        </div>
+                                        <button
+                                            v-if="canEdit && !item.bap_id && !item.attachment_url"
+                                            type="button"
+                                            :disabled="quickUploadBusyId === item.id"
+                                            @click="triggerQuickBapUpload(item)"
+                                            title="Upload file BAP manual untuk baris ini"
+                                            class="text-[11px] font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2 disabled:opacity-50 cursor-pointer"
                                         >
-                                            BAP
-                                        </Link>
-                                        <a
-                                            v-else-if="item.attachment_url"
-                                            :href="item.attachment_url"
-                                            target="_blank"
-                                            rel="noopener"
-                                            :title="item.attachment_name || 'Lampiran BAP'"
-                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
-                                        >
-                                            BAP
-                                        </a>
-                                        <span v-if="(item.bap_id || item.attachment_url) && item.lhp_url" class="text-gray-300">|</span>
-                                        <a
-                                            v-if="item.lhp_url"
-                                            :href="item.lhp_url"
-                                            target="_blank"
-                                            rel="noopener"
-                                            :title="item.lhp_name || 'Lampiran LHP'"
-                                            class="text-xs font-medium text-blue-600 hover:text-blue-800 underline underline-offset-2"
-                                        >
-                                            LHP
-                                        </a>
+                                            {{ quickUploadBusyId === item.id ? 'Unggah...' : '+ Upload' }}
+                                        </button>
+                                        <span
+                                            v-else-if="!item.bap_id && !item.attachment_url && !item.lhp_url"
+                                            class="text-gray-400"
+                                        >-</span>
                                     </div>
-                                    <span v-else class="text-gray-400">-</span>
                                 </td>
                                 <td class="px-1.5 py-3 text-center align-top">
                                     <div v-if="canEdit" class="flex flex-col items-center gap-1 leading-tight">
@@ -2145,6 +2215,18 @@ const handleConfirm = () => {
                                 title="Perbaiki nomor urut & format nomor BAP"
                             >
                                 Edit No. BAP
+                            </button>
+                            <button
+                                v-if="canEdit"
+                                type="button"
+                                :disabled="quickUploadBusyId === checkerRecord.id"
+                                @click="triggerQuickBapUpload(checkerRecord)"
+                                class="px-2 py-0.5 text-[11px] font-medium rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50 shrink-0 cursor-pointer"
+                                title="Upload atau ganti file BAP langsung (khusus Admin)"
+                            >
+                                {{ quickUploadBusyId === checkerRecord.id
+                                    ? 'Mengunggah...'
+                                    : ((checkerRecord.bap_id || checkerRecord.attachment_url) ? 'Ganti BAP' : 'Upload BAP') }}
                             </button>
                         </div>
                         <p class="text-xs text-gray-500 mt-0.5 truncate">
@@ -3360,6 +3442,16 @@ const handleConfirm = () => {
                 />
             </div>
         </div>
+
+        <!-- Hidden file input for Admin quick BAP upload -->
+        <input
+            v-if="canEdit"
+            ref="quickBapUploadInputRef"
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xlsx,.xls"
+            class="hidden"
+            @change="handleQuickBapUploadChange"
+        />
 
         <BapPdfAnnotatorModal
             :show="pdfAnnotatorOpen"

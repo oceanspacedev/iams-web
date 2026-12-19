@@ -276,6 +276,74 @@ class BapNumberController extends Controller
         return redirect()->back()->with('success', 'PDF BAP dengan coretan & paraf berhasil disimpan.');
     }
 
+    /**
+     * Upload / ganti file BAP langsung dari daftar Nomor BAP Audit (khusus Admin).
+     * Otomatis tersinkronisasi ke Dokumen Audit (My Audits) bila audit terkait ditemukan.
+     */
+    public function uploadBap(Request $request, BapNumber $bapNumber): RedirectResponse
+    {
+        $request->validate([
+            'bap_file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx,xlsx,xls', 'max:20480'],
+        ], [
+            'bap_file.required' => 'Pilih file BAP yang akan diunggah.',
+            'bap_file.mimes'    => 'File BAP harus berupa PDF, gambar (JPG/PNG/WEBP), Word, atau Excel.',
+            'bap_file.max'      => 'Ukuran file BAP maksimal 20 MB.',
+        ]);
+
+        $file = $request->file('bap_file');
+        $newPath = PublicAssetHelper::storeFile($file, 'bap-attachments');
+        $originalName = $file->getClientOriginalName() ?: ('BAP-' . $bapNumber->bap_number . '.' . $file->extension());
+        $fileSize = (int) ($file->getSize() ?: 0);
+
+        $bapNumber->loadMissing(['auditDocument.audit', 'bap.audit']);
+        $oldManualPath = $bapNumber->attachment_path;
+        $oldAuditDocPath = $bapNumber->auditDocument?->file_path;
+
+        $linkedAudit = $bapNumber->auditDocument?->audit
+            ?? $bapNumber->bap?->audit
+            ?? (filled($bapNumber->formatted_bap_number)
+                ? Audit::where('audit_number', trim((string) $bapNumber->formatted_bap_number))->first()
+                : null);
+
+        $auditDocId = $bapNumber->audit_document_id;
+
+        if ($bapNumber->auditDocument) {
+            $bapNumber->auditDocument->update([
+                'file_path'   => $newPath,
+                'file_name'   => $originalName,
+                'file_size'   => $fileSize,
+                'uploaded_by' => $request->user()?->id ?: $bapNumber->auditDocument->uploaded_by,
+            ]);
+            if ($oldAuditDocPath && $oldAuditDocPath !== $newPath) {
+                PublicAssetHelper::delete($oldAuditDocPath);
+            }
+        } elseif ($linkedAudit) {
+            $auditDoc = AuditDocument::create([
+                'audit_id'      => $linkedAudit->id,
+                'document_type' => 'BAP',
+                'title'         => 'BAP ' . ($bapNumber->formatted_bap_number ?: $bapNumber->bap_number),
+                'file_path'     => $newPath,
+                'file_name'     => $originalName,
+                'file_size'     => $fileSize,
+                'receipt_proof' => $bapNumber->receipt_proof,
+                'uploaded_by'   => $request->user()?->id,
+            ]);
+            $auditDocId = $auditDoc->id;
+        }
+
+        $bapNumber->update([
+            'attachment_path'   => $newPath,
+            'attachment_name'   => $originalName,
+            'audit_document_id' => $auditDocId,
+        ]);
+
+        if ($oldManualPath && $oldManualPath !== $newPath && $oldManualPath !== $oldAuditDocPath) {
+            PublicAssetHelper::delete($oldManualPath);
+        }
+
+        return redirect()->back()->with('success', "File BAP untuk {$bapNumber->formatted_bap_number} berhasil diunggah.");
+    }
+
     private function syncLinkedBapNumber(BapNumber $bapNumber, string $oldFormatted, string $newFormatted): void
     {
         if ($newFormatted === '' || $oldFormatted === $newFormatted) {

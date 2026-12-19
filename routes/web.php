@@ -349,6 +349,7 @@ Route::middleware(['auth', 'role:admin|chief|coordinator|asmen|auditor'])->group
         Route::post('/nomor-bap-audit', [BapNumberController::class, 'store'])->name('bap-numbers.store');
         Route::put('/nomor-bap-audit/{bapNumber}', [BapNumberController::class, 'update'])->name('bap-numbers.update');
         Route::put('/nomor-bap-audit/{bapNumber}/checker', [BapNumberController::class, 'saveChecker'])->name('bap-numbers.checker');
+        Route::post('/nomor-bap-audit/{bapNumber}/upload-bap', [BapNumberController::class, 'uploadBap'])->name('bap-numbers.upload-bap')->whereNumber('bapNumber');
         Route::post('/nomor-bap-audit/{bapNumber}/revision-notes', [BapNumberController::class, 'storeRevisionNote'])->name('bap-numbers.revision-notes.store');
         Route::patch('/nomor-bap-audit/revision-notes/{revisionNote}/resolve', [BapNumberController::class, 'toggleRevisionNoteResolved'])->name('bap-numbers.revision-notes.resolve');
         Route::delete('/nomor-bap-audit/revision-notes/{revisionNote}', [BapNumberController::class, 'destroyRevisionNote'])->name('bap-numbers.revision-notes.destroy');

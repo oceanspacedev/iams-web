@@ -1217,6 +1217,84 @@ class BapNumberCheckerIntegrationTest extends TestCase
         ]);
     }
 
+    public function test_only_admin_can_quick_upload_bap_file_and_sync_to_linked_audit(): void
+    {
+        Storage::fake('public');
+
+        $admin = $this->member('admin');
+        $coordinator = $this->member('coordinator');
+        $auditor = $this->member('auditor');
+
+        $store = Store::create([
+            'code'            => 'ONL-CRB',
+            'name'            => 'DEPO CIREBON',
+            'business_entity' => 'ONLINE',
+            'is_active'       => true,
+        ]);
+
+        $audit = Audit::create([
+            'audit_number' => '025/INTERNAL AUDIT/ONL/XI/2026',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+            'audit_date'   => '2026-11-12',
+            'status'       => 'IN_PROGRESS',
+        ]);
+
+        $bapNumber = BapNumber::create([
+            'bap_date'                => '2026-11-12',
+            'business_entities'       => ['ONLINE'],
+            'primary_business_entity' => 'ONLINE',
+            'bank_burden_entity'      => 'ONLINE',
+            'salary_burden_entity'    => 'ONLINE',
+            'bap_number'              => 25,
+            'formatted_bap_number'    => '025/INTERNAL AUDIT/ONL/XI/2026',
+            'pic'                     => $auditor->name,
+            'location_name'           => 'DEPO CIREBON',
+            'purpose'                 => 'SO Rutin',
+            'nominal'                 => 0,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'created_by'              => $admin->id,
+        ]);
+
+        // Coordinator & Auditor are forbidden (Admin only)
+        $this->actingAs($coordinator)
+            ->post(route('bap-numbers.upload-bap', $bapNumber), [
+                'bap_file' => UploadedFile::fake()->create('bap-025.pdf', 100, 'application/pdf'),
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($auditor)
+            ->post(route('bap-numbers.upload-bap', $bapNumber), [
+                'bap_file' => UploadedFile::fake()->create('bap-025.pdf', 100, 'application/pdf'),
+            ])
+            ->assertForbidden();
+
+        // Admin uploads BAP file directly -> saved on BapNumber and synced to linked AuditDocument without duplicating
+        $this->actingAs($admin)
+            ->post(route('bap-numbers.upload-bap', $bapNumber), [
+                'bap_file' => UploadedFile::fake()->create('025_BAP_DEPO_CIREBON.pdf', 150, 'application/pdf'),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $bapNumber->refresh();
+        $this->assertNotNull($bapNumber->attachment_path);
+        $this->assertSame('025_BAP_DEPO_CIREBON.pdf', $bapNumber->attachment_name);
+        $this->assertNotNull($bapNumber->audit_document_id);
+        Storage::disk('public')->assertExists($bapNumber->attachment_path);
+
+        $this->assertDatabaseHas('audit_documents', [
+            'id'            => $bapNumber->audit_document_id,
+            'audit_id'      => $audit->id,
+            'document_type' => 'BAP',
+            'file_name'     => '025_BAP_DEPO_CIREBON.pdf',
+        ]);
+
+        // Visiting index afterwards does not create any duplicate BapNumber row
+        $this->actingAs($admin)->get(route('bap-numbers.index'))->assertOk();
+        $this->assertSame(1, BapNumber::where('formatted_bap_number', '025/INTERNAL AUDIT/ONL/XI/2026')->count());
+    }
+
     private function member(string $role): User
     {
         $user = User::factory()->create(['is_active' => true]);
