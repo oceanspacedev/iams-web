@@ -1174,6 +1174,49 @@ class BapNumberCheckerIntegrationTest extends TestCase
         Storage::disk('public')->assertMissing($prevPath);
     }
 
+    public function test_soft_deleting_audit_releases_audit_number_for_reuse(): void
+    {
+        $coordinator = $this->member('coordinator');
+        $auditor = $this->member('auditor');
+
+        $store = Store::create([
+            'code'            => 'CS-TUP',
+            'name'            => 'CS TUPAREV',
+            'business_entity' => 'CV. COMPLETE SELULAR',
+            'is_active'       => true,
+        ]);
+
+        $audit = Audit::create([
+            'audit_number' => '406/INTERNAL AUDIT/CS/XII/2026',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+            'audit_date'   => '2026-12-18',
+            'status'       => 'IN_PROGRESS',
+        ]);
+
+        // Deleting audit appends -DEL-{id} so the number can be reused immediately
+        $audit->delete();
+        $this->assertSoftDeleted('audits', ['id' => $audit->id]);
+        $this->assertStringEndsWith('-DEL-' . $audit->id, (string) $audit->fresh()->audit_number);
+
+        $this->actingAs($coordinator)
+            ->post(route('coordinator.audits.store'), [
+                'audit_number' => '406/INTERNAL AUDIT/CS/XII/2026',
+                'title'        => 'NBH CASH BACK TTVP',
+                'store_id'     => $store->id,
+                'auditor_ids'  => [$auditor->id],
+                'audit_date'   => '2026-12-19',
+                'status'       => 'IN_PROGRESS',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('audits', [
+            'audit_number' => '406/INTERNAL AUDIT/CS/XII/2026',
+            'title'        => 'NBH CASH BACK TTVP',
+            'deleted_at'   => null,
+        ]);
+    }
+
     private function member(string $role): User
     {
         $user = User::factory()->create(['is_active' => true]);

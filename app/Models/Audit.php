@@ -33,6 +33,23 @@ class Audit extends Model
         'status'     => 'string',
     ];
 
+    protected static function booted(): void
+    {
+        static::deleting(function (self $audit) {
+            if ($audit->isForceDeleting()) {
+                return;
+            }
+
+            $suffix = '-DEL-' . $audit->id;
+            $current = (string) ($audit->audit_number ?? '');
+            if ($current !== '' && !str_ends_with($current, $suffix)) {
+                $maxBase = max(1, 50 - strlen($suffix));
+                $audit->audit_number = mb_substr($current, 0, $maxBase) . $suffix;
+                $audit->saveQuietly();
+            }
+        });
+    }
+
     // Relationships
     public function category(): BelongsTo
     {
