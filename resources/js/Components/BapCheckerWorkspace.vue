@@ -29,7 +29,12 @@ const props = defineProps({
             checked_count: 0,
             synced_count: 0,
             total_nominal: 0,
+            total_nbh: 0,
+            total_nbl: 0,
+            total_write_off_amount: 0,
+            total_write_off_count: 0,
             total_nbh_allocation: 0,
+            entity_breakdown: [],
         }),
     },
     filters: {
@@ -175,6 +180,58 @@ const hasActiveFilter = computed(() =>
         || soResultFilter.value
     )
 );
+
+const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const formatShortDateId = (isoStr) => {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || '';
+    const [y, m, d] = isoStr.split('-');
+    return `${parseInt(d, 10)} ${SHORT_MONTHS_ID[parseInt(m, 10) - 1] || m} ${y}`;
+};
+
+const showEntityBreakdown = ref(true);
+
+const hasDateOrPeriodFilter = computed(() =>
+    Boolean(dateRange.value || dateFrom.value || dateTo.value || periodLabel.value)
+);
+
+const activePeriodLabel = computed(() => {
+    if (dateFrom.value && dateTo.value) {
+        return `${formatShortDateId(dateFrom.value)} – ${formatShortDateId(dateTo.value)}`;
+    }
+    if (dateFrom.value) {
+        return `Mulai ${formatShortDateId(dateFrom.value)}`;
+    }
+    if (dateTo.value) {
+        return `Sampai ${formatShortDateId(dateTo.value)}`;
+    }
+    if (periodLabel.value) {
+        return `Periode ${periodLabel.value}`;
+    }
+    return '';
+});
+
+const entityBreakdownRows = computed(() =>
+    Array.isArray(props.summary?.entity_breakdown) ? props.summary.entity_breakdown : []
+);
+
+const selectedBusinessEntities = computed(() =>
+    String(businessEntity.value || '')
+        .split('||')
+        .map((v) => v.trim())
+        .filter(Boolean)
+);
+
+const isEntityBreakdownSelected = (entityName) =>
+    selectedBusinessEntities.value.includes(entityName);
+
+const toggleEntityBreakdownFilter = (entityName) => {
+    if (selectedBusinessEntities.value.length === 1 && selectedBusinessEntities.value[0] === entityName) {
+        businessEntity.value = '';
+    } else {
+        businessEntity.value = entityName;
+    }
+    applyFilter();
+};
 
 const handlePeriodChange = () => {
     if (periodLabel.value) {
@@ -1138,6 +1195,125 @@ const handleConfirm = () => {
             <div class="px-4 py-3 col-span-2 lg:col-span-1">
                 <div class="text-[11px] text-gray-500 uppercase tracking-wide">Total Pembagian Tim</div>
                 <div class="text-base font-semibold text-gray-900 tabular-nums mt-0.5">{{ formatRp(summary.total_nbh_allocation) }}</div>
+            </div>
+        </div>
+
+        <!-- Ringkasan NBH / NBL / Write Off per Badan Usaha (muncul otomatis saat tanggal atau periode dipilih) -->
+        <div
+            v-if="hasDateOrPeriodFilter"
+            class="bg-white rounded-lg border border-gray-200 overflow-hidden"
+        >
+            <div class="px-4 py-2.5 bg-gray-50/60 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="font-semibold text-gray-900">Ringkasan per Badan Usaha</span>
+                    <span class="text-gray-300">·</span>
+                    <span class="text-gray-500 tabular-nums">{{ activePeriodLabel }}</span>
+                </div>
+                <button
+                    type="button"
+                    @click="showEntityBreakdown = !showEntityBreakdown"
+                    class="text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
+                >
+                    {{ showEntityBreakdown ? 'Sembunyikan' : `Tampilkan (${entityBreakdownRows.length})` }}
+                </button>
+            </div>
+
+            <div v-if="showEntityBreakdown">
+                <div v-if="!entityBreakdownRows.length" class="px-4 py-5 text-center text-xs text-gray-500">
+                    Tidak ada data BAP pada rentang tanggal / periode yang dipilih.
+                </div>
+                <div v-else class="overflow-x-auto">
+                    <table class="w-full text-xs border-collapse">
+                        <thead>
+                            <tr class="border-b border-gray-200 bg-white text-[11px] font-medium uppercase tracking-wide text-gray-500">
+                                <th class="px-4 py-2 text-left">Badan Usaha</th>
+                                <th class="px-3 py-2 text-right w-20">BAP</th>
+                                <th class="px-3 py-2 text-right">NBH</th>
+                                <th class="px-3 py-2 text-right">Pembagian Tim</th>
+                                <th class="px-3 py-2 text-right">NBL</th>
+                                <th class="px-4 py-2 text-right">Write Off / Koreksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <tr
+                                v-for="row in entityBreakdownRows"
+                                :key="'ent-sum-' + row.entity"
+                                @click="toggleEntityBreakdownFilter(row.entity)"
+                                class="transition-colors cursor-pointer"
+                                :class="isEntityBreakdownSelected(row.entity)
+                                    ? 'bg-blue-50/50'
+                                    : 'hover:bg-gray-50/80'"
+                                title="Klik untuk filter daftar BAP berdasarkan badan usaha ini"
+                            >
+                                <td
+                                    class="px-4 py-2 font-medium"
+                                    :class="isEntityBreakdownSelected(row.entity) ? 'text-blue-700' : 'text-gray-900'"
+                                >
+                                    {{ row.entity }}
+                                </td>
+                                <td class="px-3 py-2 text-right tabular-nums text-gray-600">
+                                    {{ row.bap_count }}
+                                </td>
+                                <td
+                                    class="px-3 py-2 text-right tabular-nums"
+                                    :class="row.nbh_total > 0 ? 'font-medium text-gray-900' : 'text-gray-300'"
+                                    :title="row.nbh_additional > 0 ? `Pemeriksaan: ${formatRp(row.nbh_exam)} + Tambahan: ${formatRp(row.nbh_additional)}` : ''"
+                                >
+                                    {{ row.nbh_total > 0 ? formatRp(row.nbh_total) : '–' }}
+                                </td>
+                                <td
+                                    class="px-3 py-2 text-right tabular-nums"
+                                    :class="row.allocation_total > 0 ? 'font-medium text-gray-900' : 'text-gray-300'"
+                                >
+                                    {{ row.allocation_total > 0 ? formatRp(row.allocation_total) : '–' }}
+                                </td>
+                                <td
+                                    class="px-3 py-2 text-right tabular-nums"
+                                    :class="row.nbl_total > 0 ? 'font-medium text-gray-900' : 'text-gray-300'"
+                                >
+                                    {{ row.nbl_total > 0 ? formatRp(row.nbl_total) : '–' }}
+                                </td>
+                                <td
+                                    class="px-4 py-2 text-right tabular-nums"
+                                    :class="(row.write_off_amount > 0 || row.write_off_count > 0) ? 'font-medium text-gray-900' : 'text-gray-300'"
+                                    :title="(row.write_off_notes || []).join(' | ')"
+                                >
+                                    <template v-if="row.write_off_amount > 0">
+                                        {{ formatRp(row.write_off_amount) }}
+                                        <span class="text-[11px] font-normal text-gray-400 ml-1">({{ row.write_off_count }})</span>
+                                    </template>
+                                    <template v-else-if="row.write_off_count > 0">
+                                        {{ row.write_off_count }} BAP
+                                    </template>
+                                    <template v-else>
+                                        –
+                                    </template>
+                                </td>
+                            </tr>
+                        </tbody>
+                        <tfoot v-if="entityBreakdownRows.length > 1">
+                            <tr class="border-t border-gray-200 bg-gray-50/70 font-semibold text-gray-900 tabular-nums">
+                                <td class="px-4 py-2 text-left">Total</td>
+                                <td class="px-3 py-2 text-right">{{ summary.total }}</td>
+                                <td class="px-3 py-2 text-right">{{ (summary.total_nbh || 0) > 0 ? formatRp(summary.total_nbh) : '–' }}</td>
+                                <td class="px-3 py-2 text-right">{{ (summary.total_nbh_allocation || 0) > 0 ? formatRp(summary.total_nbh_allocation) : '–' }}</td>
+                                <td class="px-3 py-2 text-right">{{ (summary.total_nbl || 0) > 0 ? formatRp(summary.total_nbl) : '–' }}</td>
+                                <td class="px-4 py-2 text-right">
+                                    <template v-if="(summary.total_write_off_amount || 0) > 0">
+                                        {{ formatRp(summary.total_write_off_amount) }}
+                                        <span class="text-[11px] font-normal text-gray-500 ml-1">({{ summary.total_write_off_count }})</span>
+                                    </template>
+                                    <template v-else-if="(summary.total_write_off_count || 0) > 0">
+                                        {{ summary.total_write_off_count }} BAP
+                                    </template>
+                                    <template v-else>
+                                        –
+                                    </template>
+                                </td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
             </div>
         </div>
 

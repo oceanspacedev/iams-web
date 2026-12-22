@@ -131,7 +131,7 @@ class BapNumberCheckerIntegrationTest extends TestCase
         $preSpreadsheet = IOFactory::load($preExportResponse->getFile()->getPathname());
         $preNbhSheet = $preSpreadsheet->getSheetByName('REKAP NBH');
         $this->assertNull($bapNumber->refnote);
-        $this->assertSame('', (string) $preNbhSheet->getCell('H2')->getValue());
+        $this->assertSame('', (string) $preNbhSheet->getCell('J2')->getValue());
 
         $fullReceiptText = "Gudang: TBBK\nKSR :RADIT       FKT:0000046444\nCUST:NBH         SLS:-\n===================================\n29020228 OASE FLEXIBLE ANTI-BLUE\n 2 UNT   14,968      29,935\n:: BAP Nomor :390/INTERNAL AUDIT/MSI/XII/2026\n   T O T A L         6,933\n===================================";
 
@@ -204,13 +204,22 @@ class BapNumberCheckerIntegrationTest extends TestCase
 
         $this->assertSame(['REKAP NBH', 'NOMER BAP AUDIT'], $spreadsheet->getSheetNames());
         $nbhSheet = $spreadsheet->getSheetByName('REKAP NBH');
-        $this->assertSame('INPUTAN BEBAN BANK NBH', $nbhSheet->getCell('C1')->getValue());
-        $this->assertSame('BEBAN GAJI', $nbhSheet->getCell('D1')->getValue());
-        $this->assertSame('RET-T-JAMBI', $nbhSheet->getCell('H2')->getValue());
-        $this->assertSame($fullReceiptText, $nbhSheet->getCell('J2')->getValue());
-        $this->assertSame('AYUB REVALDI WIBOWO', $nbhSheet->getCell('P2')->getValue());
-        $this->assertEquals(150000.0, (float) $nbhSheet->getCell('Q2')->getValue());
-        $this->assertSame('CANDRA GUNAWAN', $nbhSheet->getCell('P3')->getValue());
+        $this->assertSame('NO. URUT BAP', $nbhSheet->getCell('B1')->getValue());
+        $this->assertSame('DIVISI', $nbhSheet->getCell('C1')->getValue());
+        $this->assertSame('INPUTAN BEBAN BANK NBH', $nbhSheet->getCell('E1')->getValue());
+        $this->assertSame('BEBAN GAJI', $nbhSheet->getCell('F1')->getValue());
+        $this->assertEquals((int) $bapNumber->bap_number, (int) $nbhSheet->getCell('B2')->getValue());
+        $this->assertEquals((int) $bapNumber->bap_number, (int) $nbhSheet->getCell('B3')->getValue());
+        $this->assertSame('RET-T-JAMBI', $nbhSheet->getCell('J2')->getValue());
+        $this->assertSame($fullReceiptText, $nbhSheet->getCell('L2')->getValue());
+        $this->assertSame('AYUB REVALDI WIBOWO', $nbhSheet->getCell('R2')->getValue());
+        $this->assertEquals(150000.0, (float) $nbhSheet->getCell('S2')->getValue());
+        $this->assertSame('CANDRA GUNAWAN', $nbhSheet->getCell('R3')->getValue());
+
+        $regSheet = $spreadsheet->getSheetByName('NOMER BAP AUDIT');
+        $this->assertSame('DIVISI', $regSheet->getCell('C4')->getValue());
+        $this->assertSame('NOMER BAP', $regSheet->getCell('F4')->getValue());
+        $this->assertEquals((int) $bapNumber->bap_number, (int) $regSheet->getCell('F5')->getValue());
     }
 
     public function test_uploading_bap_audit_document_auto_syncs_to_bap_numbers(): void
@@ -1293,6 +1302,98 @@ class BapNumberCheckerIntegrationTest extends TestCase
         // Visiting index afterwards does not create any duplicate BapNumber row
         $this->actingAs($admin)->get(route('bap-numbers.index'))->assertOk();
         $this->assertSame(1, BapNumber::where('formatted_bap_number', '025/INTERNAL AUDIT/ONL/XI/2026')->count());
+    }
+
+    public function test_period_summary_includes_per_entity_nbh_nbl_and_write_off_breakdown(): void
+    {
+        $admin = $this->member('admin');
+
+        $csBap = BapNumber::create([
+            'bap_date'                => '2026-12-10',
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 301,
+            'formatted_bap_number'    => '301/INTERNAL AUDIT/CS/XII/2026',
+            'pic'                     => 'Radit',
+            'purpose'                 => 'SO Toko CS',
+            'so_result_types'         => ['NBH', 'NBL', 'WRITE OFF'],
+            'nominal'                 => 150000,
+            'nbh_additional_amount'   => 25000,
+            'nbl_amount'              => 40000,
+            'write_off_note'          => 'Rp 15.000',
+            'status'                  => BapNumber::STATUS_SELESAI,
+            'period_label'            => 'DESEMBER',
+        ]);
+        $csBap->nbhItems()->create([
+            'employee_name'        => 'Budi',
+            'amount'               => 175000,
+            'salary_burden_entity' => 'CV. COMPLETE SELULAR',
+            'sort_order'           => 0,
+        ]);
+
+        BapNumber::create([
+            'bap_date'                => '2026-12-12',
+            'business_entities'       => ['PT. SATU MEDIA INDONESIA'],
+            'primary_business_entity' => 'PT. SATU MEDIA INDONESIA',
+            'bank_burden_entity'      => 'PT. SATU MEDIA INDONESIA',
+            'salary_burden_entity'    => 'PT. SATU MEDIA INDONESIA',
+            'bap_number'              => 45,
+            'formatted_bap_number'    => '045/INTERNAL AUDIT/SMI/XII/2026',
+            'pic'                     => 'Arief',
+            'purpose'                 => 'SO Gudang SMI',
+            'so_result_types'         => ['WRITE OFF'],
+            'nominal'                 => 0,
+            'nbl_amount'              => 10000,
+            'write_off_note'          => 'WO barang rusak 2 pcs',
+            'status'                  => BapNumber::STATUS_PENDING,
+            'period_label'            => 'DESEMBER',
+        ]);
+
+        // Out-of-range record must be excluded
+        BapNumber::create([
+            'bap_date'                => '2026-10-01',
+            'business_entities'       => ['CV. COMPLETE SELULAR'],
+            'primary_business_entity' => 'CV. COMPLETE SELULAR',
+            'bank_burden_entity'      => 'CV. COMPLETE SELULAR',
+            'salary_burden_entity'    => 'CV. COMPLETE SELULAR',
+            'bap_number'              => 200,
+            'formatted_bap_number'    => '200/INTERNAL AUDIT/CS/X/2026',
+            'pic'                     => 'Radit',
+            'purpose'                 => 'SO Oktober',
+            'so_result_types'         => ['NBH'],
+            'nominal'                 => 999999,
+            'status'                  => BapNumber::STATUS_SELESAI,
+            'period_label'            => 'OKTOBER',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('bap-numbers.index', [
+                'date_range' => 'custom',
+                'date_from'  => '2026-12-01',
+                'date_to'    => '2026-12-31',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BapNumbers/Index')
+                ->where('summary.total', 2)
+                ->where('summary.total_nbh', 175000)
+                ->where('summary.total_nbh_allocation', 175000)
+                ->where('summary.total_nbl', 50000)
+                ->where('summary.total_write_off_amount', 15000)
+                ->where('summary.total_write_off_count', 2)
+                ->has('summary.entity_breakdown', 2)
+                ->where('summary.entity_breakdown.0.entity', 'CV. COMPLETE SELULAR')
+                ->where('summary.entity_breakdown.0.nbh_total', 175000)
+                ->where('summary.entity_breakdown.0.nbl_total', 40000)
+                ->where('summary.entity_breakdown.0.write_off_amount', 15000)
+                ->where('summary.entity_breakdown.0.write_off_count', 1)
+                ->where('summary.entity_breakdown.1.entity', 'PT. SATU MEDIA INDONESIA')
+                ->where('summary.entity_breakdown.1.nbl_total', 10000)
+                ->where('summary.entity_breakdown.1.write_off_amount', 0)
+                ->where('summary.entity_breakdown.1.write_off_count', 1)
+            );
     }
 
     private function member(string $role): User

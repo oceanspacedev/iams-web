@@ -55,6 +55,8 @@ class BapCheckerRegistryService
             ->filter(fn (array $m) => $m['status'] === 'APPROVED')
             ->count();
 
+        $entityBreakdown = $this->buildEntityPeriodBreakdown($records);
+
         $summary = [
             'total'                  => $records->count(),
             'pending'                => $records->where('status', BapNumber::STATUS_PENDING)->count(),
@@ -64,8 +66,13 @@ class BapCheckerRegistryService
             'coordinator_approved'   => $coordinatorApproved,
             'checked_count'          => $records->where('is_checked', true)->count(),
             'synced_count'           => $records->filter(fn ($r) => $r->bap_id || $r->audit_document_id)->count(),
-            'total_nominal'          => (float) $records->sum(fn ($r) => (float) ($r->nominal ?? 0)),
-            'total_nbh_allocation'   => $totalAllocation,
+            'total_nominal'          => round((float) $records->sum(fn ($r) => (float) ($r->nominal ?? 0)), 2),
+            'total_nbh'              => round((float) collect($entityBreakdown)->sum('nbh_total'), 2),
+            'total_nbl'              => round((float) collect($entityBreakdown)->sum('nbl_total'), 2),
+            'total_write_off_amount' => round((float) collect($entityBreakdown)->sum('write_off_amount'), 2),
+            'total_write_off_count'  => (int) collect($entityBreakdown)->sum('write_off_count'),
+            'total_nbh_allocation'   => round($totalAllocation, 2),
+            'entity_breakdown'       => $entityBreakdown,
         ];
 
         $entities = BusinessEntity::active()
@@ -888,6 +895,135 @@ class BapCheckerRegistryService
             ->sortByDesc('total_amount')
             ->values()
             ->all();
+    }
+
+    /**
+     * Build per-business-entity NBH, Pembagian Tim, NBL, and Write Off / Koreksi summary
+     * for the active filtered dataset (shown cleanly when a date range or period filter is active).
+     *
+     * @param  Collection<int, BapNumber>  $records
+     * @return array<int, array<string, mixed>>
+     */
+    public function buildEntityPeriodBreakdown(Collection $records): array
+    {
+        $groups = [];
+
+        foreach ($records as $record) {
+            $entity = $record->resolvedBankEntity();
+
+            if (!isset($groups[$entity])) {
+                $groups[$entity] = [
+                    'entity'           => $entity,
+                    'bap_count'        => 0,
+                    'nbh_exam'         => 0.0,
+                    'nbh_additional'   => 0.0,
+                    'nbh_total'        => 0.0,
+                    'allocation_total' => 0.0,
+                    'nbl_total'        => 0.0,
+                    'write_off_amount' => 0.0,
+                    'write_off_count'  => 0,
+                    'write_off_notes'  => [],
+                ];
+            }
+
+            $exam = (float) ($record->nominal ?? 0);
+            $additional = (float) ($record->nbh_additional_amount ?? 0);
+            $nbl = (float) ($record->nbl_amount ?? 0);
+            $alloc = (float) $record->nbhItems->sum(fn ($item) => (float) $item->amount);
+
+            $soTypes = is_array($record->so_result_types) ? $record->so_result_types : [];
+            $woNote = trim((string) ($record->write_off_note ?? ''));
+            $hasWoType = in_array('WRITE OFF', $soTypes, true) || in_array('KOREKSI', $soTypes, true);
+            $hasWoNote = $woNote !== '' && $woNote !== '-';
+            $woAmount = $hasWoNote ? $this->parseWriteOffAmount($woNote) : 0.0;
+
+            $groups[$entity]['bap_count']++;
+            $groups[$entity]['nbh_exam'] += $exam;
+            $groups[$entity]['nbh_additional'] += $additional;
+            $groups[$entity]['nbh_total'] += ($exam + $additional);
+            $groups[$entity]['allocation_total'] += $alloc;
+            $groups[$entity]['nbl_total'] += $nbl;
+
+            if ($hasWoType || $hasWoNote) {
+                $groups[$entity]['write_off_count']++;
+                $groups[$entity]['write_off_amount'] += $woAmount;
+                if ($hasWoNote && count($groups[$entity]['write_off_notes']) < 3 && !in_array($woNote, $groups[$entity]['write_off_notes'], true)) {
+                    $groups[$entity]['write_off_notes'][] = $woNote;
+                }
+            }
+        }
+
+        return collect($groups)
+            ->map(fn (array $g) => [
+                'entity'           => $g['entity'],
+                'bap_count'        => $g['bap_count'],
+                'nbh_exam'         => round($g['nbh_exam'], 2),
+                'nbh_additional'   => round($g['nbh_additional'], 2),
+                'nbh_total'        => round($g['nbh_total'], 2),
+                'allocation_total' => round($g['allocation_total'], 2),
+                'nbl_total'        => round($g['nbl_total'], 2),
+                'write_off_amount' => round($g['write_off_amount'], 2),
+                'write_off_count'  => $g['write_off_count'],
+                'write_off_notes'  => $g['write_off_notes'],
+            ])
+            ->sort(function (array $a, array $b) {
+                $weightA = $a['nbh_total'] + $a['allocation_total'] + $a['nbl_total'] + $a['write_off_amount'];
+                $weightB = $b['nbh_total'] + $b['allocation_total'] + $b['nbl_total'] + $b['write_off_amount'];
+                if ($weightA !== $weightB) {
+                    return $weightB <=> $weightA;
+                }
+                if ($a['bap_count'] !== $b['bap_count']) {
+                    return $b['bap_count'] <=> $a['bap_count'];
+                }
+                return strcmp($a['entity'], $b['entity']);
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Extract numeric Rupiah value from write_off_note only when formatted as a currency/number
+     * (e.g. "Rp 150.000", "150.000", "150000", "150.000,50") so text notes like "2 pcs" are not miscounted.
+     */
+    private function parseWriteOffAmount(string $note): float
+    {
+        $clean = trim($note);
+        if ($clean === '') {
+            return 0.0;
+        }
+
+        $candidate = null;
+        if (preg_match('/^(?:rp\.?\s*)?([\d.,]+)(?:\s*,-)?$/i', $clean, $m)) {
+            $candidate = $m[1];
+        } elseif (preg_match('/rp\.?\s*([\d.,]+)/i', $clean, $m)) {
+            $candidate = $m[1];
+        }
+
+        if ($candidate === null) {
+            return 0.0;
+        }
+
+        // Indonesian format "150.000,50" vs "150.000" vs standard decimal "150000.50"
+        if (str_contains($candidate, '.') && str_contains($candidate, ',')) {
+            if (strrpos($candidate, ',') > strrpos($candidate, '.')) {
+                $normalized = str_replace('.', '', $candidate);
+                $normalized = str_replace(',', '.', $normalized);
+            } else {
+                $normalized = str_replace(',', '', $candidate);
+            }
+        } elseif (str_contains($candidate, '.')) {
+            $normalized = preg_match('/^\d{1,3}(\.\d{3})+$/', $candidate)
+                ? str_replace('.', '', $candidate)
+                : $candidate;
+        } elseif (str_contains($candidate, ',')) {
+            $normalized = preg_match('/^\d{1,3}(,\d{3})+$/', $candidate)
+                ? str_replace(',', '', $candidate)
+                : str_replace(',', '.', $candidate);
+        } else {
+            $normalized = $candidate;
+        }
+
+        return is_numeric($normalized) ? max(0.0, (float) $normalized) : 0.0;
     }
 
     /**
