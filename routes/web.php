@@ -239,6 +239,7 @@ Route::middleware(['auth', 'role:coordinator|asmen|chief|admin'])->prefix('coord
 
     // Finding Quality Reports & Monitoring
     Route::get('/finding-qualities', [AuditorQualityFindingController::class, 'index'])->name('finding-qualities.index');
+    Route::get('/finding-qualities/export-excel', [AuditorQualityFindingController::class, 'exportExcel'])->name('finding-qualities.export-excel');
     Route::get('/finding-qualities/create', [AuditorQualityFindingController::class, 'create'])->name('finding-qualities.create');
     Route::post('/finding-qualities', [AuditorQualityFindingController::class, 'store'])->name('finding-qualities.store');
     Route::get('/finding-qualities/{findingQuality}', [AuditorQualityFindingController::class, 'show'])->name('finding-qualities.show');
@@ -309,6 +310,7 @@ Route::middleware(['auth', 'role:auditor'])->prefix('auditor')->name('auditor.')
 
     // Finding Quality Reports
     Route::get('/finding-qualities', [AuditorQualityFindingController::class, 'index'])->name('finding-qualities.index');
+    Route::get('/finding-qualities/export-excel', [AuditorQualityFindingController::class, 'exportExcel'])->name('finding-qualities.export-excel');
     Route::get('/finding-qualities/create', [AuditorQualityFindingController::class, 'create'])->name('finding-qualities.create');
     Route::post('/finding-qualities', [AuditorQualityFindingController::class, 'store'])->name('finding-qualities.store');
     Route::get('/finding-qualities/{findingQuality}', [AuditorQualityFindingController::class, 'show'])->name('finding-qualities.show');

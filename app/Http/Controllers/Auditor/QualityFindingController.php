@@ -6,10 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Audit;
 use App\Models\Finding;
 use App\Models\QualityFinding;
+use App\Services\QualityFindingExcelExportService;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class QualityFindingController extends Controller
 {
@@ -21,29 +25,102 @@ class QualityFindingController extends Controller
         return $isAuditorOnly ? 'auditor.' : 'coordinator.';
     }
 
-    public function index(Request $request): Response
+    /**
+     * @return array{search: string, month: string, year: string, category: string}
+     */
+    private function extractFilters(Request $request): array
+    {
+        $rawMonth = trim((string) $request->query('month', ''));
+        $month = ctype_digit($rawMonth) && (int) $rawMonth >= 1 && (int) $rawMonth <= 12
+            ? (string) (int) $rawMonth
+            : '';
+
+        $rawYear = trim((string) $request->query('year', ''));
+        $year = preg_match('/^\d{4}$/', $rawYear) ? $rawYear : '';
+
+        $rawCategory = trim((string) $request->query('category', ''));
+        $validCategories = array_keys(QualityFinding::categories());
+        $category = in_array($rawCategory, $validCategories, true) ? $rawCategory : '';
+
+        return [
+            'search'   => trim((string) $request->query('search', '')),
+            'month'    => $month,
+            'year'     => $year,
+            'category' => $category,
+        ];
+    }
+
+    /**
+     * @param  array{search: string, month: string, year: string, category: string}  $filters
+     */
+    private function buildFilteredQuery(Request $request, array $filters, bool $includeCategory = true): Builder
     {
         $user = $request->user();
-        $isAuditorOnly = $user->isAuditor() && ! $user->isAdmin() && ! $user->isCoordinator() && ! $user->isChief() && ! $user->isAsmen();
+        $isAuditorOnly = $user && $user->isAuditor()
+            && ! $user->isAdmin()
+            && ! $user->isCoordinator()
+            && ! $user->isChief()
+            && ! $user->isAsmen();
 
         $query = QualityFinding::with(['finding.category', 'finding.sop', 'audit.store', 'reporter'])
             ->orderBy('created_at', 'desc');
 
         if ($isAuditorOnly) {
-            $query->whereHas('audit', function ($q) use ($user) {
+            $query->whereHas('audit', function (Builder $q) use ($user) {
                 $q->forAuditor($user->id);
             });
         }
 
-        if ($request->filled('category')) {
-            $cat = $request->query('category');
-            $query->where(function ($q) use ($cat) {
-                $q->where('quality_category', 'like', '%"' . $cat . '"%')
-                  ->orWhere('quality_category', 'like', '%' . $cat . '%');
+        if ($filters['year'] !== '') {
+            $query->whereYear('created_at', (int) $filters['year']);
+        }
+
+        if ($filters['month'] !== '') {
+            $query->whereMonth('created_at', (int) $filters['month']);
+        }
+
+        if ($filters['search'] !== '') {
+            $term = '%' . $filters['search'] . '%';
+            $query->where(function (Builder $q) use ($term) {
+                $q->where('title', 'like', $term)
+                    ->orWhere('root_cause', 'like', $term)
+                    ->orWhere('systemic_issue', 'like', $term)
+                    ->orWhere('recommendation', 'like', $term)
+                    ->orWhere('auditor_notes', 'like', $term)
+                    ->orWhereHas('finding', function (Builder $fq) use ($term) {
+                        $fq->where('finding', 'like', $term)
+                            ->orWhereHas('category', fn (Builder $cq) => $cq->where('name', 'like', $term));
+                    })
+                    ->orWhereHas('audit', function (Builder $aq) use ($term) {
+                        $aq->where('audit_number', 'like', $term)
+                            ->orWhere('location', 'like', $term)
+                            ->orWhereHas('store', function (Builder $sq) use ($term) {
+                                $sq->where('name', 'like', $term)
+                                    ->orWhere('code', 'like', $term);
+                            });
+                    })
+                    ->orWhereHas('reporter', fn (Builder $rq) => $rq->where('name', 'like', $term));
             });
         }
 
-        $qualityFindings = $query->get()->map(fn ($qf) => [
+        if ($includeCategory && $filters['category'] !== '') {
+            $cat = $filters['category'];
+            $query->where(function (Builder $q) use ($cat) {
+                $q->where('quality_category', 'like', '%"' . $cat . '"%')
+                    ->orWhere('quality_category', 'like', '%' . $cat . '%');
+            });
+        }
+
+        return $query;
+    }
+
+    public function index(Request $request): Response
+    {
+        $filters = $this->extractFilters($request);
+
+        $records = $this->buildFilteredQuery($request, $filters, true)->get();
+
+        $qualityFindings = $records->map(fn ($qf) => [
             'id'                      => $qf->id,
             'quality_category'        => $qf->quality_categories[0] ?? $qf->quality_category,
             'quality_categories'      => $qf->quality_categories,
@@ -74,22 +151,49 @@ class QualityFindingController extends Controller
             ],
         ]);
 
+        // Category card counts reflect active role scope + period/search filters (ignoring category itself)
+        $statsBase = $this->buildFilteredQuery($request, $filters, false)->get();
+
         $stats = [
-            'total'          => QualityFinding::count(),
-            'impact_50m'     => QualityFinding::where(fn($q) => $q->where('quality_category', 'like', '%"impact_50m"%')->orWhere('quality_category', 'like', '%impact_50m%'))->count(),
-            'fraud_risk'     => QualityFinding::where(fn($q) => $q->where('quality_category', 'like', '%"fraud_risk"%')->orWhere('quality_category', 'like', '%fraud_risk%'))->count(),
-            'system_control' => QualityFinding::where(fn($q) => $q->where('quality_category', 'like', '%"system_control"%')->orWhere('quality_category', 'like', '%system_control%'))->count(),
-            'org_structure'  => QualityFinding::where(fn($q) => $q->where('quality_category', 'like', '%"org_structure"%')->orWhere('quality_category', 'like', '%org_structure%'))->count(),
-            'total_impact'   => (float) QualityFinding::sum('impact_amount'),
+            'total'          => $statsBase->count(),
+            'impact_50m'     => $statsBase->filter(fn ($r) => in_array(QualityFinding::CATEGORY_IMPACT_50M, $r->quality_categories, true))->count(),
+            'fraud_risk'     => $statsBase->filter(fn ($r) => in_array(QualityFinding::CATEGORY_FRAUD_RISK, $r->quality_categories, true))->count(),
+            'system_control' => $statsBase->filter(fn ($r) => in_array(QualityFinding::CATEGORY_SYSTEM_CONTROL, $r->quality_categories, true))->count(),
+            'org_structure'  => $statsBase->filter(fn ($r) => in_array(QualityFinding::CATEGORY_ORG_STRUCTURE, $r->quality_categories, true))->count(),
+            'total_impact'   => (float) $statsBase->sum(fn ($r) => (float) ($r->impact_amount ?: $r->finding?->loss_amount ?: 0)),
         ];
 
+        $currentYear = (int) Carbon::now('Asia/Jakarta')->year;
+        $yearRecords = QualityFinding::query()
+            ->whereNotNull('created_at')
+            ->pluck('created_at')
+            ->map(fn ($dt) => (int) Carbon::parse($dt)->timezone('Asia/Jakarta')->year);
+
+        $availableYears = $yearRecords
+            ->push($currentYear)
+            ->filter(fn ($y) => $y >= 2020)
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
         return Inertia::render('Auditor/FindingQualities/Index', [
-            'qualityFindings' => $qualityFindings,
-            'stats'           => $stats,
-            'categories'      => QualityFinding::categories(),
-            'selectedCategory'=> $request->query('category', ''),
-            'routePrefix'     => $this->getRoutePrefix($request),
+            'qualityFindings'  => $qualityFindings,
+            'stats'            => $stats,
+            'categories'       => QualityFinding::categories(),
+            'selectedCategory' => $filters['category'],
+            'filters'          => $filters,
+            'availableYears'   => $availableYears,
+            'routePrefix'      => $this->getRoutePrefix($request),
         ]);
+    }
+
+    public function exportExcel(Request $request, QualityFindingExcelExportService $exporter): StreamedResponse
+    {
+        $filters = $this->extractFilters($request);
+        $records = $this->buildFilteredQuery($request, $filters, true)->get();
+
+        return $exporter->export($records, $filters);
     }
 
     public function create(Request $request): Response
