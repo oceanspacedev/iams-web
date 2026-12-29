@@ -17,11 +17,77 @@ const props = defineProps({
     },
 });
 
+const MONTH_OPTIONS = [
+    { value: '1', label: 'Januari' },
+    { value: '2', label: 'Februari' },
+    { value: '3', label: 'Maret' },
+    { value: '4', label: 'April' },
+    { value: '5', label: 'Mei' },
+    { value: '6', label: 'Juni' },
+    { value: '7', label: 'Juli' },
+    { value: '8', label: 'Agustus' },
+    { value: '9', label: 'September' },
+    { value: '10', label: 'Oktober' },
+    { value: '11', label: 'November' },
+    { value: '12', label: 'Desember' },
+];
+
 const searchQuery = ref('');
 const statusFilter = ref('');
 const categoryFilter = ref('');
 const auditTypeFilter = ref('');
+const dateFrom = ref('');
+const dateTo = ref('');
+const monthFilter = ref('');
+const yearFilter = ref('');
 const currentPage = ref(1);
+
+const availableYears = computed(() => {
+    const years = new Set([String(new Date().getFullYear())]);
+    for (const a of props.audits || []) {
+        const raw = String(a.audit_date_raw || '');
+        if (/^\d{4}-/.test(raw)) years.add(raw.slice(0, 4));
+    }
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+});
+
+const hasActiveFilter = computed(() =>
+    Boolean(
+        searchQuery.value.trim() ||
+        statusFilter.value ||
+        categoryFilter.value ||
+        auditTypeFilter.value ||
+        dateFrom.value ||
+        dateTo.value ||
+        monthFilter.value ||
+        yearFilter.value
+    )
+);
+
+const onDateRangeChange = () => {
+    if (dateFrom.value || dateTo.value) {
+        monthFilter.value = '';
+        yearFilter.value = '';
+    }
+};
+
+const onPeriodChange = () => {
+    if (monthFilter.value || yearFilter.value) {
+        dateFrom.value = '';
+        dateTo.value = '';
+    }
+};
+
+const resetFilters = () => {
+    searchQuery.value = '';
+    statusFilter.value = '';
+    categoryFilter.value = '';
+    auditTypeFilter.value = '';
+    dateFrom.value = '';
+    dateTo.value = '';
+    monthFilter.value = '';
+    yearFilter.value = '';
+};
 
 const auditTypeOptions = computed(() => {
     const types = new Set();
@@ -53,6 +119,12 @@ watch(categoryFilter, () => {
 });
 
 const filteredAudits = computed(() => {
+    let fromBound = dateFrom.value || '';
+    let toBound = dateTo.value || '';
+    if (fromBound && toBound && fromBound > toBound) {
+        [fromBound, toBound] = [toBound, fromBound];
+    }
+
     return props.audits.filter((a) => {
         const query = searchQuery.value.toLowerCase().trim();
         const matchesSearch =
@@ -69,11 +141,26 @@ const filteredAudits = computed(() => {
         const matchesCategory = !categoryFilter.value || a.category_id == categoryFilter.value || a.category === categoryFilter.value;
         const matchesAuditType = !auditTypeFilter.value || (a.audit_type || '').trim().toLowerCase() === auditTypeFilter.value.trim().toLowerCase();
 
-        return matchesSearch && matchesStatus && matchesCategory && matchesAuditType;
+        const rawDate = String(a.audit_date_raw || '');
+        const matchesDateFrom = !fromBound || (rawDate && rawDate >= fromBound);
+        const matchesDateTo = !toBound || (rawDate && rawDate <= toBound);
+
+        let matchesPeriod = true;
+        if (monthFilter.value || yearFilter.value) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+                matchesPeriod = false;
+            } else {
+                const [yr, mo] = rawDate.split('-');
+                if (yearFilter.value && yr !== String(yearFilter.value)) matchesPeriod = false;
+                if (monthFilter.value && parseInt(mo, 10) !== parseInt(monthFilter.value, 10)) matchesPeriod = false;
+            }
+        }
+
+        return matchesSearch && matchesStatus && matchesCategory && matchesAuditType && matchesDateFrom && matchesDateTo && matchesPeriod;
     });
 });
 
-watch([searchQuery, statusFilter, categoryFilter, auditTypeFilter], () => {
+watch([searchQuery, statusFilter, categoryFilter, auditTypeFilter, dateFrom, dateTo, monthFilter, yearFilter], () => {
     currentPage.value = 1;
 });
 
@@ -145,9 +232,10 @@ const deleteAudit = (audit) => {
         </div>
 
         <!-- Filter Bar -->
-        <div class="bg-white p-3 sm:p-3.5 rounded-lg border border-gray-200 shadow-2xs mb-4 sm:mb-5 text-xs">
-            <div class="flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3">
-                <div class="relative flex-1 w-full">
+        <div class="bg-white p-3 sm:p-3.5 rounded-lg border border-gray-200 shadow-2xs mb-4 sm:mb-5 text-xs space-y-2.5">
+            <!-- Row 1: Search, Kategori, Jenis Audit, Status -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+                <div class="relative sm:col-span-2 lg:col-span-5">
                     <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -157,14 +245,14 @@ const deleteAudit = (audit) => {
                         v-model="searchQuery"
                         type="text"
                         placeholder="Cari no. audit, nama toko, auditor, kategori, jenis audit..."
-                        class="w-full pl-9 pr-4 py-2 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                        class="w-full h-9 pl-9 pr-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
                     />
                 </div>
 
-                <div class="w-full sm:w-48 shrink-0">
+                <div class="lg:col-span-3">
                     <select
                         v-model="categoryFilter"
-                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white font-medium"
+                        class="w-full h-9 px-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white font-medium"
                     >
                         <option value="">Semua Kategori Audit</option>
                         <option v-for="c in categories" :key="c.id" :value="c.id">
@@ -173,10 +261,10 @@ const deleteAudit = (audit) => {
                     </select>
                 </div>
 
-                <div class="w-full sm:w-44 shrink-0">
+                <div class="lg:col-span-2">
                     <select
                         v-model="auditTypeFilter"
-                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                        class="w-full h-9 px-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
                     >
                         <option value="">Semua Jenis Audit</option>
                         <option v-for="t in auditTypeOptions" :key="t" :value="t">
@@ -185,17 +273,82 @@ const deleteAudit = (audit) => {
                     </select>
                 </div>
 
-                <div class="w-full sm:w-44 shrink-0">
+                <div class="lg:col-span-2">
                     <select
                         v-model="statusFilter"
-                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                        class="w-full h-9 px-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
                     >
-                        <option value="">Semua Status Audit</option>
+                        <option value="">Semua Status</option>
                         <option value="PLANNED">Terjadwal (Planned)</option>
                         <option value="IN_PROGRESS">Berlangsung (In Progress)</option>
                         <option value="COMPLETED">Selesai (Completed)</option>
                         <option value="CLOSED">Ditutup (Closed)</option>
                     </select>
+                </div>
+            </div>
+
+            <!-- Row 2: Rentang Tanggal + Periode (Bulan & Tahun) + Reset -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+                <div class="sm:col-span-2 lg:col-span-5">
+                    <div class="flex items-center h-9 rounded-lg border border-gray-300 bg-white overflow-hidden focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
+                        <span class="pl-2.5 pr-1.5 text-[11px] font-medium text-gray-500 shrink-0">Tanggal</span>
+                        <input
+                            v-model="dateFrom"
+                            type="date"
+                            aria-label="Dari Tanggal"
+                            title="Dari Tanggal Audit"
+                            class="w-full min-w-0 h-full px-1.5 text-xs border-0 bg-transparent focus:ring-0 tabular-nums text-gray-700"
+                            @change="onDateRangeChange"
+                        />
+                        <span class="text-[11px] text-gray-400 shrink-0 px-0.5">–</span>
+                        <input
+                            v-model="dateTo"
+                            type="date"
+                            aria-label="Sampai Tanggal"
+                            title="Sampai Tanggal Audit"
+                            class="w-full min-w-0 h-full px-1.5 text-xs border-0 bg-transparent focus:ring-0 tabular-nums text-gray-700"
+                            @change="onDateRangeChange"
+                        />
+                    </div>
+                </div>
+
+                <div class="lg:col-span-3">
+                    <select
+                        v-model="monthFilter"
+                        aria-label="Periode Bulan"
+                        class="w-full h-9 px-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
+                        @change="onPeriodChange"
+                    >
+                        <option value="">Periode: Semua Bulan</option>
+                        <option v-for="m in MONTH_OPTIONS" :key="'m-' + m.value" :value="m.value">
+                            {{ m.label }}
+                        </option>
+                    </select>
+                </div>
+
+                <div class="lg:col-span-2">
+                    <select
+                        v-model="yearFilter"
+                        aria-label="Periode Tahun"
+                        class="w-full h-9 px-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white tabular-nums"
+                        @change="onPeriodChange"
+                    >
+                        <option value="">Semua Tahun</option>
+                        <option v-for="yr in availableYears" :key="'yr-' + yr" :value="yr">
+                            {{ yr }}
+                        </option>
+                    </select>
+                </div>
+
+                <div class="lg:col-span-2 flex items-center justify-end">
+                    <button
+                        v-if="hasActiveFilter"
+                        type="button"
+                        @click="resetFilters"
+                        class="w-full h-9 px-3 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-600 hover:text-gray-900 hover:bg-gray-50 transition-colors cursor-pointer"
+                    >
+                        Reset Filter
+                    </button>
                 </div>
             </div>
         </div>

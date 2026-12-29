@@ -25,6 +25,22 @@ class AuditController extends Controller
             $query->where('audit_type', $request->query('audit_type'));
         }
 
+        if ($request->filled('date_from')) {
+            $query->whereDate('audit_date', '>=', $request->query('date_from'));
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate('audit_date', '<=', $request->query('date_to'));
+        }
+
+        if ($request->filled('month') && is_numeric($request->query('month'))) {
+            $query->whereMonth('audit_date', (int) $request->query('month'));
+        }
+
+        if ($request->filled('year') && is_numeric($request->query('year'))) {
+            $query->whereYear('audit_date', (int) $request->query('year'));
+        }
+
         $audits = $query->get()
             ->map(fn ($audit) => [
                 'id'              => $audit->id,
@@ -37,6 +53,7 @@ class AuditController extends Controller
                 'store_code'      => $audit->store->code,
                 'store_area'      => $audit->store->area,
                 'audit_date'      => $audit->audit_date->format('d M Y'),
+                'audit_date_raw'  => $audit->audit_date->format('Y-m-d'),
                 'status'          => $audit->status,
                 'findings_count'  => $audit->findings_count,
                 'notes'           => $audit->notes,
@@ -56,6 +73,10 @@ class AuditController extends Controller
             'filters'    => [
                 'category_id' => $request->query('category_id', ''),
                 'audit_type'  => $request->query('audit_type', ''),
+                'date_from'   => $request->query('date_from', ''),
+                'date_to'     => $request->query('date_to', ''),
+                'month'       => $request->query('month', ''),
+                'year'        => $request->query('year', ''),
             ],
         ]);
     }

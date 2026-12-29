@@ -99,7 +99,37 @@ class AuditTypeFilterTest extends TestCase
                 ->component('Auditor/Audits/Index')
                 ->has('audits', 1)
                 ->where('audits.0.id', $auditAr->id)
+                ->where('audits.0.audit_date_raw', '2026-12-24')
                 ->where('categories.0.audit_types', ['Audit AR', 'Audit Biaya', 'Audit Kas'])
+            );
+
+        // Date range & period filtering
+        $auditNov = Audit::create([
+            'audit_number' => '301/INTERNAL AUDIT/AF/XI/2026',
+            'title'        => 'Audit Kas November',
+            'category_id'  => $financeCat->id,
+            'audit_type'   => 'Audit Kas',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+            'audit_date'   => '2026-11-15',
+            'status'       => 'PLANNED',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.audits.index', ['date_from' => '2026-11-01', 'date_to' => '2026-11-30']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('audits', 1)
+                ->where('audits.0.id', $auditNov->id)
+                ->where('audits.0.audit_date_raw', '2026-11-15')
+            );
+
+        $this->actingAs($coordinator)
+            ->get(route('coordinator.audits.index', ['month' => '11', 'year' => '2026']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('audits', 1)
+                ->where('audits.0.id', $auditNov->id)
             );
     }
 
