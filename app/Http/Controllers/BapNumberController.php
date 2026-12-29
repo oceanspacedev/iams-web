@@ -165,13 +165,14 @@ class BapNumberController extends Controller
     }
 
     /**
-     * Quick-edit Nomor Urut & Format Penulisan BAP (diizinkan untuk Admin dan Koordinator).
+     * Quick-edit Nomor Urut, Format Penulisan BAP, dan/atau Badan Usaha (diizinkan untuk Admin dan Koordinator).
      */
     public function updateNumber(Request $request, BapNumber $bapNumber): RedirectResponse
     {
         $validated = $request->validate([
             'bap_number'           => ['nullable', 'integer', 'min:1', 'max:999999'],
             'formatted_bap_number' => ['required', 'string', 'max:150'],
+            'business_entity'      => ['nullable', 'string', 'max:150'],
         ], [
             'formatted_bap_number.required' => 'Format penulisan nomor BAP wajib diisi.',
         ]);
@@ -183,14 +184,48 @@ class BapNumberController extends Controller
             ? (int) $validated['bap_number']
             : (preg_match('/^(\d+)/', $newFormatted, $m) ? (int) $m[1] : (int) $bapNumber->bap_number);
 
-        $bapNumber->update([
+        $updates = [
             'bap_number'           => $newSeq,
             'formatted_bap_number' => $newFormatted,
-        ]);
+        ];
+
+        $entityChanged = false;
+        $newEntity = trim((string) ($validated['business_entity'] ?? ''));
+        if ($newEntity !== '') {
+            $oldPrimary = trim((string) ($bapNumber->primary_business_entity ?? ''));
+            $oldBank = trim((string) ($bapNumber->bank_burden_entity ?? ''));
+            $oldSalary = trim((string) ($bapNumber->salary_burden_entity ?? ''));
+
+            if ($newEntity !== $oldPrimary || $newEntity !== $oldBank) {
+                $entityChanged = true;
+            }
+
+            $existingEntities = is_array($bapNumber->business_entities) ? $bapNumber->business_entities : [];
+            $remainingEntities = array_values(array_filter(
+                $existingEntities,
+                fn ($e) => trim((string) $e) !== '' && trim((string) $e) !== $oldPrimary && trim((string) $e) !== $newEntity
+            ));
+
+            $updates['primary_business_entity'] = $newEntity;
+            $updates['business_entities'] = array_values(array_merge([$newEntity], $remainingEntities));
+            $updates['bank_burden_entity'] = $newEntity;
+
+            // Update salary burden entity as well when it was unset, matched the old entity, or record is not finalized yet
+            $salaryMatchesOld = $oldSalary === '' || $oldSalary === $oldBank || $oldSalary === $oldPrimary;
+            if ($salaryMatchesOld || (!$bapNumber->is_checked && $bapNumber->status !== BapNumber::STATUS_SELESAI)) {
+                $updates['salary_burden_entity'] = $newEntity;
+            }
+        }
+
+        $bapNumber->update($updates);
 
         $this->syncLinkedBapNumber($bapNumber, $oldFormatted, $newFormatted);
 
-        return redirect()->back()->with('success', "Nomor BAP berhasil diperbarui menjadi {$newFormatted}.");
+        $message = $entityChanged
+            ? "Nomor BAP ({$newFormatted}) dan Badan Usaha ({$newEntity}) berhasil diperbarui."
+            : "Nomor BAP berhasil diperbarui menjadi {$newFormatted}.";
+
+        return redirect()->back()->with('success', $message);
     }
 
     /**

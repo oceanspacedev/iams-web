@@ -1396,6 +1396,116 @@ class BapNumberCheckerIntegrationTest extends TestCase
             );
     }
 
+    public function test_coordinator_can_update_bap_business_entity_and_number_inline(): void
+    {
+        $coordinator = $this->member('coordinator');
+        $auditor = $this->member('auditor');
+
+        $bapNumber = BapNumber::create([
+            'bap_date'                => '2026-12-23',
+            'business_entities'       => ['PT. MEDIA SELULAR INDONESIA'],
+            'primary_business_entity' => 'PT. MEDIA SELULAR INDONESIA',
+            'bank_burden_entity'      => 'PT. MEDIA SELULAR INDONESIA',
+            'salary_burden_entity'    => 'PT. MEDIA SELULAR INDONESIA',
+            'bap_number'              => 424,
+            'formatted_bap_number'    => '424/INTERNAL AUDIT/MSI/XII/2026',
+            'pic'                     => 'ARI YUDHA',
+            'location_name'           => 'DEPO PALEMBANG',
+            'purpose'                 => 'MT 066 BAP PALEMBANG',
+            'so_result_types'         => ['NBH'],
+            'nominal'                 => 0,
+            'status'                  => BapNumber::STATUS_PENDING,
+            'period_label'            => 'DESEMBER',
+        ]);
+
+        // Auditor must be forbidden
+        $this->actingAs($auditor)
+            ->patch(route('bap-numbers.update-number', $bapNumber), [
+                'bap_number'           => 66,
+                'formatted_bap_number' => '066/INTERNAL AUDIT/MT/XII/2026',
+                'business_entity'      => 'MAJU TECNOLOGI',
+            ])
+            ->assertForbidden();
+
+        // Coordinator updates No. BAP and Business Entity together
+        $this->actingAs($coordinator)
+            ->patch(route('bap-numbers.update-number', $bapNumber), [
+                'bap_number'           => 66,
+                'formatted_bap_number' => '066/INTERNAL AUDIT/MT/XII/2026',
+                'business_entity'      => 'MAJU TECNOLOGI',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $bapNumber->refresh();
+        $this->assertSame(66, (int) $bapNumber->bap_number);
+        $this->assertSame('066/INTERNAL AUDIT/MT/XII/2026', $bapNumber->formatted_bap_number);
+        $this->assertSame('MAJU TECNOLOGI', $bapNumber->primary_business_entity);
+        $this->assertSame(['MAJU TECNOLOGI'], $bapNumber->business_entities);
+        $this->assertSame('MAJU TECNOLOGI', $bapNumber->bank_burden_entity);
+        $this->assertSame('MAJU TECNOLOGI', $bapNumber->salary_burden_entity);
+    }
+
+    public function test_auto_detection_recognizes_mt_and_online_bap_documents_even_under_different_audit_entity(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.default' => 'local']);
+
+        BusinessEntity::firstOrCreate(['name' => 'MAJU TECNOLOGI'], ['legal_name' => 'CV. MAJU TECNOLOGI', 'letter_code' => 'MT', 'is_active' => true]);
+        BusinessEntity::firstOrCreate(['name' => 'ONLINE'], ['legal_name' => 'ONLINE', 'letter_code' => 'ONL', 'is_active' => true]);
+        BusinessEntity::firstOrCreate(['name' => 'PT. MEDIA SELULAR INDONESIA'], ['legal_name' => 'PT. MEDIA SELULAR INDONESIA', 'letter_code' => 'MSI', 'is_active' => true]);
+
+        $auditor = $this->member('auditor');
+        $category = AuditCategory::create(['name' => 'Audit Distribusi & Online', 'code' => 'DIST', 'is_active' => true]);
+        $store = Store::create([
+            'code'            => 'GMPLB',
+            'name'            => 'DEPO PALEMBANG',
+            'business_entity' => 'PT. MEDIA SELULAR INDONESIA',
+        ]);
+        $audit = Audit::create([
+            'audit_number' => '424/INTERNAL AUDIT/MSI/XII/2026',
+            'category_id'  => $category->id,
+            'audit_date'   => '2026-12-23',
+            'status'       => 'IN_PROGRESS',
+            'store_id'     => $store->id,
+            'auditor_id'   => $auditor->id,
+        ]);
+
+        // Upload MT 066 document under MSI-numbered Depo Palembang audit
+        $this->actingAs($auditor)
+            ->post(route('auditor.audits.documents.store', $audit), [
+                'document_type' => 'BAP',
+                'title'         => 'MT 066 BAP PALEMBANG 23-12-2026',
+                'file'          => UploadedFile::fake()->create('MT 066 BAP PALEMBANG 23-12-2026.pdf', 100, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        $mtDoc = AuditDocument::where('file_name', 'MT 066 BAP PALEMBANG 23-12-2026.pdf')->firstOrFail();
+        $mtBap = BapNumber::where('audit_document_id', $mtDoc->id)->firstOrFail();
+
+        $this->assertSame('MAJU TECNOLOGI', $mtBap->primary_business_entity);
+        $this->assertSame('MAJU TECNOLOGI', $mtBap->bank_burden_entity);
+        $this->assertSame(66, (int) $mtBap->bap_number);
+        $this->assertSame('066/INTERNAL AUDIT/MT/XII/2026', $mtBap->formatted_bap_number);
+
+        // Upload ONL 027 document
+        $this->actingAs($auditor)
+            ->post(route('auditor.audits.documents.store', $audit), [
+                'document_type' => 'BAP',
+                'title'         => 'ONL 027 BAP PALEMBANG 23-12-2026',
+                'file'          => UploadedFile::fake()->create('ONL 027 BAP PALEMBANG 23-12-2026.pdf', 100, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        $onlDoc = AuditDocument::where('file_name', 'ONL 027 BAP PALEMBANG 23-12-2026.pdf')->firstOrFail();
+        $onlBap = BapNumber::where('audit_document_id', $onlDoc->id)->firstOrFail();
+
+        $this->assertSame('ONLINE', $onlBap->primary_business_entity);
+        $this->assertSame('ONLINE', $onlBap->bank_burden_entity);
+        $this->assertSame(27, (int) $onlBap->bap_number);
+        $this->assertSame('027/INTERNAL AUDIT/ONL/XII/2026', $onlBap->formatted_bap_number);
+    }
+
     private function member(string $role): User
     {
         $user = User::factory()->create(['is_active' => true]);

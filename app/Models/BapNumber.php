@@ -354,15 +354,19 @@ class BapNumber extends Model
         $resolvedEntity = static::detectEntityFromDocument($doc, $audit);
 
         $date = static::detectDateFromDocument($doc, $audit);
-        $seq = static::detectSequenceFromDocument($doc, $audit, $resolvedEntity, $date);
+
+        $entityModel = BusinessEntity::where('name', $resolvedEntity)->first();
+        $letterCode = $entityModel ? $entityModel->letterCode() : 'IA';
 
         $auditNumberTrimmed = trim((string) ($audit->audit_number ?? ''));
         $auditBapDocsCount = $audit->documents()->where('document_type', 'BAP')->count();
-        if ($auditBapDocsCount <= 1 && preg_match('#/INTERNAL\s*AUDIT/#i', $auditNumberTrimmed)) {
+        $auditNumberMatchesEntity = static::auditNumberMatchesEntityCode($auditNumberTrimmed, $letterCode);
+
+        $seq = static::detectSequenceFromDocument($doc, $audit, $resolvedEntity, $date, $auditNumberMatchesEntity);
+
+        if ($auditBapDocsCount <= 1 && $auditNumberMatchesEntity && preg_match('#/INTERNAL\s*AUDIT/#i', $auditNumberTrimmed)) {
             $formattedNumber = $auditNumberTrimmed;
         } else {
-            $entityModel = BusinessEntity::where('name', $resolvedEntity)->first();
-            $letterCode = $entityModel ? $entityModel->letterCode() : 'IA';
             $formattedNumber = static::formatNumberString($seq, $letterCode, $date);
         }
 
@@ -547,11 +551,16 @@ class BapNumber extends Model
             $codeFallback = [
                 'AF'     => 'AUDIT FINANCE',
                 'CS'     => 'CV. COMPLETE SELULAR',
-                'CSN'    => 'PT. COMPLETE SOLUSI NUSANTARA',
+                'CSN'    => 'PT COMPLETE SOLUSI NUSANTARA',
                 'MSI'    => 'PT. MEDIA SELULAR INDONESIA',
                 'SMI'    => 'PT. SATU MEDIA INDONESIA',
                 'TOP'    => 'CV. TOP SELULAR',
+                'MT'     => 'MAJU TECNOLOGI',
                 'ONL'    => 'ONLINE',
+                'ONLINE' => 'ONLINE',
+                'RISM'   => 'PT. RETAIL INDONESIA SELALU MAJU',
+                'TM'     => 'TOKO MAS / AFILIASI',
+                'AEV'    => 'AUTOEV',
                 'AUTOEV' => 'AUTOEV',
             ];
             if (isset($codeFallback[$code])) {
@@ -584,13 +593,14 @@ class BapNumber extends Model
         $auditNum = strtoupper(trim((string) ($audit->audit_number ?? '')));
 
         $patterns = [
-            '/\bAF\s*\d+\b/'                                                          => 'AUDIT FINANCE',
-            '/\bPT\.?\s*MSI\b|\bMSI\s*\d+|\bGUDANG\s+.*?\bMSI\b|\bST\s+GCRB\s+MSI\b/' => 'PT. MEDIA SELULAR INDONESIA',
-            '/\bPT\.?\s*SMI\b|\bSMI\s*\d+|\bGUDANG\s+.*?\bSMI\b/'                     => 'PT. SATU MEDIA INDONESIA',
-            '/\bCV\.?\s*TOP\b|\bTOP\s*\d+|\bGUDANG\s+.*?\bTOP\b/'                     => 'CV. TOP SELULAR',
-            '/\bMAJU\b|\bWMCRB\b|\bWMBDG\b/'                                          => 'MAJU TECNOLOGI',
-            '/\bCV\.?\s*CS\b|\bCVCS\b|\bCS\s+\d+/'                                    => 'CV. COMPLETE SELULAR',
-            '/\bONLINE\b|\bON-GCRB\b|\bON-GACC\b/'                                    => 'ONLINE',
+            '/\bAF\s*[-#:]?\s*\d+\b|\/INTERNAL\s*AUDIT\/AF\//'                                                        => 'AUDIT FINANCE',
+            '/\bPT\.?\s*MSI\b|\bMSI\s*[-#:]?\s*\d+|\bGUDANG\s+.*?\bMSI\b|\bST\s+GCRB\s+MSI\b|\/INTERNAL\s*AUDIT\/MSI\//' => 'PT. MEDIA SELULAR INDONESIA',
+            '/\bPT\.?\s*SMI\b|\bSMI\s*[-#:]?\s*\d+|\bGUDANG\s+.*?\bSMI\b|\/INTERNAL\s*AUDIT\/SMI\//'                 => 'PT. SATU MEDIA INDONESIA',
+            '/\bCV\.?\s*TOP\b|\bTOP\s*[-#:]?\s*\d+|\bGUDANG\s+.*?\bTOP\b|\/INTERNAL\s*AUDIT\/TOP\//'                 => 'CV. TOP SELULAR',
+            '/\bMAJU\b|\bCV\.?\s*MT\b|\bMT\s*[-#:]?\s*\d+\b|\bGUDANG\s+.*?\bMT\b|\bWMCRB\b|\bWMBDG\b|\/INTERNAL\s*AUDIT\/MT\//' => 'MAJU TECNOLOGI',
+            '/\bCSN\s*[-#:]?\s*\d+\b|\bCOMPLETE\s+SOLUSI\s+NUSANTARA\b|\/INTERNAL\s*AUDIT\/CSN\//'                   => 'PT COMPLETE SOLUSI NUSANTARA',
+            '/\bONLINE\b|\bONL\s*[-#:]?\s*\d+\b|\bON-[A-Z0-9]+\b|\/INTERNAL\s*AUDIT\/ONL\//'                          => 'ONLINE',
+            '/\bCV\.?\s*CS\b|\bCVCS\b|\bCS\s+\d+\b|\/INTERNAL\s*AUDIT\/CS\//'                                        => 'CV. COMPLETE SELULAR',
         ];
 
         foreach ($patterns as $regex => $entityName) {
@@ -608,11 +618,16 @@ class BapNumber extends Model
             $codeFallback = [
                 'AF'     => 'AUDIT FINANCE',
                 'CS'     => 'CV. COMPLETE SELULAR',
-                'CSN'    => 'PT. COMPLETE SOLUSI NUSANTARA',
+                'CSN'    => 'PT COMPLETE SOLUSI NUSANTARA',
                 'MSI'    => 'PT. MEDIA SELULAR INDONESIA',
                 'SMI'    => 'PT. SATU MEDIA INDONESIA',
                 'TOP'    => 'CV. TOP SELULAR',
+                'MT'     => 'MAJU TECNOLOGI',
                 'ONL'    => 'ONLINE',
+                'ONLINE' => 'ONLINE',
+                'RISM'   => 'PT. RETAIL INDONESIA SELALU MAJU',
+                'TM'     => 'TOKO MAS / AFILIASI',
+                'AEV'    => 'AUTOEV',
                 'AUTOEV' => 'AUTOEV',
             ];
             if (isset($codeFallback[$code])) {
@@ -635,6 +650,23 @@ class BapNumber extends Model
         return 'CV. COMPLETE SELULAR';
     }
 
+    private static function auditNumberMatchesEntityCode(string $auditNumber, string $entityLetterCode): bool
+    {
+        if ($auditNumber === '' || $entityLetterCode === '' || strtoupper($entityLetterCode) === 'IA') {
+            return true;
+        }
+
+        if (preg_match('#/INTERNAL\s*AUDIT/(?:OPERATIONAL/)?([A-Z]+)/#i', $auditNumber, $m)) {
+            $codeInAudit = strtoupper($m[1]);
+            $romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+            if (!in_array($codeInAudit, $romanMonths, true) && $codeInAudit !== strtoupper($entityLetterCode)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static function detectDateFromDocument(AuditDocument $doc, Audit $audit): Carbon
     {
         $text = ($doc->title ?? '') . ' ' . ($doc->file_name ?? '');
@@ -650,23 +682,32 @@ class BapNumber extends Model
             : ($doc->created_at ? Carbon::parse($doc->created_at) : now());
     }
 
-    private static function detectSequenceFromDocument(AuditDocument $doc, Audit $audit, string $resolvedEntity, Carbon $date): int
-    {
+    private static function detectSequenceFromDocument(
+        AuditDocument $doc,
+        Audit $audit,
+        string $resolvedEntity,
+        Carbon $date,
+        bool $auditNumberMatchesEntity = true
+    ): int {
         $auditNum = trim((string) ($audit->audit_number ?? ''));
         $auditBapDocsCount = $audit->documents()->where('document_type', 'BAP')->count();
-        if ($auditBapDocsCount <= 1 && preg_match('/^(\d+)\s*\/\s*INTERNAL\s*AUDIT\//i', $auditNum, $m)) {
+        if ($auditBapDocsCount <= 1 && $auditNumberMatchesEntity && preg_match('/^(\d+)\s*\/\s*INTERNAL\s*AUDIT\//i', $auditNum, $m)) {
             return (int) $m[1];
         }
 
         $text = strtoupper(trim(($doc->title ?? '') . ' ' . ($doc->file_name ?? '')));
-        // Avoid treating dd-mm-yyyy date prefixes (e.g. "MSI 12-11-2026") as BAP sequence numbers
-        $textNoDates = preg_replace('/\b\d{1,2}[-]\d{1,2}[-]20\d{2}\b/', ' ', $text) ?? $text;
-        $fileNoDates = preg_replace('/\b\d{1,2}[-]\d{1,2}[-]20\d{2}\b/', ' ', trim((string) ($doc->file_name ?? ''))) ?? '';
+        // Avoid treating dd-mm-yyyy, dd/mm/yyyy, or yyyy-mm-dd date prefixes as BAP sequence numbers
+        $dateRegex = '/\b(?:\d{1,2}[-\/]\d{1,2}[-\/]20\d{2}|20\d{2}[-\/]\d{1,2}[-\/]\d{1,2})\b/';
+        $textNoDates = preg_replace($dateRegex, ' ', $text) ?? $text;
+        $fileNoDates = preg_replace($dateRegex, ' ', trim((string) ($doc->file_name ?? ''))) ?? '';
 
-        if (preg_match('/(?:MSI|SMI|TOP|MAJU|AF|CS|BAP)\s*[-#:]?\s*(\d{2,4})\b/', $textNoDates, $m)) {
+        if (preg_match('/\b(?:MSI|SMI|TOP|MAJU|MT|ONL|ONLINE|CSN|AF|CS)\s*[-#:]?\s*(\d{1,4})\b/', $textNoDates, $m)) {
             return (int) $m[1];
         }
-        if (preg_match('/^(\d{2,4})\b/', trim($fileNoDates), $m)) {
+        if (preg_match('/\bBAP\s*[-#:]?\s*(\d{1,4})\b/', $textNoDates, $m)) {
+            return (int) $m[1];
+        }
+        if (preg_match('/^(\d{1,4})\b/', trim($fileNoDates), $m)) {
             return (int) $m[1];
         }
 

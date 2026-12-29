@@ -603,6 +603,7 @@ const openCheckerModal = (item, preferredDoc = 'bap', initialPanel = 'checker') 
     inlineNumberForm.clearErrors();
     inlineNumberForm.bap_number = item.bap_number || '';
     inlineNumberForm.formatted_bap_number = item.formatted_bap_number || '';
+    inlineNumberForm.business_entity = item.bank_burden_entity || item.primary_business_entity || '';
     prepareRevisionNoteForm(item);
     checkerForm.clearErrors();
     checkerForm.bank_burden_entity = item.bank_burden_entity || item.primary_business_entity || '';
@@ -705,12 +706,22 @@ const submitChecker = () => {
         });
 };
 
-// --- Checker Right-Pane Tab, Inline Edit Nomor BAP, & Catatan Revisi + Gambar ---
+// --- Checker Right-Pane Tab, Inline Edit Nomor BAP & Badan Usaha, & Catatan Revisi + Gambar ---
 const checkerPaneTab = ref('checker'); // 'checker' | 'notes'
 const editingInlineNumber = ref(false);
 const inlineNumberForm = useForm({
     bap_number: '',
     formatted_bap_number: '',
+    business_entity: '',
+});
+
+const inlineEntityOptions = computed(() => {
+    const base = [...(props.options?.burdenEntities || props.options?.businessEntities || [])];
+    const current = String(inlineNumberForm.business_entity || checkerRecord.value?.bank_burden_entity || '').trim();
+    if (current && !base.includes(current)) {
+        base.unshift(current);
+    }
+    return base;
 });
 
 const revisionFileInputRef = ref(null);
@@ -802,6 +813,7 @@ const openInlineNumberEdit = () => {
     inlineNumberForm.clearErrors();
     inlineNumberForm.bap_number = checkerRecord.value.bap_number || '';
     inlineNumberForm.formatted_bap_number = checkerRecord.value.formatted_bap_number || '';
+    inlineNumberForm.business_entity = checkerRecord.value.bank_burden_entity || checkerRecord.value.primary_business_entity || '';
     editingInlineNumber.value = true;
 };
 
@@ -811,6 +823,12 @@ const submitInlineNumberEdit = () => {
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
+            if (inlineNumberForm.business_entity) {
+                checkerForm.bank_burden_entity = inlineNumberForm.business_entity;
+                if (!checkerForm.salary_burden_entity || checkerForm.salary_burden_entity === checkerRecord.value?.bank_burden_entity) {
+                    checkerForm.salary_burden_entity = inlineNumberForm.business_entity;
+                }
+            }
             editingInlineNumber.value = false;
         },
     });
@@ -2388,9 +2406,9 @@ const handleConfirm = () => {
                                 type="button"
                                 @click="openInlineNumberEdit"
                                 class="px-2 py-0.5 text-[11px] font-medium rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shrink-0 cursor-pointer"
-                                title="Perbaiki nomor urut & format nomor BAP"
+                                title="Perbaiki nomor urut, format nomor BAP, dan badan usaha"
                             >
-                                Edit No. BAP
+                                Edit No. &amp; Badan Usaha
                             </button>
                             <button
                                 v-if="canEdit"
@@ -2456,13 +2474,13 @@ const handleConfirm = () => {
                     </div>
                 </div>
 
-                <!-- Inline Quick Edit Nomor BAP (Admin & Koordinator) -->
+                <!-- Inline Quick Edit Nomor BAP & Badan Usaha (Admin & Koordinator) -->
                 <form
                     v-if="editingInlineNumber && canEditBapNumber"
                     @submit.prevent="submitInlineNumberEdit"
                     class="px-5 py-2.5 border-b border-gray-200 bg-white flex flex-wrap items-center gap-2 text-xs shrink-0"
                 >
-                    <span class="text-[11px] font-medium text-gray-600 shrink-0">Perbaiki No. BAP:</span>
+                    <span class="text-[11px] font-medium text-gray-600 shrink-0">Perbaiki BAP:</span>
                     <input
                         v-model="inlineNumberForm.bap_number"
                         type="number"
@@ -2475,25 +2493,43 @@ const handleConfirm = () => {
                         v-model="inlineNumberForm.formatted_bap_number"
                         type="text"
                         required
-                        placeholder="Contoh: 340/INTERNAL AUDIT/CS/XII/2026"
-                        class="flex-1 min-w-[220px] h-8 px-2.5 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                        placeholder="Contoh: 066/INTERNAL AUDIT/MT/XII/2026"
+                        class="flex-1 min-w-[200px] h-8 px-2.5 text-xs rounded border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                     />
+                    <select
+                        v-model="inlineNumberForm.business_entity"
+                        aria-label="Badan Usaha"
+                        title="Ubah Badan Usaha BAP"
+                        class="h-8 min-w-[190px] max-w-[260px] pl-2.5 pr-7 text-xs rounded border-gray-300 bg-white text-gray-800 focus:border-blue-500 focus:ring-blue-500"
+                    >
+                        <option value="" disabled>Pilih Badan Usaha...</option>
+                        <option
+                            v-for="ent in inlineEntityOptions"
+                            :key="'inline-ent-' + ent"
+                            :value="ent"
+                        >
+                            {{ ent }}
+                        </option>
+                    </select>
                     <button
                         type="submit"
                         :disabled="inlineNumberForm.processing"
-                        class="h-8 px-3 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                        class="h-8 px-3 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer shrink-0"
                     >
-                        {{ inlineNumberForm.processing ? 'Menyimpan...' : 'Simpan No. BAP' }}
+                        {{ inlineNumberForm.processing ? 'Menyimpan...' : 'Simpan' }}
                     </button>
                     <button
                         type="button"
                         @click="editingInlineNumber = false"
-                        class="h-8 px-2.5 rounded border border-gray-300 bg-white text-gray-700 text-xs font-medium hover:bg-gray-50 cursor-pointer"
+                        class="h-8 px-2.5 rounded border border-gray-300 bg-white text-gray-700 text-xs font-medium hover:bg-gray-50 cursor-pointer shrink-0"
                     >
                         Batal
                     </button>
-                    <p v-if="inlineNumberForm.errors.formatted_bap_number" class="w-full text-[11px] text-red-600">
-                        {{ inlineNumberForm.errors.formatted_bap_number }}
+                    <p
+                        v-if="inlineNumberForm.errors.formatted_bap_number || inlineNumberForm.errors.business_entity"
+                        class="w-full text-[11px] text-red-600"
+                    >
+                        {{ inlineNumberForm.errors.formatted_bap_number || inlineNumberForm.errors.business_entity }}
                     </p>
                 </form>
 
@@ -2860,7 +2896,17 @@ const handleConfirm = () => {
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                         <div>
-                            <div class="text-[11px] text-gray-500">Inputan Beban Bank NBH</div>
+                            <div class="flex items-center gap-1.5 text-[11px] text-gray-500">
+                                <span>Inputan Beban Bank NBH</span>
+                                <button
+                                    v-if="canEditBapNumber"
+                                    type="button"
+                                    @click="openInlineNumberEdit"
+                                    class="text-blue-600 hover:underline font-medium cursor-pointer"
+                                >
+                                    Edit
+                                </button>
+                            </div>
                             <div class="font-medium text-gray-900 mt-0.5">{{ checkerRecord.bank_burden_entity || '-' }}</div>
                         </div>
                         <div>
