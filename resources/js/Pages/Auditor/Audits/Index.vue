@@ -19,7 +19,37 @@ const props = defineProps({
 const searchQuery = ref('');
 const statusFilter = ref('');
 const categoryFilter = ref('');
+const auditTypeFilter = ref('');
 const currentPage = ref(1);
+
+const auditTypeOptions = computed(() => {
+    const types = new Set();
+    const selectedCatId = categoryFilter.value ? String(categoryFilter.value) : '';
+
+    for (const c of props.categories || []) {
+        if (selectedCatId && String(c.id) !== selectedCatId) continue;
+        if (Array.isArray(c.audit_types)) {
+            for (const t of c.audit_types) {
+                const clean = String(t || '').trim();
+                if (clean) types.add(clean);
+            }
+        }
+    }
+
+    for (const a of props.audits || []) {
+        if (selectedCatId && String(a.category_id || '') !== selectedCatId) continue;
+        const clean = String(a.audit_type || '').trim();
+        if (clean) types.add(clean);
+    }
+
+    return Array.from(types).sort((a, b) => a.localeCompare(b, 'id'));
+});
+
+watch(categoryFilter, () => {
+    if (auditTypeFilter.value && !auditTypeOptions.value.includes(auditTypeFilter.value)) {
+        auditTypeFilter.value = '';
+    }
+});
 
 const filteredAudits = computed(() => {
     return props.audits.filter((audit) => {
@@ -27,18 +57,22 @@ const filteredAudits = computed(() => {
         const matchesSearch =
             !query ||
             (audit.audit_number && audit.audit_number.toLowerCase().includes(query)) ||
+            (audit.title && audit.title.toLowerCase().includes(query)) ||
             (audit.store && audit.store.toLowerCase().includes(query)) ||
+            (audit.store_code && audit.store_code.toLowerCase().includes(query)) ||
             (audit.store_area && audit.store_area.toLowerCase().includes(query)) ||
-            (audit.category && audit.category.toLowerCase().includes(query));
+            (audit.category && audit.category.toLowerCase().includes(query)) ||
+            (audit.audit_type && audit.audit_type.toLowerCase().includes(query));
 
         const matchesStatus = !statusFilter.value || audit.status === statusFilter.value;
         const matchesCategory = !categoryFilter.value || audit.category_id == categoryFilter.value || audit.category === categoryFilter.value;
+        const matchesAuditType = !auditTypeFilter.value || (audit.audit_type || '').trim().toLowerCase() === auditTypeFilter.value.trim().toLowerCase();
 
-        return matchesSearch && matchesStatus && matchesCategory;
+        return matchesSearch && matchesStatus && matchesCategory && matchesAuditType;
     });
 });
 
-watch([searchQuery, statusFilter, categoryFilter], () => {
+watch([searchQuery, statusFilter, categoryFilter, auditTypeFilter], () => {
     currentPage.value = 1;
 });
 
@@ -90,18 +124,27 @@ const toggleRequestApproval = (audit) => {
                 <input
                     v-model="searchQuery"
                     type="text"
-                    placeholder="Cari nomor audit, nama toko, kategori..."
+                    placeholder="Cari nomor audit, nama toko, kategori, jenis audit..."
                     class="w-full h-8 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-1 px-3 bg-white"
                 />
             </div>
             <div class="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <select
                     v-model="categoryFilter"
-                    class="w-full sm:w-52 h-8 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-1 pl-2.5 pr-8 bg-white font-medium cursor-pointer"
+                    class="w-full sm:w-48 h-8 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-1 pl-2.5 pr-8 bg-white font-medium cursor-pointer"
                 >
                     <option value="">Semua Kategori Audit</option>
                     <option v-for="c in categories" :key="c.id" :value="c.id">
                         {{ c.name }}
+                    </option>
+                </select>
+                <select
+                    v-model="auditTypeFilter"
+                    class="w-full sm:w-44 h-8 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 py-1 pl-2.5 pr-8 bg-white cursor-pointer"
+                >
+                    <option value="">Semua Jenis Audit</option>
+                    <option v-for="t in auditTypeOptions" :key="t" :value="t">
+                        {{ t }}
                     </option>
                 </select>
                 <select

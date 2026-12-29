@@ -21,6 +21,10 @@ class AuditController extends Controller
             $query->where('category_id', $request->query('category_id'));
         }
 
+        if ($request->filled('audit_type')) {
+            $query->where('audit_type', $request->query('audit_type'));
+        }
+
         $audits = $query->get()
             ->map(fn ($audit) => [
                 'id'              => $audit->id,
@@ -30,6 +34,7 @@ class AuditController extends Controller
                 'category_id'     => $audit->category_id,
                 'audit_type'      => $audit->audit_type,
                 'store'           => $audit->store->name,
+                'store_code'      => $audit->store->code,
                 'store_area'      => $audit->store->area,
                 'audit_date'      => $audit->audit_date->format('d M Y'),
                 'status'          => $audit->status,
@@ -47,9 +52,10 @@ class AuditController extends Controller
 
         return Inertia::render('Auditor/Audits/Index', [
             'audits'     => $audits,
-            'categories' => \App\Models\AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'categories' => \App\Models\AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types']),
             'filters'    => [
                 'category_id' => $request->query('category_id', ''),
+                'audit_type'  => $request->query('audit_type', ''),
             ],
         ]);
     }

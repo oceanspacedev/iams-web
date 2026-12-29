@@ -20,7 +20,37 @@ const props = defineProps({
 const searchQuery = ref('');
 const statusFilter = ref('');
 const categoryFilter = ref('');
+const auditTypeFilter = ref('');
 const currentPage = ref(1);
+
+const auditTypeOptions = computed(() => {
+    const types = new Set();
+    const selectedCatId = categoryFilter.value ? String(categoryFilter.value) : '';
+
+    for (const c of props.categories || []) {
+        if (selectedCatId && String(c.id) !== selectedCatId) continue;
+        if (Array.isArray(c.audit_types)) {
+            for (const t of c.audit_types) {
+                const clean = String(t || '').trim();
+                if (clean) types.add(clean);
+            }
+        }
+    }
+
+    for (const a of props.audits || []) {
+        if (selectedCatId && String(a.category_id || '') !== selectedCatId) continue;
+        const clean = String(a.audit_type || '').trim();
+        if (clean) types.add(clean);
+    }
+
+    return Array.from(types).sort((a, b) => a.localeCompare(b, 'id'));
+});
+
+watch(categoryFilter, () => {
+    if (auditTypeFilter.value && !auditTypeOptions.value.includes(auditTypeFilter.value)) {
+        auditTypeFilter.value = '';
+    }
+});
 
 const filteredAudits = computed(() => {
     return props.audits.filter((a) => {
@@ -28,18 +58,22 @@ const filteredAudits = computed(() => {
         const matchesSearch =
             !query ||
             (a.audit_number && a.audit_number.toLowerCase().includes(query)) ||
+            (a.title && a.title.toLowerCase().includes(query)) ||
             (a.store && a.store.toLowerCase().includes(query)) ||
+            (a.store_code && a.store_code.toLowerCase().includes(query)) ||
             (a.auditor && a.auditor.toLowerCase().includes(query)) ||
-            (a.category && a.category.toLowerCase().includes(query));
+            (a.category && a.category.toLowerCase().includes(query)) ||
+            (a.audit_type && a.audit_type.toLowerCase().includes(query));
 
         const matchesStatus = !statusFilter.value || a.status === statusFilter.value;
         const matchesCategory = !categoryFilter.value || a.category_id == categoryFilter.value || a.category === categoryFilter.value;
+        const matchesAuditType = !auditTypeFilter.value || (a.audit_type || '').trim().toLowerCase() === auditTypeFilter.value.trim().toLowerCase();
 
-        return matchesSearch && matchesStatus && matchesCategory;
+        return matchesSearch && matchesStatus && matchesCategory && matchesAuditType;
     });
 });
 
-watch([searchQuery, statusFilter, categoryFilter], () => {
+watch([searchQuery, statusFilter, categoryFilter, auditTypeFilter], () => {
     currentPage.value = 1;
 });
 
@@ -122,12 +156,12 @@ const deleteAudit = (audit) => {
                     <input
                         v-model="searchQuery"
                         type="text"
-                        placeholder="Cari no. audit, nama toko, auditor, kategori..."
+                        placeholder="Cari no. audit, nama toko, auditor, kategori, jenis audit..."
                         class="w-full pl-9 pr-4 py-2 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
                     />
                 </div>
 
-                <div class="w-full sm:w-52 shrink-0">
+                <div class="w-full sm:w-48 shrink-0">
                     <select
                         v-model="categoryFilter"
                         class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white font-medium"
@@ -139,7 +173,19 @@ const deleteAudit = (audit) => {
                     </select>
                 </div>
 
-                <div class="w-full sm:w-48 shrink-0">
+                <div class="w-full sm:w-44 shrink-0">
+                    <select
+                        v-model="auditTypeFilter"
+                        class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                    >
+                        <option value="">Semua Jenis Audit</option>
+                        <option v-for="t in auditTypeOptions" :key="t" :value="t">
+                            {{ t }}
+                        </option>
+                    </select>
+                </div>
+
+                <div class="w-full sm:w-44 shrink-0">
                     <select
                         v-model="statusFilter"
                         class="w-full py-2 px-3 text-xs rounded border-gray-300 focus:border-slate-500 focus:ring-slate-500 bg-white"

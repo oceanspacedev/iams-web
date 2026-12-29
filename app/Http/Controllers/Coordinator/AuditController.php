@@ -27,11 +27,18 @@ class AuditController extends Controller
             $query->where('category_id', $request->query('category_id'));
         }
 
+        if ($request->filled('audit_type')) {
+            $query->where('audit_type', $request->query('audit_type'));
+        }
+
         if ($request->filled('search')) {
             $search = $request->query('search');
             $query->where(function ($q) use ($search) {
                 $q->where('audit_number', 'like', "%{$search}%")
                   ->orWhere('title', 'like', "%{$search}%")
+                  ->orWhere('audit_type', 'like', "%{$search}%")
+                  ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$search}%"))
+                  ->orWhereHas('auditor', fn ($u) => $u->where('name', 'like', "%{$search}%"))
                   ->orWhereHas('store', fn ($s) => $s->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"));
             });
         }
@@ -56,9 +63,10 @@ class AuditController extends Controller
 
         return Inertia::render('Coordinator/Audits/Index', [
             'audits'     => $audits,
-            'categories' => \App\Models\AuditCategory::active()->orderBy('name')->get(['id', 'name']),
+            'categories' => \App\Models\AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types']),
             'filters'    => [
                 'category_id' => $request->query('category_id', ''),
+                'audit_type'  => $request->query('audit_type', ''),
                 'search'      => $request->query('search', ''),
             ],
         ]);
