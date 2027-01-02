@@ -47,6 +47,13 @@ class AuditController extends Controller
             $query->whereYear('audit_date', (int) $request->query('year'));
         }
 
+        $findingsFilter = (string) $request->query('findings_filter', '');
+        if ($findingsFilter === 'with_findings') {
+            $query->has('findings');
+        } elseif ($findingsFilter === 'without_findings') {
+            $query->doesntHave('findings');
+        }
+
         if ($request->filled('search')) {
             $search = $request->query('search');
             $query->where(function ($q) use ($search) {
@@ -82,13 +89,14 @@ class AuditController extends Controller
             'audits'     => $audits,
             'categories' => \App\Models\AuditCategory::active()->orderBy('name')->get(['id', 'name', 'audit_types']),
             'filters'    => [
-                'category_id' => $request->query('category_id', ''),
-                'audit_type'  => $request->query('audit_type', ''),
-                'date_from'   => $request->query('date_from', ''),
-                'date_to'     => $request->query('date_to', ''),
-                'month'       => $request->query('month', ''),
-                'year'        => $request->query('year', ''),
-                'search'      => $request->query('search', ''),
+                'category_id'     => $request->query('category_id', ''),
+                'audit_type'      => $request->query('audit_type', ''),
+                'date_from'       => $request->query('date_from', ''),
+                'date_to'         => $request->query('date_to', ''),
+                'month'           => $request->query('month', ''),
+                'year'            => $request->query('year', ''),
+                'findings_filter' => $findingsFilter,
+                'search'          => $request->query('search', ''),
             ],
         ]);
     }

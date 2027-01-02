@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Audit;
 use App\Models\AuditCategory;
+use App\Models\Finding;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -130,6 +131,40 @@ class AuditTypeFilterTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->has('audits', 1)
                 ->where('audits.0.id', $auditNov->id)
+            );
+
+        // Findings presence filter (with_findings / without_findings)
+        Finding::create([
+            'audit_id'       => $auditAr->id,
+            'category_id'    => $financeCat->id,
+            'finding'        => 'Selisih piutang belum direkonsiliasi',
+            'recommendation' => 'Lakukan rekonsiliasi piutang bulanan',
+            'severity'       => Finding::SEVERITY_MINOR,
+            'status'         => Finding::STATUS_OPEN,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.audits.index', ['findings_filter' => 'with_findings']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('audits', 1)
+                ->where('audits.0.id', $auditAr->id)
+                ->where('audits.0.findings_count', 1)
+            );
+
+        $this->actingAs($coordinator)
+            ->get(route('coordinator.audits.index', ['findings_filter' => 'without_findings']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('audits', 2)
+            );
+
+        $this->actingAs($auditor)
+            ->get(route('auditor.audits.index', ['findings_filter' => 'with_findings']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('audits', 1)
+                ->where('audits.0.id', $auditAr->id)
             );
     }
 

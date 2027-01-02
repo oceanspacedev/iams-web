@@ -40,7 +40,15 @@ const dateFrom = ref('');
 const dateTo = ref('');
 const monthFilter = ref('');
 const yearFilter = ref('');
+const findingsFilter = ref('');
+const findingsSort = ref(''); // '' | 'desc' | 'asc'
 const currentPage = ref(1);
+
+const toggleFindingsSort = () => {
+    if (findingsSort.value === '') findingsSort.value = 'desc';
+    else if (findingsSort.value === 'desc') findingsSort.value = 'asc';
+    else findingsSort.value = '';
+};
 
 const availableYears = computed(() => {
     const years = new Set([String(new Date().getFullYear())]);
@@ -60,7 +68,9 @@ const hasActiveFilter = computed(() =>
         dateFrom.value ||
         dateTo.value ||
         monthFilter.value ||
-        yearFilter.value
+        yearFilter.value ||
+        findingsFilter.value ||
+        findingsSort.value
     )
 );
 
@@ -87,6 +97,8 @@ const resetFilters = () => {
     dateTo.value = '';
     monthFilter.value = '';
     yearFilter.value = '';
+    findingsFilter.value = '';
+    findingsSort.value = '';
 };
 
 const auditTypeOptions = computed(() => {
@@ -125,7 +137,7 @@ const filteredAudits = computed(() => {
         [fromBound, toBound] = [toBound, fromBound];
     }
 
-    return props.audits.filter((a) => {
+    const list = props.audits.filter((a) => {
         const query = searchQuery.value.toLowerCase().trim();
         const matchesSearch =
             !query ||
@@ -156,11 +168,25 @@ const filteredAudits = computed(() => {
             }
         }
 
-        return matchesSearch && matchesStatus && matchesCategory && matchesAuditType && matchesDateFrom && matchesDateTo && matchesPeriod;
+        const findingsCount = Number(a.findings_count || 0);
+        const matchesFindings =
+            !findingsFilter.value ||
+            (findingsFilter.value === 'with_findings' && findingsCount > 0) ||
+            (findingsFilter.value === 'without_findings' && findingsCount === 0);
+
+        return matchesSearch && matchesStatus && matchesCategory && matchesAuditType && matchesDateFrom && matchesDateTo && matchesPeriod && matchesFindings;
     });
+
+    if (findingsSort.value === 'desc') {
+        return [...list].sort((a, b) => Number(b.findings_count || 0) - Number(a.findings_count || 0));
+    }
+    if (findingsSort.value === 'asc') {
+        return [...list].sort((a, b) => Number(a.findings_count || 0) - Number(b.findings_count || 0));
+    }
+    return list;
 });
 
-watch([searchQuery, statusFilter, categoryFilter, auditTypeFilter, dateFrom, dateTo, monthFilter, yearFilter], () => {
+watch([searchQuery, statusFilter, categoryFilter, auditTypeFilter, dateFrom, dateTo, monthFilter, yearFilter, findingsFilter, findingsSort], () => {
     currentPage.value = 1;
 });
 
@@ -287,9 +313,9 @@ const deleteAudit = (audit) => {
                 </div>
             </div>
 
-            <!-- Row 2: Rentang Tanggal + Periode (Bulan & Tahun) + Reset -->
+            <!-- Row 2: Rentang Tanggal + Periode (Bulan & Tahun) + Temuan + Reset -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
-                <div class="sm:col-span-2 lg:col-span-5">
+                <div class="sm:col-span-2 lg:col-span-4">
                     <div class="flex items-center h-9 rounded-lg border border-gray-300 bg-white overflow-hidden focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
                         <span class="pl-2.5 pr-1.5 text-[11px] font-medium text-gray-500 shrink-0">Tanggal</span>
                         <input
@@ -312,14 +338,14 @@ const deleteAudit = (audit) => {
                     </div>
                 </div>
 
-                <div class="lg:col-span-3">
+                <div class="lg:col-span-2">
                     <select
                         v-model="monthFilter"
                         aria-label="Periode Bulan"
                         class="w-full h-9 px-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
                         @change="onPeriodChange"
                     >
-                        <option value="">Periode: Semua Bulan</option>
+                        <option value="">Semua Bulan</option>
                         <option v-for="m in MONTH_OPTIONS" :key="'m-' + m.value" :value="m.value">
                             {{ m.label }}
                         </option>
@@ -337,6 +363,18 @@ const deleteAudit = (audit) => {
                         <option v-for="yr in availableYears" :key="'yr-' + yr" :value="yr">
                             {{ yr }}
                         </option>
+                    </select>
+                </div>
+
+                <div class="lg:col-span-2">
+                    <select
+                        v-model="findingsFilter"
+                        aria-label="Filter Temuan"
+                        class="w-full h-9 px-3 text-xs rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 bg-white"
+                    >
+                        <option value="">Semua Temuan</option>
+                        <option value="with_findings">Ada Temuan (&gt; 0)</option>
+                        <option value="without_findings">Tanpa Temuan (0)</option>
                     </select>
                 </div>
 
@@ -450,7 +488,18 @@ const deleteAudit = (audit) => {
                             <th class="px-3 py-3">Toko &amp; Lokasi</th>
                             <th class="px-3 py-3 whitespace-nowrap">Staff Audit</th>
                             <th class="px-3 py-3 whitespace-nowrap">Tanggal</th>
-                            <th class="px-3 py-3 whitespace-nowrap text-center">Temuan</th>
+                            <th class="px-3 py-3 whitespace-nowrap text-center">
+                                <button
+                                    type="button"
+                                    @click="toggleFindingsSort"
+                                    class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-blue-600 transition-colors cursor-pointer"
+                                    :class="findingsSort ? 'text-blue-600' : 'text-slate-700'"
+                                    title="Klik untuk urutkan berdasarkan jumlah temuan"
+                                >
+                                    <span>Temuan</span>
+                                    <span class="text-[10px]">{{ findingsSort === 'desc' ? '↓' : (findingsSort === 'asc' ? '↑' : '↕') }}</span>
+                                </button>
+                            </th>
                             <th class="px-3 py-3 whitespace-nowrap text-center">Status</th>
                             <th class="pl-3 pr-4 py-3 whitespace-nowrap text-center">Aksi</th>
                         </tr>
